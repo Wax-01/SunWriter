@@ -1,0 +1,257 @@
+// Casos de uso del manuscrito: libros, capítulos, escenas, autoguardado e historial.
+// Todo corre dentro de withUser(): RLS aísla a cada escritor.
+import { generateKeyBetween } from "fractional-indexing";
+import type { Sql, TransactionSql } from "postgres";
+import { withUser } from "../db/with-user";
+import { countWords, docToText, InvalidDocumentError, validateDoc, type DocNode } from "./content";
+import * as repo from "./repository";
+
+export type ManuscriptErrorCode = "not_found" | "version_conflict" | "invalid_move" | "stale_move" | "invalid_document";
+
+export class ManuscriptError extends Error {
+  constructor(readonly code: ManuscriptErrorCode, message: string, readonly details?: Record<string, unknown>) {
+    super(message);
+  }
+}
+
+export type ManuscriptDeps = {
+  sql: Sql;
+  /** Como máximo una copia automática por escena en este intervalo (por defecto, 10 minutos). */
+  autoVersionIntervalSeconds?: number;
+};
+
+/** Dónde dejar un elemento: entre afterId y beforeId (uno de los dos puede ser null = extremo). */
+export type MoveTarget = { afterId: string | null; beforeId: string | null };
+
+const notFound = (what: string) => new ManuscriptError("not_found", `${what} no encontrado.`);
+
+const UNIQUE_VIOLATION = "23505";
+const POSITION_CONSTRAINTS = new Set(["chapters_project_id_position_key", "scenes_chapter_id_position_key"]);
+
+/**
+ * Red de seguridad: las altas y movimientos bloquean la fila del padre (ver repo.lockChapter), así que
+ * dos peticiones no deberían calcular la misma clave. Si aun así chocan, la restricción UNIQUE lo
+ * detecta y se reintenta con datos frescos, en vez de desordenar el manuscrito.
+ */
+async function retryOnPositionClash<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const e = err as { code?: string; constraint_name?: string };
+      if (i >= attempts || e.code !== UNIQUE_VIOLATION || !POSITION_CONSTRAINTS.has(e.constraint_name ?? "")) throw err;
+    }
+  }
+}
+
+function keyBetween(after: { position: string } | null, before: { position: string } | null): string {
+  if (after && before && after.position >= before.position) {
+    // Los vecinos indicados ya no están en ese orden: el cliente tiene una vista desactualizada.
+    throw new ManuscriptError("stale_move", "El orden cambió mientras movías. Recarga y vuelve a intentarlo.");
+  }
+  return generateKeyBetween(after?.position ?? null, before?.position ?? null);
+}
+
+export function createManuscriptService(deps: ManuscriptDeps) {
+  const { sql } = deps;
+  const intervalSeconds = deps.autoVersionIntervalSeconds ?? 10 * 60;
+  const as = <T>(userId: string, fn: (tx: TransactionSql) => Promise<T>) => withUser(sql, userId, fn);
+
+  function parseDoc(input: unknown): DocNode {
+    try {
+      return validateDoc(input);
+    } catch (err) {
+      if (err instanceof InvalidDocumentError) throw new ManuscriptError("invalid_document", err.message);
+      throw err;
+    }
+  }
+
+  async function sceneOrThrow(tx: TransactionSql, id: string) {
+    const scene = await repo.getScene(tx, id);
+    if (!scene) throw notFound("Escena");
+    return scene;
+  }
+
+  return {
+    // --- Libros --------------------------------------------------------------------------
+    listProjects: (userId: string) => as(userId, (tx) => repo.listProjects(tx)),
+
+    createProject: (userId: string, title: string) => as(userId, (tx) => repo.insertProject(tx, title)),
+
+    /** Estructura del libro: capítulos en orden, cada uno con sus escenas (sin el texto). */
+    getOutline: (userId: string, projectId: string) =>
+      as(userId, async (tx) => {
+        const project = await repo.getProject(tx, projectId);
+        if (!project) throw notFound("Libro");
+        const [chapters, scenes] = await Promise.all([repo.listChapters(tx, projectId), repo.listSceneMeta(tx, projectId)]);
+        return {
+          project,
+          chapters: chapters.map((c) => ({ ...c, scenes: scenes.filter((s) => s.chapter_id === c.id) })),
+        };
+      }),
+
+    /** Manuscrito completo en orden de lectura (lectura continua y, más adelante, exportación). */
+    getManuscript: (userId: string, projectId: string) =>
+      as(userId, async (tx) => {
+        const project = await repo.getProject(tx, projectId);
+        if (!project) throw notFound("Libro");
+        const [chapters, scenes] = await Promise.all([
+          repo.listChapters(tx, projectId), repo.listScenesWithContent(tx, projectId),
+        ]);
+        return {
+          project,
+          chapters: chapters.map((c) => ({ ...c, scenes: scenes.filter((s) => s.chapter_id === c.id) })),
+        };
+      }),
+
+    renameProject: (userId: string, projectId: string, title: string) =>
+      as(userId, async (tx) => (await repo.updateProject(tx, projectId, title)) ?? Promise.reject(notFound("Libro"))),
+
+    deleteProject: (userId: string, projectId: string) =>
+      as(userId, async (tx) => {
+        if (!(await repo.deleteProject(tx, projectId))) throw notFound("Libro");
+      }),
+
+    // --- Capítulos -----------------------------------------------------------------------
+    createChapter: (userId: string, projectId: string, title: string) =>
+      retryOnPositionClash(() =>
+        as(userId, async (tx) => {
+          if (!(await repo.lockProject(tx, projectId))) throw notFound("Libro");
+          const position = generateKeyBetween(await repo.lastChapterPosition(tx, projectId), null);
+          const chapter = await repo.insertChapter(tx, { projectId, title, position });
+          await repo.touchProject(tx, projectId);
+          return chapter;
+        }),
+      ),
+
+    renameChapter: (userId: string, chapterId: string, title: string) =>
+      as(userId, async (tx) => (await repo.updateChapter(tx, chapterId, title)) ?? Promise.reject(notFound("Capítulo"))),
+
+    deleteChapter: (userId: string, chapterId: string) =>
+      as(userId, async (tx) => {
+        if (!(await repo.deleteChapter(tx, chapterId))) throw notFound("Capítulo");
+      }),
+
+    moveChapter: (userId: string, chapterId: string, target: MoveTarget) =>
+      retryOnPositionClash(() =>
+        as(userId, async (tx) => {
+          const chapter = await repo.getChapter(tx, chapterId);
+          if (!chapter) throw notFound("Capítulo");
+          await repo.lockProject(tx, chapter.project_id);
+          const neighbor = async (id: string | null) => {
+            if (!id) return null;
+            const n = await repo.getChapter(tx, id);
+            if (!n || n.project_id !== chapter.project_id || n.id === chapter.id) {
+              throw new ManuscriptError("invalid_move", "Los capítulos vecinos deben ser otros capítulos del mismo libro.");
+            }
+            return n;
+          };
+          if (!target.afterId && !target.beforeId) throw new ManuscriptError("invalid_move", "Indica afterId o beforeId.");
+          const position = keyBetween(await neighbor(target.afterId), await neighbor(target.beforeId));
+          await repo.setChapterPosition(tx, chapterId, position);
+          return { ...chapter, position };
+        }),
+      ),
+
+    // --- Escenas -------------------------------------------------------------------------
+    createScene: (userId: string, chapterId: string, title: string) =>
+      retryOnPositionClash(() =>
+        as(userId, async (tx) => {
+          const chapter = await repo.lockChapter(tx, chapterId);
+          if (!chapter) throw notFound("Capítulo");
+          const position = generateKeyBetween(await repo.lastScenePosition(tx, chapterId), null);
+          const scene = await repo.insertScene(tx, { projectId: chapter.project_id, chapterId, title, position });
+          await repo.touchProject(tx, chapter.project_id);
+          return scene;
+        }),
+      ),
+
+    getScene: (userId: string, sceneId: string) => as(userId, (tx) => sceneOrThrow(tx, sceneId)),
+
+    updateSceneMeta: (userId: string, sceneId: string, meta: { title?: string; synopsis?: string }) =>
+      as(userId, async (tx) => {
+        if (!(await repo.updateSceneMeta(tx, sceneId, meta))) throw notFound("Escena");
+        return sceneOrThrow(tx, sceneId);
+      }),
+
+    /**
+     * Autoguardado con bloqueo optimista. baseVersion es la versión que el editor tenía al empezar a
+     * escribir; si otra pestaña o dispositivo guardó antes, no se sobrescribe nada (version_conflict).
+     */
+    saveContent: async (userId: string, sceneId: string, input: { content: unknown; baseVersion: number }) => {
+      const content = parseDoc(input.content); // async: un documento inválido es una promesa rechazada, no un throw
+      const text = docToText(content);
+      return as(userId, async (tx) => {
+        const saved = await repo.saveSceneContent(tx, sceneId, input.baseVersion, content, text);
+        if (!saved) {
+          const current = await repo.currentSceneVersion(tx, sceneId);
+          if (current === null) throw notFound("Escena");
+          throw new ManuscriptError("version_conflict", "La escena se guardó desde otro lugar.", { currentVersion: current });
+        }
+        const autoVersionCreated = await repo.insertAutoVersionIfDue(tx, sceneId, content, intervalSeconds);
+        const scene = await sceneOrThrow(tx, sceneId);
+        await repo.touchProject(tx, scene.project_id);
+        return { version: saved.version, updatedAt: saved.updated_at, wordCount: countWords(text), autoVersionCreated };
+      });
+    },
+
+    /** Por ahora solo dentro del mismo capítulo (mover entre capítulos depende de la entrevista). */
+    moveScene: (userId: string, sceneId: string, target: MoveTarget) =>
+      retryOnPositionClash(() =>
+        as(userId, async (tx) => {
+          const scene = await sceneOrThrow(tx, sceneId);
+          await repo.lockChapter(tx, scene.chapter_id);
+          const neighbor = async (id: string | null) => {
+            if (!id) return null;
+            const n = await repo.getScene(tx, id);
+            if (!n || n.id === scene.id) throw new ManuscriptError("invalid_move", "Escena vecina inválida.");
+            if (n.chapter_id !== scene.chapter_id) {
+              throw new ManuscriptError("invalid_move", "Mover escenas entre capítulos todavía no está disponible.");
+            }
+            return n;
+          };
+          if (!target.afterId && !target.beforeId) throw new ManuscriptError("invalid_move", "Indica afterId o beforeId.");
+          const position = keyBetween(await neighbor(target.afterId), await neighbor(target.beforeId));
+          await repo.setScenePosition(tx, sceneId, position);
+          return { id: sceneId, chapterId: scene.chapter_id, position };
+        }),
+      ),
+
+    deleteScene: (userId: string, sceneId: string) =>
+      as(userId, async (tx) => {
+        if (!(await repo.deleteScene(tx, sceneId))) throw notFound("Escena");
+      }),
+
+    // --- Historial -----------------------------------------------------------------------
+    listVersions: (userId: string, sceneId: string) =>
+      as(userId, async (tx) => {
+        await sceneOrThrow(tx, sceneId);
+        return repo.listVersions(tx, sceneId);
+      }),
+
+    createManualVersion: (userId: string, sceneId: string) =>
+      as(userId, async (tx) => repo.insertVersion(tx, sceneId, (await sceneOrThrow(tx, sceneId)).content, "manual")),
+
+    getVersion: (userId: string, sceneId: string, versionId: string) =>
+      as(userId, async (tx) => (await repo.getVersion(tx, sceneId, versionId)) ?? Promise.reject(notFound("Versión"))),
+
+    /** Restaurar no destruye nada: antes se guarda una copia del estado actual. */
+    restoreVersion: (userId: string, sceneId: string, versionId: string, baseVersion: number) =>
+      as(userId, async (tx) => {
+        const version = await repo.getVersion(tx, sceneId, versionId);
+        if (!version) throw notFound("Versión");
+        const scene = await sceneOrThrow(tx, sceneId);
+        if (scene.version !== baseVersion) {
+          throw new ManuscriptError("version_conflict", "La escena cambió desde otro lugar.", { currentVersion: scene.version });
+        }
+        await repo.insertVersion(tx, sceneId, scene.content, "auto");
+        const text = docToText(version.content);
+        const saved = await repo.saveSceneContent(tx, sceneId, baseVersion, version.content, text);
+        if (!saved) throw new ManuscriptError("version_conflict", "La escena cambió desde otro lugar.");
+        await repo.touchProject(tx, scene.project_id);
+        return { version: saved.version, content: version.content, wordCount: countWords(text) };
+      }),
+  };
+}
+
+export type ManuscriptService = ReturnType<typeof createManuscriptService>;

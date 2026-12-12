@@ -80,7 +80,7 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 - **Bug de npm con dependencias opcionales** ([npm/cli#4828](https://github.com/npm/cli/issues/4828)):
   al hacer `npm install <paquete>`, npm puede borrar del lockfile los binarios de plataforma de rolldown
   (lo usa Vitest). Síntoma: `Cannot find native binding`. Solución: borrar `node_modules` y
-  `package-lock.json` y ejecutar `npm install`. Pasó 3 veces el 2026-12-12; el CI también fallaría.
+  `package-lock.json` y ejecutar `npm install`. Pasó 4 veces el 2026-12-12; el CI también fallaría.
 - Primer arranque local: `docker compose up -d db` → `npm run setup:env` → `npm run db:migrate` → `npm run dev`.
 
 ## Prueba rápida de Drizzle (2026-12-12)
@@ -128,8 +128,8 @@ export_jobs      (id, project_id, owner_id, format, status, attempts, error,
 ## Fases
 
 0. **Bases** *(hecho; falta probar Compose con Docker encendido)*: `git init`, `.gitignore`/`.env.example`, gitleaks en CI sobre todo el historial (decisión: sin hook local), Docker Compose (Postgres + app + worker), CI mínimo.
-1. **Datos y seguridad** *(hecho, salvo el límite de intentos de login por IP/email: ver ADR 0001)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
-2. **Manuscrito:** proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial.
+1. **Datos y seguridad** *(hecho, incluido el límite de intentos: ADR 0001 y 0002)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
+2. **Manuscrito** *(backend hecho: ADR 0003; falta la UI del editor TipTap)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial.
 3. **Sagas, fichas y menciones:** sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
 5. **Exportación:** cola, conversores DOCX/PDF, estado y descarga.
@@ -162,5 +162,6 @@ export_jobs      (id, project_id, owner_id, format, status, attempts, error,
 - [ ] Tipos de campo admitidos en las plantillas (¿solo texto corto/largo al inicio?).
 - [x] Fichas compartibles en sagas (carpetas de proyectos).
 - [ ] Sagas: ¿un nivel o carpetas anidadas? ¿Qué pasa con las fichas al mover proyectos entre sagas?
+- [ ] Historial: ¿cuántas versiones conservar y por cuánto tiempo? ¿Hace falta comparar versiones?
 - [ ] Escaleta completa (tras la entrevista). Incluye: ¿puede existir una escena sin capítulo? (hoy `chapter_id` es obligatorio).
 - [ ] ¿Hay más texto del enunciado del curso para `docs/enunciado.md`?
