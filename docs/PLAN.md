@@ -1,0 +1,142 @@
+# SunWriter — Plan de trabajo (documento vivo)
+
+> Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
+> Última actualización: 2026-12-12
+
+## Estado de las decisiones
+
+| Tema | Decisión | Estado |
+|---|---|---|
+| App | Next.js (App Router) + TypeScript, desplegada en Vercel Hobby | Propuesta |
+| Base de datos | Postgres: Docker en local, Supabase en producción (**solo** como BD) | Decidido |
+| ORM / migraciones | Drizzle; RLS y triggers en migraciones SQL | Propuesta |
+| Autenticación | Propia, portada a TypeScript desde el proyecto MFA, **sin Prefect** | Decidido |
+| 2FA (TOTP) | Opcional, cada usuario lo activa en su configuración | Decidido |
+| Cola de exportación | Tabla `export_jobs` (`FOR UPDATE SKIP LOCKED`); en producción la dispara QStash, en local un worker en Docker | Decidido |
+| Archivos exportados | `bytea` temporal en Postgres con `expires_at` | Decidido |
+| Editor | TipTap | Propuesta |
+| Menciones | Nodo de mención de TipTap, invisible fuera del editor (detalle abajo) | Decidido |
+| Fichas | Campos básicos + `extra jsonb` + plantilla por autor | Decidido en parte |
+| Sagas | Carpetas que agrupan proyectos (libros) y comparten fichas | Decidido (detalle abajo) |
+| Escaleta | Se definirá tras entrevistar a una escritora | **Pendiente** |
+
+## Autenticación (portada desde MFA)
+
+Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraestructura.
+
+| En MFA | En SunWriter | Motivo |
+|---|---|---|
+| Prefect orquesta los flows de login | Funciones normales y logs estructurados | El login no debe depender de un orquestador externo: si este falla, nadie entra. Además, el servidor de Prefect no corre en Vercel. |
+| JWT `pre_auth` / `access` | Sesión opaca en BD (cookie `httpOnly`, `SameSite=Lax`, se guarda solo el hash del token) con etapa `mfa_pending` → `full` | Es una app web del mismo origen: así se puede revocar la sesión (un logout real) y no hay tokens en el navegador. El *step-up* se mantiene como etapa de la sesión. |
+| Caché anti-replay en memoria | `mfa_configs.last_used_step` con un `UPDATE … WHERE last_used_step < $step` atómico | En serverless hay varias instancias sin memoria compartida. Esto además cierra una limitación documentada en MFA. |
+| Sin límite de intentos | Contador de intentos en la sesión `mfa_pending` | Cierra otra limitación documentada en MFA. |
+| PBKDF2-SHA256 (200 000 iteraciones) | `scrypt` de `node:crypto` (memory-hard, sin dependencias) | Hoy se recomienda un algoritmo memory-hard o muchas más iteraciones. |
+| Fernet para el secreto TOTP | AES-256-GCM (`node:crypto`) con prefijo de versión de llave | Mismo concepto (cifrado autenticado, llave fuera de la BD), preparado para rotar llaves. |
+| TOTP con `hmac`/`hashlib` | TOTP con `node:crypto` y pruebas con los vectores de RFC 6238 | Se mantienen los vectores del RFC como pruebas. |
+| Strategy (TOTP / respaldo), máquina de estados | Igual | Son el núcleo que vale la pena conservar. |
+
+- Las tablas de autenticación no son accesibles para el rol `app_user`, que es el que usa el dominio con RLS.
+- El QR es `otpauth://` estándar, así que funciona con Google/Microsoft Authenticator y con el Kawase Authenticator propio.
+- Fuera de alcance por ahora: recuperar la contraseña y verificar el correo (requieren enviar emails). Van en "Limitaciones".
+
+## Menciones (personajes y lugares en el texto)
+
+- Al escribir `@` se abre un buscador de fichas y se inserta un **nodo de mención** `{id, label}`. El `@` es solo el atajo: en el editor la mención se ve como texto normal.
+- **Resaltado opcional:** un interruptor "Resaltar menciones" en el editor; también se resaltan al buscar una ficha.
+- **Exportación:** la mención se convierte en el nombre como texto plano, sin `@`, sin estilo y sin marcas.
+- **Renombrar una ficha:** el nombre se resuelve por `id`, así que el cambio se refleja en todas las escenas.
+- **"¿En qué escenas aparece?"**:
+  1. Al guardar una escena se extraen los `id` mencionados y se sincroniza `scene_entities` en la misma transacción.
+  2. También hay una **búsqueda por texto** del nombre (columna `content_text` derivada, con `unaccent` + `pg_trgm`) para encontrar apariciones sin mención.
+- Pendientes: alias o apodos para la búsqueda, y qué pasa con las menciones al borrar una ficha (propuesta: pasan a texto plano).
+
+## Fichas y plantillas por autor
+
+- Campos básicos de personaje: nombre, edad, apariencia, personalidad, origen.
+  - Propuesta: `edad` como **texto**, para admitir "unos 300 años" o "desconocida".
+- Lugar (provisional, aún muy abierto): nombre, descripción y asociación opcional a uno o varios personajes, o a un "grupo de personajes". El concepto de grupo está por definir.
+- `extra jsonb`: valores de los campos personalizados, guardados por **clave estable** (no por etiqueta), para que renombrar un campo no pierda datos.
+- `entity_templates (owner_id, kind, fields jsonb)`: la plantilla personalizada de cada autor por tipo de ficha. `fields` es una lista de `{key, label, type}`, validada en el servidor con zod.
+- Si se borra un campo de la plantilla, los datos se conservan en `extra` (no se pierde texto del autor).
+
+## Sagas (carpetas de proyectos)
+
+- Una **saga** es una carpeta del autor que contiene proyectos (libros), con un orden entre ellos.
+- Una ficha pertenece **a un proyecto o a una saga** (exactamente uno de los dos, garantizado con `CHECK`).
+- En una escena se puede mencionar cualquier ficha de su proyecto o de la saga a la que pertenece ese proyecto.
+- "¿En qué escenas aparece?", para una ficha de saga, muestra resultados de todos los libros de la saga, agrupados por libro.
+- Propuesta: si un proyecto entra en una saga, sus fichas siguen siendo del proyecto y se ofrece "mover a la saga". Al sacar un proyecto de la saga, sus menciones a fichas de la saga se conservan como texto.
+- Pendiente: ¿un solo nivel (saga → libros) o carpetas anidadas?
+
+## Modelo de datos (borrador)
+
+```
+-- autenticación (fuera del alcance de app_user)
+users          (id uuid, email citext unique, password_hash, created_at)
+sessions       (id, user_id, token_hash, stage 'mfa_pending'|'full', mfa_attempts, expires_at)
+mfa_configs    (user_id, totp_secret_enc, status, last_used_step, activated_at)
+backup_codes   (id, user_id, code_hash, used_at)
+
+-- dominio (RLS: owner_id = current_setting('app.user_id'))
+series           (id, owner_id, name, …)                -- sagas
+projects         (id, owner_id, series_id null, series_position, title, …)
+chapters         (id, project_id, owner_id, title, position)
+scenes           (id, chapter_id, project_id, owner_id, title, synopsis,
+                  content jsonb, content_text, position, version, updated_at)
+scene_versions   (id, scene_id, owner_id, content jsonb, created_at)
+entities         (id, owner_id, project_id null, series_id null,   -- uno de los dos
+                  kind 'character'|'place', name, description,
+                  age text, appearance, personality, origin, extra jsonb)
+entity_links     (from_entity_id, to_entity_id, owner_id)  -- lugar ↔ personaje(s); provisional
+entity_templates (owner_id, kind, fields jsonb)          unique(owner_id, kind)
+scene_entities   (scene_id, entity_id, owner_id)         -- derivada de las menciones
+export_jobs      (id, project_id, owner_id, format, status, attempts, error,
+                  file bytea, expires_at, created_at, finished_at)
+```
+
+## Exportación
+
+- Al encolar se crea una fila `pending` y se publica un mensaje en QStash, que llama a `/api/jobs/process`. Ese endpoint verifica la firma y toma el trabajo con `SKIP LOCKED`.
+- La conversión parte del JSON de TipTap: con `docx` para Word y con pdfmake para PDF (JS puro, sin Chromium).
+- El archivo se guarda en `bytea` con `expires_at`. La limpieza se hace con un schedule de QStash y además de forma oportunista al encolar.
+- La descarga pasa por RLS, así que solo el dueño puede bajar el archivo.
+
+## Fases
+
+0. **Bases** *(hecho; falta probar Compose con Docker encendido)*: `git init`, `.gitignore`/`.env.example`, gitleaks en CI sobre todo el historial (decisión: sin hook local), Docker Compose (Postgres + app + worker), CI mínimo.
+1. **Datos y seguridad:** esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
+2. **Manuscrito:** proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial.
+3. **Sagas, fichas y menciones:** sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
+4. **Escaleta:** *después de la entrevista.*
+5. **Exportación:** cola, conversores DOCX/PDF, estado y descarga.
+6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), QStash, demo con usuario temporal.
+7. **Portafolio:** README (+ resumen en inglés), `docs/enunciado.md`, ADRs en `docs/adr/`, guion del video.
+
+## Guía para la entrevista con la escritora
+
+**Escaleta**
+1. ¿Cómo planificas hoy una novela? (papel, tarjetas, Scrivener, Excel…). ¿Me lo muestras?
+2. ¿Qué información pones en una tarjeta de escena? (resumen, punto de vista, momento en la historia, estado, color…)
+3. ¿Mueves escenas entre capítulos? ¿Los capítulos existen desde el principio o aparecen después?
+4. ¿Escribes en orden o saltando de escena en escena?
+5. ¿Qué vistas te servirían: por capítulo, por línea temporal, por personaje?
+
+**Fichas**
+6. ¿Qué anotas de un personaje? ¿Y de un lugar? ¿Usas alguna plantilla?
+7. ¿Compartes personajes entre libros (sagas)? ¿O cada ficha es de un solo proyecto?
+8. ¿Los personajes tienen apodos o nombres alternativos que uses en el texto?
+
+**Historial y exportación**
+9. ¿Cada cuánto quisieras poder volver atrás? ¿Te sirve comparar versiones?
+10. ¿En qué formato te piden el manuscrito (editoriales, concursos)?
+
+## Preguntas abiertas
+
+- [x] Autenticación propia (portada desde MFA); 2FA opcional.
+- [ ] Ficha de lugar: confirmar campos y qué es un "grupo de personajes".
+- [ ] Alias o apodos en las fichas (para la búsqueda).
+- [ ] Tipos de campo admitidos en las plantillas (¿solo texto corto/largo al inicio?).
+- [x] Fichas compartibles en sagas (carpetas de proyectos).
+- [ ] Sagas: ¿un nivel o carpetas anidadas? ¿Qué pasa con las fichas al mover proyectos entre sagas?
+- [ ] Escaleta completa (tras la entrevista).
+- [ ] ¿Hay más texto del enunciado del curso para `docs/enunciado.md`?

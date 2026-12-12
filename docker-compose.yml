@@ -1,0 +1,35 @@
+# Desarrollo local.
+#   docker compose up -d db              -> solo Postgres (la app corre con `npm run dev`)
+#   docker compose --profile full up     -> Postgres + app compilada para producción
+# El servicio `worker` (cola de exportación) se agregará en la fase 5.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: sunwriter
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sunwriter_dev}
+      POSTGRES_DB: sunwriter
+    # Puerto 5433 en el host para no chocar con un Postgres instalado localmente.
+    ports:
+      - "${DB_PORT:-5433}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sunwriter -d sunwriter"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    profiles: ["full"]
+    build: .
+    environment:
+      DATABASE_URL: postgresql://sunwriter:${POSTGRES_PASSWORD:-sunwriter_dev}@db:5432/sunwriter
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

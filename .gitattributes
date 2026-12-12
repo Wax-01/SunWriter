@@ -1,0 +1,5 @@
+# Finales de línea LF en el repo: los scripts y el Dockerfile corren en Linux (Docker, CI, Vercel).
+* text=auto eol=lf
+*.ico binary
+*.png binary
+*.jpg binary
