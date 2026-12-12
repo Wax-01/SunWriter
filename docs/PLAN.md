@@ -104,7 +104,7 @@ export_jobs      (id, project_id, owner_id, format, status, attempts, error,
 ## Fases
 
 0. **Bases** *(hecho; falta probar Compose con Docker encendido)*: `git init`, `.gitignore`/`.env.example`, gitleaks en CI sobre todo el historial (decisión: sin hook local), Docker Compose (Postgres + app + worker), CI mínimo.
-1. **Datos y seguridad:** esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
+1. **Datos y seguridad** *(en curso: núcleo de auth listo y probado — ver docs/adr/0001; falta lo que necesita Postgres)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
 2. **Manuscrito:** proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial.
 3. **Sagas, fichas y menciones:** sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
