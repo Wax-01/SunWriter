@@ -20,6 +20,8 @@ export type Env = {
   backupPepper: Buffer;
   totpIssuer: string;
   secureCookies: boolean;
+  /** En Vercel (VERCEL=1) las cabeceras x-real-ip / x-forwarded-for las fija la plataforma. */
+  trustProxyHeaders: boolean;
 };
 
 let cached: Env | undefined;
@@ -39,6 +41,7 @@ export function getEnv(): Env {
     backupPepper,
     totpIssuer: e.TOTP_ISSUER,
     secureCookies: process.env.NODE_ENV === "production",
+    trustProxyHeaders: process.env.VERCEL === "1",
   };
   return cached;
 }

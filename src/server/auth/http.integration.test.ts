@@ -11,9 +11,10 @@ afterAll(() => sql.end());
 
 const service = createAuthService({
   sql, keyring: parseKeyring(`v1:${randomBytes(32).toString("base64")}`, "v1"), backupPepper: randomBytes(32),
+  limits: { registerIp: { max: 10_000, windowSeconds: 3600 } }, // todas registran desde la misma IP
 });
-const dev = createAuthHandlers(service, { secureCookies: false });
-const prod = createAuthHandlers(service, { secureCookies: true });
+const dev = createAuthHandlers(service, { secureCookies: false, trustProxyHeaders: false });
+const prod = createAuthHandlers(service, { secureCookies: true, trustProxyHeaders: true });
 
 const ORIGIN = "http://localhost:3000";
 function request(path: string, opts: { body?: unknown; cookie?: string; origin?: string | null; method?: string } = {}) {
@@ -98,6 +99,26 @@ describe("handlers HTTP de autenticación", () => {
     expect(setCookie(out)).toMatch(/Max-Age=0/i);
     const me = await dev.me(request("/api/auth/me", { method: "GET", origin: null, cookie: cookiePair(reg) }));
     expect(me.status).toBe(401);
+  });
+
+  it("límite de intentos: 429 con Retry-After, usando la IP de la cabecera del proxy", async () => {
+    const limited = createAuthHandlers(
+      createAuthService({
+        sql, keyring: parseKeyring(`v1:${randomBytes(32).toString("base64")}`, "v1"), backupPepper: randomBytes(32),
+        limits: { registerIp: { max: 1, windowSeconds: 3600 } },
+      }),
+      { secureCookies: true, trustProxyHeaders: true },
+    );
+    const from = (ip: string) => {
+      const r = request("/api/auth/register", { body: newUser() });
+      r.headers.set("x-real-ip", ip);
+      return r;
+    };
+    expect((await limited.register(from("192.0.2.50"))).status).toBe(201);
+    const blocked = await limited.register(from("192.0.2.50"));
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await limited.register(from("192.0.2.51"))).status).toBe(201);
   });
 
   it("acciones de 2FA sin sesión: 401", async () => {

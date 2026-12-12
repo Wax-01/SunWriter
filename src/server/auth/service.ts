@@ -4,6 +4,7 @@ import type { Sql } from "postgres";
 import { generateBackupCodes, hashBackupCode } from "./backup-codes";
 import { ensureTransition, MfaStateError, MfaStatus, requiresSecondFactor } from "./mfa-state";
 import { hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from "./password";
+import { firstExceeded, hitAll, type Limit } from "./rate-limit";
 import * as repo from "./repository";
 import { backupCodeStrategy, totpStrategy, type SecondFactorMethod } from "./second-factor";
 import { needsReseal, open, seal, type Keyring } from "./secret-box";
@@ -22,9 +23,35 @@ export type AuthDeps = {
   /** Intentos de segundo factor por sesión intermedia antes de invalidarla. */
   maxMfaAttempts?: number;
   now?: () => number;
+  limits?: Partial<AuthLimits>;
+};
+
+/** Máximos por ventana. Valores iniciales; ajustables sin tocar la lógica. */
+export type AuthLimits = {
+  /** Fallos de login por IP + email: el límite estricto contra fuerza bruta a una cuenta. */
+  loginIpEmail: Limit;
+  /** Fallos de login por IP, contra una IP que prueba muchas cuentas. */
+  loginIp: Limit;
+  /** Fallos de login por email desde cualquier IP. Alto a propósito: un límite bajo permitiría
+   *  bloquear la cuenta de otra persona fallando con su email. */
+  loginEmail: Limit;
+  /** Fallos de segundo factor por usuario, sumando todas sus sesiones intermedias. */
+  mfaUser: Limit;
+  /** Registros por IP (cuenta todos los intentos). */
+  registerIp: Limit;
+};
+
+const MIN15 = 15 * 60;
+export const DEFAULT_LIMITS: AuthLimits = {
+  loginIpEmail: { max: 5, windowSeconds: MIN15 },
+  loginIp: { max: 50, windowSeconds: MIN15 },
+  loginEmail: { max: 100, windowSeconds: MIN15 },
+  mfaUser: { max: 10, windowSeconds: MIN15 },
+  registerIp: { max: 10, windowSeconds: 60 * 60 },
 };
 
 export type AuthErrorCode =
+  | "rate_limited"
   | "email_taken" | "invalid_credentials" | "unauthenticated" | "mfa_required" | "invalid_code"
   | "code_reused" | "too_many_attempts" | "mfa_already_active" | "mfa_not_pending" | "mfa_not_active";
 
@@ -47,6 +74,14 @@ export function createAuthService(deps: AuthDeps) {
   const pendingTtlMs = deps.pendingTtlMs ?? 5 * 60 * 1000;
   const maxMfaAttempts = deps.maxMfaAttempts ?? 5;
   const now = deps.now ?? Date.now;
+  const limits: AuthLimits = { ...DEFAULT_LIMITS, ...deps.limits };
+
+  async function assertNotLimited(checks: [string, Limit][]) {
+    const retryAfterSeconds = await firstExceeded(sql, checks);
+    if (retryAfterSeconds !== null) {
+      throw new AuthError("rate_limited", "Demasiados intentos. Espera unos minutos.", { retryAfterSeconds });
+    }
+  }
 
   async function issueSession(db: repo.Db, userId: string, stage: repo.SessionStage): Promise<IssuedSession> {
     const { token, tokenHash } = newSessionToken();
@@ -94,7 +129,10 @@ export function createAuthService(deps: AuthDeps) {
   return {
     getSession,
 
-    async register(input: { email: string; name: string; password: string }) {
+    async register(input: { email: string; name: string; password: string; ip: string }) {
+      const ipCheck: [string, Limit][] = [[`register:ip:${input.ip}`, limits.registerIp]];
+      await assertNotLimited(ipCheck);
+      await hitAll(sql, ipCheck);
       const user = await repo.insertUser(sql, {
         email: input.email, name: input.name, passwordHash: await hashPassword(input.password),
       });
@@ -103,11 +141,21 @@ export function createAuthService(deps: AuthDeps) {
       return { user: toPublic(user), session: await issueSession(sql, user.id, "full") };
     },
 
-    async login(input: { email: string; password: string }) {
+    async login(input: { email: string; password: string; ip: string }) {
+      const checks: [string, Limit][] = [
+        [`login:ip+email:${input.ip}:${input.email}`, limits.loginIpEmail],
+        [`login:ip:${input.ip}`, limits.loginIp],
+        [`login:email:${input.email}`, limits.loginEmail],
+      ];
+      // Bloqueado: se rechaza antes de ejecutar scrypt (no gasta CPU ni revela nada).
+      await assertNotLimited(checks);
       const user = await repo.findUserByEmail(sql, input.email);
       const ok = user ? await verifyPassword(input.password, user.password_hash) : await verifyAgainstDummy(input.password);
       // Mismo mensaje y mismo tiempo de respuesta exista o no el email.
-      if (!user || !ok) throw new AuthError("invalid_credentials", "Email o contraseña incorrectos.");
+      if (!user || !ok) {
+        await hitAll(sql, checks); // solo cuentan los fallos
+        throw new AuthError("invalid_credentials", "Email o contraseña incorrectos.");
+      }
       if (needsRehash(user.password_hash)) {
         await repo.updatePasswordHash(sql, user.id, await hashPassword(input.password));
       }
@@ -125,6 +173,9 @@ export function createAuthService(deps: AuthDeps) {
         await repo.deleteSession(sql, s.id);
         throw new AuthError("too_many_attempts", "Demasiados intentos. Vuelve a ingresar tu contraseña.");
       }
+      // Por usuario y no solo por sesión: si no, volver a iniciar sesión daría intentos infinitos.
+      const userCheck: [string, Limit][] = [[`mfa:user:${s.user_id}`, limits.mfaUser]];
+      await assertNotLimited(userCheck);
       const cfg = await repo.findMfaConfig(sql, s.user_id);
       if (!cfg || cfg.status !== MfaStatus.ACTIVE) {
         await repo.deleteSession(sql, s.id);
@@ -136,6 +187,7 @@ export function createAuthService(deps: AuthDeps) {
         : await backup.verify({ userId: s.user_id, totpSecret: "" }, code);
 
       if (!result.ok) {
+        await hitAll(sql, userCheck);
         const attempts = await repo.incrementMfaAttempts(sql, s.id);
         if (attempts === null || attempts >= maxMfaAttempts) {
           await repo.deleteSession(sql, s.id);

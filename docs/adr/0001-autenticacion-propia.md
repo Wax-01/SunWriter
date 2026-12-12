@@ -63,7 +63,13 @@ El 2FA (TOTP) es **opcional**: cada usuario decide activarlo.
   sin la condición `last_used_step < $step`, fallan 2 pruebas de replay.
 - Llaves fuera de la BD, en variables de entorno de Vercel. Perder la llave TOTP obliga a reconfigurar el 2FA.
 - Límite de intentos por sesión `mfa_pending`: **hecho** (5 intentos y la sesión se invalida).
-- **Pendiente:** límite de intentos de login por IP o email. Hoy solo frena scrypt (~0,5 s por intento).
+- **Límite de intentos** (`rate-limit.ts`, tabla `rate_limits`, ventana fija de 15 min; valores iniciales):
+  fallos de login por IP+email (5), por IP (50) y por email (100, alto a propósito para que nadie pueda
+  bloquear la cuenta de otra persona); fallos de 2FA **por usuario** (10), que cierra el hueco de
+  "volver a iniciar sesión para tener 5 intentos más"; registros por IP (10/hora). Un intento bloqueado
+  se rechaza antes de ejecutar scrypt (429 + `Retry-After`). Las claves se guardan como SHA-256.
+  *A verificar en el despliegue:* que Vercel fije `x-real-ip` (solo se confía en ella con `VERCEL=1`).
+  *Pendiente:* borrar ventanas viejas desde la tarea de mantenimiento periódica.
 - **Limitación aceptada:** el registro revela si un email ya existe (409). Sin verificación por email no
   hay forma de evitarlo sin empeorar la experiencia; va en "Limitaciones" del README.
 - **Fuera de alcance por ahora** (va en "Limitaciones" del README): recuperar contraseña y verificar el
