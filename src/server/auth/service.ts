@@ -1,0 +1,220 @@
+// Casos de uso de autenticación: registro, login, step-up con 2FA, aprovisionamiento y cierre de sesión.
+// No conoce HTTP ni cookies (eso está en http.ts): recibe y devuelve tokens.
+import type { Sql } from "postgres";
+import { generateBackupCodes, hashBackupCode } from "./backup-codes";
+import { ensureTransition, MfaStateError, MfaStatus, requiresSecondFactor } from "./mfa-state";
+import { hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from "./password";
+import * as repo from "./repository";
+import { backupCodeStrategy, totpStrategy, type SecondFactorMethod } from "./second-factor";
+import { needsReseal, open, seal, type Keyring } from "./secret-box";
+import { hashSessionToken, newSessionToken } from "./session-token";
+import { generateTotpSecret, otpauthUri } from "./totp";
+
+export type AuthDeps = {
+  sql: Sql;
+  keyring: Keyring;
+  backupPepper: Buffer;
+  issuer?: string;
+  /** Duración de una sesión completa. */
+  sessionTtlMs?: number;
+  /** Duración de la sesión intermedia entre la contraseña y el segundo factor (en MFA: 5 min). */
+  pendingTtlMs?: number;
+  /** Intentos de segundo factor por sesión intermedia antes de invalidarla. */
+  maxMfaAttempts?: number;
+  now?: () => number;
+};
+
+export type AuthErrorCode =
+  | "email_taken" | "invalid_credentials" | "unauthenticated" | "mfa_required" | "invalid_code"
+  | "code_reused" | "too_many_attempts" | "mfa_already_active" | "mfa_not_pending" | "mfa_not_active";
+
+export class AuthError extends Error {
+  constructor(readonly code: AuthErrorCode, message: string, readonly details?: Record<string, unknown>) {
+    super(message);
+  }
+}
+
+export type PublicUser = { id: string; email: string; name: string; createdAt: Date };
+export type IssuedSession = { token: string; stage: repo.SessionStage; expiresAt: Date };
+export type CurrentSession = { sessionId: string; stage: repo.SessionStage; expiresAt: Date; user: PublicUser };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function createAuthService(deps: AuthDeps) {
+  const { sql, keyring, backupPepper } = deps;
+  const issuer = deps.issuer ?? "SunWriter";
+  const sessionTtlMs = deps.sessionTtlMs ?? 14 * DAY_MS;
+  const pendingTtlMs = deps.pendingTtlMs ?? 5 * 60 * 1000;
+  const maxMfaAttempts = deps.maxMfaAttempts ?? 5;
+  const now = deps.now ?? Date.now;
+
+  async function issueSession(db: repo.Db, userId: string, stage: repo.SessionStage): Promise<IssuedSession> {
+    const { token, tokenHash } = newSessionToken();
+    const expiresAt = new Date(now() + (stage === "full" ? sessionTtlMs : pendingTtlMs));
+    await repo.insertSession(db, { userId, tokenHash, stage, expiresAt });
+    return { token, stage, expiresAt };
+  }
+
+  async function getSession(token: string | undefined): Promise<CurrentSession | null> {
+    if (!token) return null;
+    const s = await repo.findSessionByTokenHash(sql, hashSessionToken(token));
+    if (!s) return null;
+    return {
+      sessionId: s.id, stage: s.stage, expiresAt: s.expires_at,
+      user: { id: s.user_id, email: s.email, name: s.name, createdAt: s.created_at },
+    };
+  }
+
+  async function requireFullSession(token: string | undefined): Promise<CurrentSession> {
+    const s = await getSession(token);
+    if (!s) throw new AuthError("unauthenticated", "Inicia sesión para continuar.");
+    if (s.stage !== "full") throw new AuthError("mfa_required", "Falta verificar el segundo factor.");
+    return s;
+  }
+
+  /** Descifra el secreto TOTP; si estaba cifrado con una llave anterior, lo vuelve a cifrar (rotación gradual). */
+  async function openTotpSecret(cfg: repo.MfaConfigRow): Promise<string> {
+    const secret = open(cfg.totp_secret_sealed, cfg.user_id, keyring);
+    if (needsReseal(cfg.totp_secret_sealed, keyring)) {
+      await repo.updateSealedSecret(sql, cfg.user_id, seal(secret, cfg.user_id, keyring));
+    }
+    return secret;
+  }
+
+  const totp = totpStrategy({ markStepUsed: (userId, step) => repo.markTotpStepUsed(sql, userId, step), now });
+  const backup = backupCodeStrategy({
+    consumeBackupCode: (userId, hash) => repo.consumeBackupCode(sql, userId, hash),
+    pepper: backupPepper,
+  });
+
+  function toPublic(u: repo.UserRow): PublicUser {
+    return { id: u.id, email: u.email, name: u.name, createdAt: u.created_at };
+  }
+
+  return {
+    getSession,
+
+    async register(input: { email: string; name: string; password: string }) {
+      const user = await repo.insertUser(sql, {
+        email: input.email, name: input.name, passwordHash: await hashPassword(input.password),
+      });
+      if (!user) throw new AuthError("email_taken", "Ya existe una cuenta con ese email.");
+      // Una cuenta nueva no tiene 2FA: entra directo con sesión completa.
+      return { user: toPublic(user), session: await issueSession(sql, user.id, "full") };
+    },
+
+    async login(input: { email: string; password: string }) {
+      const user = await repo.findUserByEmail(sql, input.email);
+      const ok = user ? await verifyPassword(input.password, user.password_hash) : await verifyAgainstDummy(input.password);
+      // Mismo mensaje y mismo tiempo de respuesta exista o no el email.
+      if (!user || !ok) throw new AuthError("invalid_credentials", "Email o contraseña incorrectos.");
+      if (needsRehash(user.password_hash)) {
+        await repo.updatePasswordHash(sql, user.id, await hashPassword(input.password));
+      }
+      const mfa = await repo.findMfaConfig(sql, user.id);
+      const stage = mfa && requiresSecondFactor(mfa.status) ? "mfa_pending" : "full";
+      return { user: toPublic(user), session: await issueSession(sql, user.id, stage) };
+    },
+
+    /** Step-up: canjea una sesión mfa_pending por una completa con un token NUEVO (evita fijación de sesión). */
+    async verifySecondFactor(token: string | undefined, method: SecondFactorMethod, code: string): Promise<IssuedSession> {
+      const s = token ? await repo.findSessionByTokenHash(sql, hashSessionToken(token)) : null;
+      if (!s) throw new AuthError("unauthenticated", "La sesión expiró. Vuelve a ingresar tu contraseña.");
+      if (s.stage !== "mfa_pending") throw new AuthError("mfa_not_pending", "Esta sesión no espera un segundo factor.");
+      if (s.mfa_attempts >= maxMfaAttempts) {
+        await repo.deleteSession(sql, s.id);
+        throw new AuthError("too_many_attempts", "Demasiados intentos. Vuelve a ingresar tu contraseña.");
+      }
+      const cfg = await repo.findMfaConfig(sql, s.user_id);
+      if (!cfg || cfg.status !== MfaStatus.ACTIVE) {
+        await repo.deleteSession(sql, s.id);
+        throw new AuthError("unauthenticated", "Vuelve a ingresar tu contraseña.");
+      }
+
+      const result = method === "totp"
+        ? await totp.verify({ userId: s.user_id, totpSecret: await openTotpSecret(cfg) }, code)
+        : await backup.verify({ userId: s.user_id, totpSecret: "" }, code);
+
+      if (!result.ok) {
+        const attempts = await repo.incrementMfaAttempts(sql, s.id);
+        if (attempts === null || attempts >= maxMfaAttempts) {
+          await repo.deleteSession(sql, s.id);
+          throw new AuthError("too_many_attempts", "Demasiados intentos. Vuelve a ingresar tu contraseña.");
+        }
+        const attemptsLeft = maxMfaAttempts - attempts;
+        throw result.reason === "replay"
+          ? new AuthError("code_reused", "Ese código ya se usó. Espera el siguiente.", { attemptsLeft })
+          : new AuthError("invalid_code", "Código incorrecto.", { attemptsLeft });
+      }
+
+      return sql.begin(async (tx) => {
+        await repo.deleteSession(tx, s.id);
+        return issueSession(tx, s.user_id, "full");
+      }) as Promise<IssuedSession>;
+    },
+
+    async mfaStatus(userId: string) {
+      const cfg = await repo.findMfaConfig(sql, userId);
+      const status: MfaStatus = cfg?.status ?? MfaStatus.NOT_ENROLLED;
+      const backupCodesLeft = status === MfaStatus.ACTIVE ? await repo.countUnusedBackupCodes(sql, userId) : 0;
+      return { status, backupCodesLeft };
+    },
+
+    /** Genera un secreto nuevo (PENDING_VERIFICATION) y devuelve la URI para el QR. */
+    async startEnrollment(token: string | undefined) {
+      const s = await requireFullSession(token);
+      const cfg = await repo.findMfaConfig(sql, s.user.id);
+      try {
+        ensureTransition(cfg?.status ?? MfaStatus.NOT_ENROLLED, MfaStatus.PENDING_VERIFICATION);
+      } catch (err) {
+        if (err instanceof MfaStateError) throw new AuthError("mfa_already_active", "El 2FA ya está activo.");
+        throw err;
+      }
+      const secret = generateTotpSecret();
+      if (!(await repo.upsertPendingMfa(sql, s.user.id, seal(secret, s.user.id, keyring)))) {
+        throw new AuthError("mfa_already_active", "El 2FA ya está activo.");
+      }
+      return { secret, otpauthUri: otpauthUri({ secret, account: s.user.email, issuer }) };
+    },
+
+    /** El primer código válido activa el 2FA. Los códigos de respaldo se muestran una sola vez. */
+    async activateEnrollment(token: string | undefined, code: string) {
+      const s = await requireFullSession(token);
+      const cfg = await repo.findMfaConfig(sql, s.user.id);
+      if (!cfg || cfg.status !== MfaStatus.PENDING_VERIFICATION) {
+        throw new AuthError("mfa_not_pending", "Primero genera el código QR.");
+      }
+      const result = await totp.verify({ userId: s.user.id, totpSecret: await openTotpSecret(cfg) }, code);
+      if (!result.ok) {
+        throw result.reason === "replay"
+          ? new AuthError("code_reused", "Ese código ya se usó. Espera el siguiente.")
+          : new AuthError("invalid_code", "Código incorrecto.");
+      }
+      const backupCodes = generateBackupCodes();
+      await sql.begin(async (tx) => {
+        if (!(await repo.activateMfa(tx, s.user.id))) throw new AuthError("mfa_not_pending", "Primero genera el código QR.");
+        await repo.replaceBackupCodes(tx, s.user.id, backupCodes.map((c) => hashBackupCode(c, backupPepper)));
+      });
+      return { backupCodes };
+    },
+
+    /** Desactivar el 2FA exige reingresar la contraseña (una sesión robada no basta). */
+    async disableMfa(token: string | undefined, password: string) {
+      const s = await requireFullSession(token);
+      const user = await repo.findUserById(sql, s.user.id);
+      if (!user || !(await verifyPassword(password, user.password_hash))) {
+        throw new AuthError("invalid_credentials", "Contraseña incorrecta.");
+      }
+      const cfg = await repo.findMfaConfig(sql, s.user.id);
+      if (!cfg) throw new AuthError("mfa_not_active", "El 2FA no está activo.");
+      ensureTransition(cfg.status, MfaStatus.NOT_ENROLLED);
+      await sql.begin((tx) => repo.deleteMfa(tx, s.user.id));
+    },
+
+    async logout(token: string | undefined) {
+      if (token) await repo.deleteSessionByTokenHash(sql, hashSessionToken(token));
+    },
+  };
+}
+
+export type AuthService = ReturnType<typeof createAuthService>;

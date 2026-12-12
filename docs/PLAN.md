@@ -10,7 +10,9 @@
 | App | Next.js (App Router) + TypeScript, desplegada en Vercel Hobby | Propuesta |
 | Base de datos | Postgres: Docker en local, Supabase en producción (**solo** como BD) | Decidido |
 | Migraciones | SQL plano + ejecutor propio (ADR 0002) | Decidido |
-| Consultas | Drizzle vs SQL directo con postgres.js | Pendiente (al escribir los repositorios) |
+| Consultas | SQL directo con postgres.js, un módulo por entidad, zod en las entradas (ADR 0002) | Decidido |
+| Perfil de usuario | id, nombre, email y fecha de creación; **privado** (sin perfiles públicos) | Decidido |
+| API de autenticación | Route Handlers REST en `/api/auth/*` (independientes de la UI) | Decidido |
 | Autenticación | Propia, portada a TypeScript desde el proyecto MFA, **sin Prefect** | Decidido |
 | 2FA (TOTP) | Opcional, cada usuario lo activa en su configuración | Decidido |
 | Cola de exportación | Tabla `export_jobs` (`FOR UPDATE SKIP LOCKED`); en producción la dispara QStash, en local un worker en Docker | Decidido |
@@ -69,6 +71,27 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 - Propuesta: si un proyecto entra en una saga, sus fichas siguen siendo del proyecto y se ofrece "mover a la saga". Al sacar un proyecto de la saga, sus menciones a fichas de la saga se conservan como texto.
 - Pendiente: ¿un solo nivel (saga → libros) o carpetas anidadas?
 
+## Ideas futuras (fuera del alcance mínimo)
+
+- Estadísticas de escritura (rachas, palabras escritas…): módulo aparte, se diseñará cuando se aborde.
+
+## Notas del entorno de desarrollo
+
+- **Bug de npm con dependencias opcionales** ([npm/cli#4828](https://github.com/npm/cli/issues/4828)):
+  al hacer `npm install <paquete>`, npm puede borrar del lockfile los binarios de plataforma de rolldown
+  (lo usa Vitest). Síntoma: `Cannot find native binding`. Solución: borrar `node_modules` y
+  `package-lock.json` y ejecutar `npm install`. Pasó 3 veces el 2026-12-12; el CI también fallaría.
+- Primer arranque local: `docker compose up -d db` → `npm run setup:env` → `npm run db:migrate` → `npm run dev`.
+
+## Prueba rápida de Drizzle (2026-12-12)
+
+drizzle-orm 0.45.4, drizzle-kit 0.31.11 y postgres 4.3.0, contra el esquema real:
+- **Consultas:** funcionan con postgres 4, dentro de una transacción con `SET LOCAL ROLE` y RLS (JOIN, orden, UPDATE optimista).
+- **`drizzle-kit pull` (generar el esquema TS desde la BD)** se equivoca en lo delicado:
+  FK compuesta con las columnas cruzadas, pierde la lista de columnas de `ON DELETE SET NULL (series_id)`,
+  pierde `COLLATE "C"` y genera TS inválido para `DEFAULT ''`.
+- Conclusión: Drizzle **no** debe generar las migraciones. La duda es solo si se usa para escribir consultas.
+
 ## Modelo de datos (borrador)
 
 ```
@@ -105,7 +128,7 @@ export_jobs      (id, project_id, owner_id, format, status, attempts, error,
 ## Fases
 
 0. **Bases** *(hecho; falta probar Compose con Docker encendido)*: `git init`, `.gitignore`/`.env.example`, gitleaks en CI sobre todo el historial (decisión: sin hook local), Docker Compose (Postgres + app + worker), CI mínimo.
-1. **Datos y seguridad** *(en curso: núcleo de auth (ADR 0001) y esquema + roles + RLS con 15 pruebas de integración (ADR 0002) listos; faltan los repositorios y endpoints de auth)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
+1. **Datos y seguridad** *(hecho, salvo el límite de intentos de login por IP/email: ver ADR 0001)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
 2. **Manuscrito:** proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial.
 3. **Sagas, fichas y menciones:** sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*

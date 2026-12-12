@@ -25,6 +25,28 @@ El 2FA (TOTP) es **opcional**: cada usuario decide activarlo.
 | Códigos de respaldo | HMAC(pepper, SHA-256(código)) | HMAC(pepper, código normalizado) | Sin hashes heredados que migrar, el paso intermedio sobra. |
 | Strategy y máquina de estados | Sí | Sí, más la transición `ACTIVE → NOT_ENROLLED` | El 2FA pasa a ser opcional. |
 
+## API (Route Handlers)
+
+| Método | Ruta | Requiere | Resultado |
+|---|---|---|---|
+| POST | `/api/auth/register` | — | Cuenta + sesión completa |
+| POST | `/api/auth/login` | — | Sesión `full` o `mfa_pending` (si el 2FA está activo) |
+| POST | `/api/auth/2fa/verify` `{method: totp\|backup, code}` | sesión `mfa_pending` | Sesión `full` con **token nuevo** |
+| GET | `/api/auth/me` | sesión | Perfil y estado del 2FA |
+| POST | `/api/auth/2fa/enroll` | sesión `full` | Secreto + URI `otpauth://` (estado `PENDING_VERIFICATION`) |
+| POST | `/api/auth/2fa/activate` `{code}` | sesión `full` | 2FA `ACTIVE` + 8 códigos de respaldo (se muestran una vez) |
+| POST | `/api/auth/2fa/disable` `{password}` | sesión `full` + contraseña | 2FA desactivado |
+| POST | `/api/auth/logout` | — | Sesión borrada |
+
+- Capas: `repository.ts` (SQL) → `service.ts` (casos de uso, sin HTTP) → `http.ts` (zod, cookies, CSRF).
+- **CSRF:** `SameSite=Lax` y además se exige que el `Origin` sea el propio en toda petición que cambia estado.
+- **Cookie:** `HttpOnly`; en producción, prefijo `__Host-` + `Secure`. Respuestas con `Cache-Control: no-store`.
+- **Fijación de sesión:** al pasar de `mfa_pending` a `full` se borra la sesión y se emite un token nuevo.
+- **Hallazgo del build:** con Cache Components, Next ejecuta los `GET` durante el build para
+  pre-renderizarlos. `/api/auth/me` llama a `connection()` para no quedar nunca como respuesta estática.
+- Sesión completa de 14 días, sesión intermedia de 5 minutos (como en MFA) y 5 intentos de segundo factor.
+  Son valores iniciales, configurables en `createAuthService`.
+
 ## Alternativas descartadas
 
 - **Supabase Auth:** contradice "Supabase solo como BD" y obliga a levantar su stack completo en local.
@@ -36,9 +58,14 @@ El 2FA (TOTP) es **opcional**: cada usuario decide activarlo.
 ## Consecuencias
 
 - Más código propio de seguridad, compensado con pruebas: vectores de RFC 4226, 6238 y 4648; replay y
-  concurrencia; manipulación del cifrado; rotación de llaves (`*.test.ts`).
+  concurrencia; manipulación del cifrado; rotación de llaves (`*.test.ts`). Además, 27 pruebas de
+  integración del servicio y de HTTP contra Postgres real (`*.integration.test.ts`). Prueba de mutación:
+  sin la condición `last_used_step < $step`, fallan 2 pruebas de replay.
 - Llaves fuera de la BD, en variables de entorno de Vercel. Perder la llave TOTP obliga a reconfigurar el 2FA.
-- **Pendiente:** límite de intentos por sesión `mfa_pending` y por IP o email en el login.
+- Límite de intentos por sesión `mfa_pending`: **hecho** (5 intentos y la sesión se invalida).
+- **Pendiente:** límite de intentos de login por IP o email. Hoy solo frena scrypt (~0,5 s por intento).
+- **Limitación aceptada:** el registro revela si un email ya existe (409). Sin verificación por email no
+  hay forma de evitarlo sin empeorar la experiencia; va en "Limitaciones" del README.
 - **Fuera de alcance por ahora** (va en "Limitaciones" del README): recuperar contraseña y verificar el
   email, porque requieren enviar correos.
 

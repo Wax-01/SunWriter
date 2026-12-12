@@ -20,8 +20,8 @@ let emailSeq = 0;
 async function createUser(): Promise<string> {
   // Registro: lo hace el módulo de auth como sunwriter_app, sin withUser.
   const [u] = await app<{ id: string }[]>`
-    INSERT INTO sunwriter.users (email, password_hash)
-    VALUES (${`escritor${++emailSeq}-${Date.now()}@example.com`}, 'scrypt$test') RETURNING id`;
+    INSERT INTO sunwriter.users (email, name, password_hash)
+    VALUES (${`escritor${++emailSeq}-${Date.now()}@example.com`}, 'Escritor', 'scrypt$test') RETURNING id`;
   return u.id;
 }
 

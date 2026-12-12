@@ -57,7 +57,15 @@ Roles, políticas, triggers y FK compuestas son SQL; un ORM los expresaría peor
 El ejecutor aplica cada archivo en una transacción, guarda un checksum (editar una migración ya aplicada
 es un error) y usa un *advisory lock*. La contraseña de `sunwriter_app` no está en las migraciones:
 la asigna `npm run db:migrate` desde `APP_ROLE_PASSWORD`.
-*Pendiente:* decidir si las consultas usan Drizzle (tipos generados) o SQL directo con postgres.js.
+### 7. Consultas con SQL directo (postgres.js), sin ORM
+
+Se evaluó Drizzle (0.45.4) con una prueba sobre el esquema real. Las consultas funcionan con postgres 4
+y RLS, pero `drizzle-kit pull` genera mal lo delicado: cruza las columnas de la FK compuesta, pierde
+`ON DELETE SET NULL (series_id)` y `COLLATE "C"`, y produce TS inválido con `DEFAULT ''`.
+Usarlo solo para consultas obligaría a mantener a mano un esquema TS duplicado.
+Decisión: SQL parametrizado con postgres.js (las plantillas etiquetadas evitan la inyección SQL), un módulo
+por entidad con tipos de fila explícitos, zod en las entradas y pruebas de integración por módulo.
+Costo aceptado: un error en el nombre de una columna aparece en las pruebas, no al compilar.
 
 ## Cómo se verifica
 

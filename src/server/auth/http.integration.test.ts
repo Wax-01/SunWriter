@@ -1,0 +1,107 @@
+import { randomBytes } from "node:crypto";
+import { NextRequest, type NextResponse } from "next/server";
+import postgres from "postgres";
+import { afterAll, describe, expect, inject, it } from "vitest";
+import { createAuthHandlers } from "./http";
+import { parseKeyring } from "./secret-box";
+import { createAuthService } from "./service";
+
+const sql = postgres(inject("appDbUrl"), { onnotice: () => {} });
+afterAll(() => sql.end());
+
+const service = createAuthService({
+  sql, keyring: parseKeyring(`v1:${randomBytes(32).toString("base64")}`, "v1"), backupPepper: randomBytes(32),
+});
+const dev = createAuthHandlers(service, { secureCookies: false });
+const prod = createAuthHandlers(service, { secureCookies: true });
+
+const ORIGIN = "http://localhost:3000";
+function request(path: string, opts: { body?: unknown; cookie?: string; origin?: string | null; method?: string } = {}) {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (opts.origin !== null) headers.origin = opts.origin ?? ORIGIN;
+  if (opts.cookie) headers.cookie = opts.cookie;
+  return new NextRequest(`${ORIGIN}${path}`, {
+    method: opts.method ?? "POST",
+    headers,
+    body: opts.body === undefined ? undefined : typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body),
+  });
+}
+
+const setCookie = (res: NextResponse) => res.headers.get("set-cookie") ?? "";
+const cookiePair = (res: NextResponse) => setCookie(res).split(";")[0];
+
+let seq = 0;
+const newUser = () => ({ email: `  Autor${++seq}-${Date.now()}@Example.com `, name: "Autor", password: "contraseña segura" });
+
+describe("handlers HTTP de autenticación", () => {
+  it("registro: 201, email normalizado y cookie HttpOnly + SameSite=Lax", async () => {
+    const user = newUser();
+    const res = await dev.register(request("/api/auth/register", { body: user }));
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.user.email).toBe(user.email.trim().toLowerCase());
+    expect(body.user).not.toHaveProperty("password_hash");
+    const cookie = setCookie(res);
+    expect(cookie).toMatch(/^sw_session=[\w-]{43};/);
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/SameSite=lax/i);
+    expect(cookie).not.toMatch(/Secure/i);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("en producción la cookie usa el prefijo __Host- y Secure", async () => {
+    const res = await prod.register(request("/api/auth/register", { body: newUser() }));
+    expect(setCookie(res)).toMatch(/^__Host-sw_session=.+;.*Secure/i);
+    expect(setCookie(res)).toMatch(/Path=\//);
+  });
+
+  it("CSRF: rechaza peticiones sin Origin o desde otro origen", async () => {
+    for (const origin of [null, "https://sitio-malicioso.example"]) {
+      const res = await dev.login(request("/api/auth/login", { body: newUser(), origin }));
+      expect(res.status).toBe(403);
+      expect((await res.json()).error.code).toBe("forbidden_origin");
+    }
+  });
+
+  it("valida la entrada y explica qué campo falla", async () => {
+    const res = await dev.register(request("/api/auth/register", { body: { email: "no-es-email", name: "", password: "corta" } }));
+    expect(res.status).toBe(400);
+    const { error } = await res.json();
+    expect(error.code).toBe("invalid_input");
+    expect(error.details.map((d: { field: string }) => d.field).sort()).toEqual(["email", "name", "password"]);
+    const notJson = await dev.login(request("/api/auth/login", { body: "{roto" }));
+    expect(notJson.status).toBe(400);
+  });
+
+  it("login fallido: 401 con mensaje genérico", async () => {
+    const user = newUser();
+    await dev.register(request("/api/auth/register", { body: user }));
+    const res = await dev.login(request("/api/auth/login", { body: { ...user, password: "otra cosa" } }));
+    expect(res.status).toBe(401);
+    expect((await res.json()).error).toEqual({ code: "invalid_credentials", message: "Email o contraseña incorrectos." });
+  });
+
+  it("/me: 401 sin cookie; con cookie devuelve el perfil y el estado del 2FA", async () => {
+    const anon = await dev.me(request("/api/auth/me", { method: "GET", origin: null }));
+    expect(anon.status).toBe(401);
+
+    const reg = await dev.register(request("/api/auth/register", { body: newUser() }));
+    const me = await dev.me(request("/api/auth/me", { method: "GET", origin: null, cookie: cookiePair(reg) }));
+    expect(me.status).toBe(200);
+    const body = await me.json();
+    expect(body).toMatchObject({ stage: "full", user: { name: "Autor" }, mfa: { status: "NOT_ENROLLED", backupCodesLeft: 0 } });
+  });
+
+  it("logout borra la sesión y la cookie", async () => {
+    const reg = await dev.register(request("/api/auth/register", { body: newUser() }));
+    const out = await dev.logout(request("/api/auth/logout", { cookie: cookiePair(reg) }));
+    expect(setCookie(out)).toMatch(/Max-Age=0/i);
+    const me = await dev.me(request("/api/auth/me", { method: "GET", origin: null, cookie: cookiePair(reg) }));
+    expect(me.status).toBe(401);
+  });
+
+  it("acciones de 2FA sin sesión: 401", async () => {
+    const res = await dev.startEnrollment(request("/api/auth/2fa/enroll"));
+    expect(res.status).toBe(401);
+  });
+});
