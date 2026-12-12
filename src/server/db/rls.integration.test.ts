@@ -1,0 +1,217 @@
+// Pruebas de aislamiento entre escritores: el argumento central de seguridad de SunWriter.
+// Se conectan como sunwriter_app (el mismo rol que usa la app) contra un Postgres real.
+import postgres, { type TransactionSql } from "postgres";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { withUser } from "./with-user";
+
+const app = postgres(inject("appDbUrl"), { onnotice: () => {} });
+const owner = postgres(inject("ownerDbUrl"), { onnotice: () => {} });
+afterAll(() => Promise.all([app.end(), owner.end()]));
+
+const DOMAIN_TABLES = [
+  "series", "projects", "chapters", "scenes", "scene_versions", "entities", "entity_templates", "scene_entities",
+] as const;
+
+const PERMISSION_DENIED = { code: "42501" };
+const FK_VIOLATION = { code: "23503" };
+const CHECK_VIOLATION = { code: "23514" };
+
+let emailSeq = 0;
+async function createUser(): Promise<string> {
+  // Registro: lo hace el módulo de auth como sunwriter_app, sin withUser.
+  const [u] = await app<{ id: string }[]>`
+    INSERT INTO sunwriter.users (email, password_hash)
+    VALUES (${`escritor${++emailSeq}-${Date.now()}@example.com`}, 'scrypt$test') RETURNING id`;
+  return u.id;
+}
+
+type Manuscript = {
+  seriesId: string; projectId: string; chapterId: string; sceneId: string;
+  characterId: string; sagaCharacterId: string;
+};
+
+/** Un manuscrito completo: saga, libro, capítulo, escena, fichas, enlace, versión y plantilla. */
+async function seedManuscript(userId: string): Promise<Manuscript> {
+  return withUser(app, userId, async (tx) => {
+    const [s] = await tx<{ id: string }[]>`INSERT INTO sunwriter.series (name) VALUES ('Saga') RETURNING id`;
+    const [p] = await tx<{ id: string }[]>`
+      INSERT INTO sunwriter.projects (title, series_id, series_position) VALUES ('Libro 1', ${s.id}, 'a0') RETURNING id`;
+    const [c] = await tx<{ id: string }[]>`
+      INSERT INTO sunwriter.chapters (project_id, title, position) VALUES (${p.id}, 'Capítulo 1', 'a0') RETURNING id`;
+    const [sc] = await tx<{ id: string }[]>`
+      INSERT INTO sunwriter.scenes (project_id, chapter_id, title, position, content_text)
+      VALUES (${p.id}, ${c.id}, 'Escena 1', 'a0', 'Texto inédito') RETURNING id`;
+    const [ch] = await tx<{ id: string }[]>`
+      INSERT INTO sunwriter.entities (project_id, kind, name) VALUES (${p.id}, 'character', 'Ana') RETURNING id`;
+    const [sagaCh] = await tx<{ id: string }[]>`
+      INSERT INTO sunwriter.entities (series_id, kind, name) VALUES (${s.id}, 'character', 'Bruno') RETURNING id`;
+    await tx`INSERT INTO sunwriter.scene_entities (scene_id, entity_id) VALUES (${sc.id}, ${ch.id}), (${sc.id}, ${sagaCh.id})`;
+    await tx`INSERT INTO sunwriter.scene_versions (scene_id, content, kind) VALUES (${sc.id}, '{"type":"doc"}', 'manual')`;
+    await tx`INSERT INTO sunwriter.entity_templates (kind, fields) VALUES ('character', '[]')`;
+    return {
+      seriesId: s.id, projectId: p.id, chapterId: c.id, sceneId: sc.id,
+      characterId: ch.id, sagaCharacterId: sagaCh.id,
+    };
+  });
+}
+
+async function countAll(tx: TransactionSql): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  for (const t of DOMAIN_TABLES) {
+    const [{ n }] = await tx<{ n: number }[]>`SELECT count(*)::int AS n FROM ${tx("sunwriter." + t)}`;
+    counts[t] = n;
+  }
+  return counts;
+}
+
+let alice: string;
+let bob: string;
+let a: Manuscript;
+let b: Manuscript;
+
+beforeAll(async () => {
+  [alice, bob] = await Promise.all([createUser(), createUser()]);
+  [a, b] = await Promise.all([seedManuscript(alice), seedManuscript(bob)]);
+});
+
+describe("separación de roles", () => {
+  it("sin withUser, la conexión de la app no puede leer manuscritos (falla cerrado)", async () => {
+    await expect(app`SELECT * FROM sunwriter.scenes`).rejects.toMatchObject(PERMISSION_DENIED);
+  });
+
+  it("dentro de withUser no se puede leer la tabla de usuarios ni la de sesiones", async () => {
+    await expect(withUser(app, alice, (tx) => tx`SELECT * FROM sunwriter.users`)).rejects.toMatchObject(PERMISSION_DENIED);
+    await expect(withUser(app, alice, (tx) => tx`SELECT * FROM sunwriter.sessions`)).rejects.toMatchObject(PERMISSION_DENIED);
+  });
+
+  it("como app_user pero sin user_id: no ve nada y no puede crear filas", async () => {
+    const counts = await app.begin(async (tx) => {
+      await tx`SET LOCAL ROLE app_user`;
+      return countAll(tx);
+    });
+    expect(Object.values(counts).every((n) => n === 0)).toBe(true);
+    await expect(
+      app.begin(async (tx) => {
+        await tx`SET LOCAL ROLE app_user`;
+        await tx`INSERT INTO sunwriter.projects (title) VALUES ('sin dueño')`;
+      }),
+      // owner_id queda NULL y el WITH CHECK de la política (NULL = NULL) lo rechaza antes que el NOT NULL.
+    ).rejects.toMatchObject(PERMISSION_DENIED);
+  });
+
+  it("la identidad no se filtra a la siguiente transacción en la misma conexión (pooler)", async () => {
+    const single = postgres(inject("appDbUrl"), { max: 1, onnotice: () => {} });
+    try {
+      await withUser(single, alice, (tx) => tx`SELECT 1`);
+      const [row] = await single<{ role: string; uid: string | null }[]>`
+        SELECT current_user AS role, nullif(current_setting('app.user_id', true), '') AS uid`;
+      expect(row).toEqual({ role: "sunwriter_app", uid: null });
+    } finally {
+      await single.end();
+    }
+  });
+});
+
+describe("aislamiento entre escritores (RLS)", () => {
+  it("cada uno ve exactamente sus filas en todas las tablas del dominio", async () => {
+    const expected = {
+      series: 1, projects: 1, chapters: 1, scenes: 1, scene_versions: 1,
+      entities: 2, entity_templates: 1, scene_entities: 2,
+    };
+    expect(await withUser(app, alice, countAll)).toEqual(expected);
+    expect(await withUser(app, bob, countAll)).toEqual(expected);
+  });
+
+  it("Bob no puede leer la escena de Alice aunque conozca su id", async () => {
+    const rows = await withUser(app, bob, (tx) => tx`SELECT * FROM sunwriter.scenes WHERE id = ${a.sceneId}`);
+    expect(rows).toHaveLength(0);
+  });
+
+  it("Bob no puede modificar ni borrar filas de Alice (0 filas afectadas)", async () => {
+    const updated = await withUser(app, bob, (tx) => tx`UPDATE sunwriter.scenes SET title = 'hackeado' WHERE id = ${a.sceneId}`);
+    const deleted = await withUser(app, bob, (tx) => tx`DELETE FROM sunwriter.projects WHERE id = ${a.projectId}`);
+    expect(updated.count).toBe(0);
+    expect(deleted.count).toBe(0);
+    const [scene] = await withUser(app, alice, (tx) => tx<{ title: string }[]>`SELECT title FROM sunwriter.scenes WHERE id = ${a.sceneId}`);
+    expect(scene.title).toBe("Escena 1");
+  });
+
+  it("Bob no puede crear filas a nombre de Alice", async () => {
+    await expect(
+      withUser(app, bob, (tx) => tx`INSERT INTO sunwriter.projects (owner_id, title) VALUES (${alice}, 'regalo')`),
+    ).rejects.toMatchObject(PERMISSION_DENIED);
+  });
+
+  it("Bob no puede traspasar su propia fila a Alice", async () => {
+    await expect(
+      withUser(app, bob, (tx) => tx`UPDATE sunwriter.projects SET owner_id = ${alice} WHERE id = ${b.projectId}`),
+    ).rejects.toMatchObject(PERMISSION_DENIED);
+  });
+
+  it("FK compuesta: Bob no puede colgar un capítulo del proyecto de Alice", async () => {
+    // Las comprobaciones de FK ignoran RLS: con una FK simple (project_id) esto funcionaría.
+    await expect(
+      withUser(app, bob, (tx) => tx`
+        INSERT INTO sunwriter.chapters (project_id, title, position) VALUES (${a.projectId}, 'intruso', 'z0')`),
+    ).rejects.toMatchObject(FK_VIOLATION);
+  });
+
+  it("Bob no puede enlazar su escena con un personaje de Alice", async () => {
+    // Lo detiene primero el trigger de alcance (BEFORE): corre bajo RLS y no ve la ficha de Alice.
+    // La FK compuesta (que se comprueba después) queda como segunda barrera.
+    await expect(
+      withUser(app, bob, (tx) => tx`
+        INSERT INTO sunwriter.scene_entities (scene_id, entity_id) VALUES (${b.sceneId}, ${a.characterId})`),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
+  });
+});
+
+describe("integridad del dominio", () => {
+  it("una escena no puede enlazar fichas de otro libro que no está en su saga", async () => {
+    await expect(
+      withUser(app, alice, async (tx) => {
+        const [other] = await tx<{ id: string }[]>`INSERT INTO sunwriter.projects (title) VALUES ('Libro suelto') RETURNING id`;
+        const [ent] = await tx<{ id: string }[]>`
+          INSERT INTO sunwriter.entities (project_id, kind, name) VALUES (${other.id}, 'place', 'Puerto') RETURNING id`;
+        await tx`INSERT INTO sunwriter.scene_entities (scene_id, entity_id) VALUES (${a.sceneId}, ${ent.id})`;
+      }),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
+  });
+
+  it("una ficha pertenece a un libro o a una saga, exactamente uno", async () => {
+    await expect(
+      withUser(app, alice, (tx) => tx`
+        INSERT INTO sunwriter.entities (project_id, series_id, kind, name)
+        VALUES (${a.projectId}, ${a.seriesId}, 'character', 'Doble')`),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
+    await expect(
+      withUser(app, alice, (tx) => tx`INSERT INTO sunwriter.entities (kind, name) VALUES ('character', 'Huérfano')`),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
+  });
+
+  it("borrar una saga saca sus libros de ella (sin borrarlos) y elimina sus fichas de saga", async () => {
+    const result = await withUser(app, alice, async (tx) => {
+      const [s] = await tx<{ id: string }[]>`INSERT INTO sunwriter.series (name) VALUES ('Saga temporal') RETURNING id`;
+      const [p] = await tx<{ id: string }[]>`
+        INSERT INTO sunwriter.projects (title, series_id, series_position) VALUES ('Libro', ${s.id}, 'a0') RETURNING id`;
+      await tx`INSERT INTO sunwriter.entities (series_id, kind, name) VALUES (${s.id}, 'place', 'Ciudad')`;
+      await tx`DELETE FROM sunwriter.series WHERE id = ${s.id}`;
+      const [proj] = await tx<{ series_id: string | null; owner_id: string }[]>`
+        SELECT series_id, owner_id FROM sunwriter.projects WHERE id = ${p.id}`;
+      const [{ n }] = await tx<{ n: number }[]>`SELECT count(*)::int AS n FROM sunwriter.entities WHERE series_id = ${s.id}`;
+      return { proj, sagaEntities: n };
+    });
+    expect(result).toEqual({ proj: { series_id: null, owner_id: alice }, sagaEntities: 0 });
+  });
+
+  it("borrar una cuenta elimina todos sus manuscritos", async () => {
+    const carol = await createUser();
+    await seedManuscript(carol);
+    await app`DELETE FROM sunwriter.users WHERE id = ${carol}`;
+    const [{ n }] = await owner<{ n: number }[]>`
+      SELECT (SELECT count(*) FROM sunwriter.projects WHERE owner_id = ${carol})
+           + (SELECT count(*) FROM sunwriter.series WHERE owner_id = ${carol})
+           + (SELECT count(*) FROM sunwriter.entity_templates WHERE owner_id = ${carol}) AS n`;
+    expect(Number(n)).toBe(0);
+  });
+});

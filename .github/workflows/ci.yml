@@ -23,6 +23,22 @@ jobs:
   check:
     name: Lint, tipos, pruebas y build
     runs-on: ubuntu-latest
+    # Postgres real para las pruebas de RLS (credenciales de un contenedor efímero, solo para CI).
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: sunwriter
+          POSTGRES_PASSWORD: sunwriter_ci
+          POSTGRES_DB: sunwriter
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sunwriter -d sunwriter"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      MIGRATION_DATABASE_URL: postgresql://sunwriter:sunwriter_ci@localhost:5432/sunwriter
+      APP_ROLE_PASSWORD: sunwriter_app_ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,4 +49,5 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:integration
       - run: npm run build

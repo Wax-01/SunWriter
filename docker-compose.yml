@@ -24,7 +24,8 @@ services:
     profiles: ["full"]
     build: .
     environment:
-      DATABASE_URL: postgresql://sunwriter:${POSTGRES_PASSWORD:-sunwriter_dev}@db:5432/sunwriter
+      # La app usa sunwriter_app (no el dueño). Antes: `npm run db:migrate` crea el rol y su contraseña.
+      DATABASE_URL: postgresql://sunwriter_app:${APP_ROLE_PASSWORD:-sunwriter_app_dev}@db:5432/sunwriter
     ports:
       - "3000:3000"
     depends_on:

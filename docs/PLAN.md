@@ -9,7 +9,8 @@
 |---|---|---|
 | App | Next.js (App Router) + TypeScript, desplegada en Vercel Hobby | Propuesta |
 | Base de datos | Postgres: Docker en local, Supabase en producción (**solo** como BD) | Decidido |
-| ORM / migraciones | Drizzle; RLS y triggers en migraciones SQL | Propuesta |
+| Migraciones | SQL plano + ejecutor propio (ADR 0002) | Decidido |
+| Consultas | Drizzle vs SQL directo con postgres.js | Pendiente (al escribir los repositorios) |
 | Autenticación | Propia, portada a TypeScript desde el proyecto MFA, **sin Prefect** | Decidido |
 | 2FA (TOTP) | Opcional, cada usuario lo activa en su configuración | Decidido |
 | Cola de exportación | Tabla `export_jobs` (`FOR UPDATE SKIP LOCKED`); en producción la dispara QStash, en local un worker en Docker | Decidido |
@@ -104,7 +105,7 @@ export_jobs      (id, project_id, owner_id, format, status, attempts, error,
 ## Fases
 
 0. **Bases** *(hecho; falta probar Compose con Docker encendido)*: `git init`, `.gitignore`/`.env.example`, gitleaks en CI sobre todo el historial (decisión: sin hook local), Docker Compose (Postgres + app + worker), CI mínimo.
-1. **Datos y seguridad** *(en curso: núcleo de auth listo y probado — ver docs/adr/0001; falta lo que necesita Postgres)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
+1. **Datos y seguridad** *(en curso: núcleo de auth (ADR 0001) y esquema + roles + RLS con 15 pruebas de integración (ADR 0002) listos; faltan los repositorios y endpoints de auth)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
 2. **Manuscrito:** proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial.
 3. **Sagas, fichas y menciones:** sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
@@ -138,5 +139,5 @@ export_jobs      (id, project_id, owner_id, format, status, attempts, error,
 - [ ] Tipos de campo admitidos en las plantillas (¿solo texto corto/largo al inicio?).
 - [x] Fichas compartibles en sagas (carpetas de proyectos).
 - [ ] Sagas: ¿un nivel o carpetas anidadas? ¿Qué pasa con las fichas al mover proyectos entre sagas?
-- [ ] Escaleta completa (tras la entrevista).
+- [ ] Escaleta completa (tras la entrevista). Incluye: ¿puede existir una escena sin capítulo? (hoy `chapter_id` es obligatorio).
 - [ ] ¿Hay más texto del enunciado del curso para `docs/enunciado.md`?
