@@ -82,6 +82,8 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
   (lo usa Vitest). Síntoma: `Cannot find native binding`. Solución: borrar `node_modules` y
   `package-lock.json` y ejecutar `npm install`. Pasó 4 veces el 2026-12-12; el CI también fallaría.
 - Primer arranque local: `docker compose up -d db` → `npm run setup:env` → `npm run db:migrate` → `npm run dev`.
+- Worktree nuevo: copiar `.env.local` (está ignorado por git, el worktree no lo trae) → `npm ci` →
+  definir un `TEST_DB_NAME` propio en `.env.local` (ver `.env.example`) → usar otro puerto para `next dev` (`npm run dev -- -p 3001`).
 
 ## Prueba rápida de Drizzle (2026-12-12)
 

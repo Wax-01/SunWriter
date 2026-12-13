@@ -2,6 +2,8 @@
 #   docker compose up -d db              -> solo Postgres (la app corre con `npm run dev`)
 #   docker compose --profile full up     -> Postgres + app compilada para producción
 # El servicio `worker` (cola de exportación) se agregará en la fase 5.
+# Nombre fijo del proyecto: todos los worktrees comparten el mismo contenedor y volumen de Postgres.
+name: sunwriter
 services:
   db:
     image: postgres:17-alpine

@@ -3,6 +3,7 @@
 import postgres from "postgres";
 import type { TestProject } from "vitest/node";
 import { runMigrations } from "../src/server/db/migrate";
+import { resolveTestDbName } from "../src/server/db/test-db-name";
 
 declare module "vitest" {
   interface ProvidedContext {
@@ -11,7 +12,9 @@ declare module "vitest" {
   }
 }
 
-const TEST_DB = "sunwriter_test";
+// Los advisory locks son por BD, pero los roles que crean y alteran las migraciones son globales:
+// este lock, tomado en la BD `postgres`, serializa la preparación entre ejecuciones simultáneas.
+const SETUP_LOCK_ID = 727_002; // 727_001 es el de migrate.ts
 
 function withDatabase(url: string, database: string): string {
   const u = new URL(url);
@@ -25,22 +28,24 @@ export default async function setup(project: TestProject) {
   } catch {
     // En CI las variables llegan por el entorno.
   }
+  const testDb = resolveTestDbName(process.env.TEST_DB_NAME);
   const base = process.env.MIGRATION_DATABASE_URL;
   const appPassword = process.env.APP_ROLE_PASSWORD;
   if (!base || !appPassword) {
     throw new Error("Faltan MIGRATION_DATABASE_URL y APP_ROLE_PASSWORD (ver .env.example). ¿Está corriendo `docker compose up -d db`?");
   }
 
+  const ownerUrl = withDatabase(base, testDb);
   const admin = postgres(withDatabase(base, "postgres"), { max: 1, onnotice: () => {} });
   try {
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${TEST_DB} WITH (FORCE)`);
-    await admin.unsafe(`CREATE DATABASE ${TEST_DB}`);
+    await admin`SELECT pg_advisory_lock(${SETUP_LOCK_ID})`;
+    await admin.unsafe(`DROP DATABASE IF EXISTS ${testDb} WITH (FORCE)`);
+    await admin.unsafe(`CREATE DATABASE ${testDb}`);
+    await runMigrations({ ownerUrl, appRolePassword: appPassword });
   } finally {
+    await admin`SELECT pg_advisory_unlock(${SETUP_LOCK_ID})`.catch(() => {});
     await admin.end();
   }
-
-  const ownerUrl = withDatabase(base, TEST_DB);
-  await runMigrations({ ownerUrl, appRolePassword: appPassword });
 
   const appUrl = new URL(ownerUrl);
   appUrl.username = "sunwriter_app";

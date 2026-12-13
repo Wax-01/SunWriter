@@ -11,7 +11,7 @@ export default defineConfig({
         },
       },
       {
-        // Requieren Postgres (docker compose up -d db). Usan una BD propia: sunwriter_test.
+        // Requieren Postgres (docker compose up -d db). Usan una BD propia: TEST_DB_NAME (por defecto sunwriter_test).
         test: {
           name: "integration",
           include: ["src/**/*.integration.test.ts"],
