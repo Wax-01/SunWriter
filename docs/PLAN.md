@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-12
+> Última actualización: 2026-12-13
 
 ## Estado de las decisiones
 
@@ -19,8 +19,8 @@
 | Archivos exportados | `bytea` temporal en Postgres con `expires_at` | Decidido |
 | Editor | TipTap | Propuesta |
 | Menciones | Nodo de mención de TipTap, invisible fuera del editor (detalle abajo) | Decidido |
-| Fichas | Campos básicos + `extra jsonb` + plantilla por autor | Decidido en parte |
-| Sagas | Carpetas que agrupan proyectos (libros) y comparten fichas | Decidido (detalle abajo) |
+| Fichas | Campos básicos + `extra jsonb` + plantilla por autor; API de personajes y lugares (ADR 0004) | Decidido (lugar provisional) |
+| Sagas | Carpetas que agrupan proyectos (libros) en orden y comparten fichas (ADR 0005) | Decidido (detalle abajo) |
 | Escaleta | Se definirá tras entrevistar a una escritora | **Pendiente** |
 
 ## Autenticación (portada desde MFA)
@@ -55,16 +55,28 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 
 ## Fichas y plantillas por autor
 
-- Campos básicos de personaje: nombre, edad, apariencia, personalidad, origen.
-  - Propuesta: `edad` como **texto**, para admitir "unos 300 años" o "desconocida".
-- Lugar (provisional, aún muy abierto): nombre, descripción y asociación opcional a uno o varios personajes, o a un "grupo de personajes". El concepto de grupo está por definir.
-- `extra jsonb`: valores de los campos personalizados, guardados por **clave estable** (no por etiqueta), para que renombrar un campo no pierda datos.
-- `entity_templates (owner_id, kind, fields jsonb)`: la plantilla personalizada de cada autor por tipo de ficha. `fields` es una lista de `{key, label, type}`, validada en el servidor con zod.
-- Si se borra un campo de la plantilla, los datos se conservan en `extra` (no se pierde texto del autor).
+*Backend hecho en SW-3 (ADR 0004). Falta la UI.*
+
+- **Personaje:** nombre, edad, apariencia, personalidad y origen. La edad es **texto** (máx. 100), para admitir "unos 300 años" o "desconocida".
+- **Lugar** (provisional): nombre, descripción y campos extra. La API es genérica por tipo desde ya, para no rehacerla cuando se definan los lugares.
+  - Sigue abierta la asociación a uno o varios personajes, o a un "grupo de personajes". No hay tabla para eso todavía.
+- **Plantilla por autor y por tipo** (`entity_templates`): lista de campos `{key, label, type}` validada con zod.
+  - Tipos: `text` y `long_text`. Máximo 50 campos; `key` y `label` únicos; `label` de 1 a 100 caracteres.
+  - El servidor genera la `key` (`f_` + 10 caracteres) y es **estable**: renombrar la etiqueta no pierde valores.
+- **`extra`:** valores por `key`. En una edición se fusiona por `key`, y `null` borra la `key`. Una `key` que no está en la plantilla se rechaza (400).
+- **Campos borrados de la plantilla:** los valores se conservan en `extra` (no se pierde texto del autor) y se devuelven al leer la ficha.
+- **Bloqueo optimista** en fichas y plantillas (columna `version`): editar exige `baseVersion` (409 si es vieja); borrar no.
+- Las fichas se listan por nombre y no cambian el `updated_at` del libro.
 
 ## Sagas (carpetas de proyectos)
 
+*Backend hecho en SW-2 (ADR 0005). Falta la UI.*
+
 - Una **saga** es una carpeta del autor que contiene proyectos (libros), con un orden entre ellos.
+  - Un libro está como mucho en una saga. Meter un libro que ya está en otra responde 409: hay que sacarlo primero.
+  - Reordenar exige que los vecinos sigan siendo contiguos (si no, `409 stale_move`).
+  - Meter, sacar u ordenar libros no cambia su `updated_at` (no suben en "recientes").
+  - Borrar una saga **no borra sus libros**: quedan sin saga y sin posición. **Sí borra sus fichas de saga** (`ON DELETE CASCADE`; ver preguntas abiertas).
 - Una ficha pertenece **a un proyecto o a una saga** (exactamente uno de los dos, garantizado con `CHECK`).
 - En una escena se puede mencionar cualquier ficha de su proyecto o de la saga a la que pertenece ese proyecto.
 - "¿En qué escenas aparece?", para una ficha de saga, muestra resultados de todos los libros de la saga, agrupados por libro.
@@ -75,6 +87,19 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 
 - Estadísticas de escritura (rachas, palabras escritas…): módulo aparte, se diseñará cuando se aborde.
 
+## Pendientes técnicos conocidos
+
+- **Manuscrito, movimientos con vista desactualizada** (encontrado en SW-2): mover una escena con vecinos que ya no son
+  contiguos da 500 o la deja en un lugar inesperado (comprobado en escenas; los capítulos tienen la misma lógica, sin
+  probar). Se corrige como en sagas: exigir vecinos contiguos y responder `409 stale_move`.
+- Rutas de sagas y fichas: no se probaron con `next dev` levantado (las pruebas llaman a los handlers directamente).
+- Fichas: falta una prueba automática de dos ediciones simultáneas (el revisor la comprobó a mano: una pasa, la otra recibe 409).
+- Índice `projects_series_idx` (0001) redundante desde el `UNIQUE (series_id, series_position)` de la 0004.
+- Supabase: la limpieza de datos de la 0004 no vería filas con `FORCE ROW LEVEL SECURITY` y un dueño sin `BYPASSRLS`
+  (hoy no hay datos que limpiar; revisarlo en futuras migraciones con limpieza).
+- Tarea de mantenimiento periódica: borrar las ventanas viejas del límite de intentos (ADR 0001; `deleteOldWindows`
+  ya existe, falta quien la llame) y las sesiones vencidas (hoy nada las borra).
+
 ## Notas del entorno de desarrollo
 
 - **Bug de npm con dependencias opcionales** ([npm/cli#4828](https://github.com/npm/cli/issues/4828)):
@@ -82,8 +107,15 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
   (lo usa Vitest). Síntoma: `Cannot find native binding`. Solución: borrar `node_modules` y
   `package-lock.json` y ejecutar `npm install`. Pasó 4 veces el 2026-12-12; el CI también fallaría.
 - Primer arranque local: `docker compose up -d db` → `npm run setup:env` → `npm run db:migrate` → `npm run dev`.
-- Worktree nuevo: copiar `.env.local` (está ignorado por git, el worktree no lo trae) → `npm ci` →
-  definir un `TEST_DB_NAME` propio en `.env.local` (ver `.env.example`) → usar otro puerto para `next dev` (`npm run dev -- -p 3001`).
+- Worktree nuevo: `npm run worktree:prepare` dentro del worktree (o `node scripts/prepare-worktree.mjs <carpeta>` desde el repo principal).
+  Copia `.env.local` (git lo ignora, el worktree no lo trae), le pone un `TEST_DB_NAME` propio sacado del nombre de la carpeta
+  (`SW2` → `sunwriter_test_sw2`; se cambia con `--db`), rechaza nombres que ya use otro worktree y ejecuta `npm ci`.
+  Después: otro puerto para `next dev` (`npm run dev -- -p 3001`).
+- **Tickets en paralelo** (SW-2 y SW-3 se hicieron a la vez con agentes): cada ticket reserva su número de migración,
+  y los números de ADR y de migración son series distintas (confundirlas hizo que las dos ramas usaran la 0005; se
+  renumeró al unir). Antes de unir la segunda rama: rebase sobre `main` y correr todo con las dos juntas.
+- Al cerrar un ticket ya unido: `git worktree remove <carpeta>`, `git branch -d <rama>` y borrar su base de pruebas
+  (`docker compose exec db psql -U sunwriter -d postgres -c "DROP DATABASE <nombre> WITH (FORCE)"`).
 
 ## Prueba rápida de Drizzle (2026-12-12)
 
@@ -106,15 +138,16 @@ backup_codes   (id, user_id, code_hash, used_at)
 -- dominio (RLS: owner_id = current_setting('app.user_id'))
 series           (id, owner_id, name, …)                -- sagas
 projects         (id, owner_id, series_id null, series_position, title, …)
+                 -- posición si y solo si hay saga; UNIQUE (series_id, series_position)
 chapters         (id, project_id, owner_id, title, position)
 scenes           (id, chapter_id, project_id, owner_id, title, synopsis,
                   content jsonb, content_text, position, version, updated_at)
 scene_versions   (id, scene_id, owner_id, content jsonb, created_at)
 entities         (id, owner_id, project_id null, series_id null,   -- uno de los dos
                   kind 'character'|'place', name, description,
-                  age text, appearance, personality, origin, extra jsonb)
-entity_links     (from_entity_id, to_entity_id, owner_id)  -- lugar ↔ personaje(s); provisional
-entity_templates (owner_id, kind, fields jsonb)          unique(owner_id, kind)
+                  age text, appearance, personality, origin, extra jsonb, version)
+entity_links     (from_entity_id, to_entity_id, owner_id)  -- lugar ↔ personaje(s); provisional, NO creada
+entity_templates (owner_id, kind, fields jsonb, version) unique(owner_id, kind)
 scene_entities   (scene_id, entity_id, owner_id)         -- derivada de las menciones
 export_jobs      (id, project_id, owner_id, format, status, attempts, error,
                   file bytea, expires_at, created_at, finished_at)
@@ -132,7 +165,7 @@ export_jobs      (id, project_id, owner_id, format, status, attempts, error,
 0. **Bases** *(hecho; falta probar Compose con Docker encendido)*: `git init`, `.gitignore`/`.env.example`, gitleaks en CI sobre todo el historial (decisión: sin hook local), Docker Compose (Postgres + app + worker), CI mínimo.
 1. **Datos y seguridad** *(hecho, incluido el límite de intentos: ADR 0001 y 0002)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
 2. **Manuscrito** *(backend hecho: ADR 0003; falta la UI del editor TipTap)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial.
-3. **Sagas, fichas y menciones:** sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
+3. **Sagas, fichas y menciones** *(backend de sagas y fichas hecho: ADR 0004 y 0005; faltan menciones, `scene_entities`, búsqueda por texto y la UI)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
 5. **Exportación:** cola, conversores DOCX/PDF, estado y descarga.
 6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), QStash, demo con usuario temporal.
@@ -159,11 +192,12 @@ export_jobs      (id, project_id, owner_id, format, status, attempts, error,
 ## Preguntas abiertas
 
 - [x] Autenticación propia (portada desde MFA); 2FA opcional.
-- [ ] Ficha de lugar: confirmar campos y qué es un "grupo de personajes".
+- [ ] Ficha de lugar: los campos (nombre, descripción, extra) son provisionales; falta definir la asociación a personajes y qué es un "grupo de personajes".
 - [ ] Alias o apodos en las fichas (para la búsqueda).
-- [ ] Tipos de campo admitidos en las plantillas (¿solo texto corto/largo al inicio?).
+- [x] Tipos de campo en las plantillas: `text` y `long_text` (SW-3).
 - [x] Fichas compartibles en sagas (carpetas de proyectos).
 - [ ] Sagas: ¿un nivel o carpetas anidadas? ¿Qué pasa con las fichas al mover proyectos entre sagas?
+- [ ] Borrar una saga borra sus fichas de saga: ¿avisarlo en la UI, impedirlo si tiene fichas o pasarlas a los libros?
 - [ ] Historial: ¿cuántas versiones conservar y por cuánto tiempo? ¿Hace falta comparar versiones?
 - [ ] Escaleta completa (tras la entrevista). Incluye: ¿puede existir una escena sin capítulo? (hoy `chapter_id` es obligatorio).
 - [ ] ¿Hay más texto del enunciado del curso para `docs/enunciado.md`?

@@ -11,7 +11,8 @@
     "test": "vitest run --project unit",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
     "test:integration": "vitest run --project integration",
-    "setup:env": "tsx scripts/setup-env.ts"
+    "setup:env": "tsx scripts/setup-env.ts",
+    "worktree:prepare": "node scripts/prepare-worktree.mjs"
   },
   "dependencies": {
     "fractional-indexing": "^4.0.0",
