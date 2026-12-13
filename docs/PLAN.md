@@ -82,8 +82,12 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
   (lo usa Vitest). Síntoma: `Cannot find native binding`. Solución: borrar `node_modules` y
   `package-lock.json` y ejecutar `npm install`. Pasó 4 veces el 2026-12-12; el CI también fallaría.
 - Primer arranque local: `docker compose up -d db` → `npm run setup:env` → `npm run db:migrate` → `npm run dev`.
-- Worktree nuevo: copiar `.env.local` (está ignorado por git, el worktree no lo trae) → `npm ci` →
-  definir un `TEST_DB_NAME` propio en `.env.local` (ver `.env.example`) → usar otro puerto para `next dev` (`npm run dev -- -p 3001`).
+- Worktree nuevo: `npm run worktree:prepare` dentro del worktree (o `node scripts/prepare-worktree.mjs <carpeta>` desde el repo principal).
+  Copia `.env.local` (git lo ignora, el worktree no lo trae), le pone un `TEST_DB_NAME` propio sacado del nombre de la carpeta
+  (`SW2` → `sunwriter_test_sw2`; se cambia con `--db`), rechaza nombres que ya use otro worktree y ejecuta `npm ci`.
+  Después: otro puerto para `next dev` (`npm run dev -- -p 3001`).
+- Al cerrar un ticket ya unido: `git worktree remove <carpeta>`, `git branch -d <rama>` y borrar su base de pruebas
+  (`docker compose exec db psql -U sunwriter -d postgres -c "DROP DATABASE <nombre> WITH (FORCE)"`).
 
 ## Prueba rápida de Drizzle (2026-12-12)
 
