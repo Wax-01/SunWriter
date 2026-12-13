@@ -1,0 +1,134 @@
+// Casos de uso de las sagas: crearlas, meter y sacar libros y ordenarlos.
+// Todo corre dentro de withUser(): RLS aísla a cada escritor.
+import { generateKeyBetween } from "fractional-indexing";
+import type { Sql, TransactionSql } from "postgres";
+import { withUser } from "../db/with-user";
+import type { MoveTarget } from "../manuscript/service";
+import * as repo from "./repository";
+
+export type SeriesErrorCode = "not_found" | "invalid_move" | "stale_move" | "already_in_series";
+
+export class SeriesError extends Error {
+  constructor(readonly code: SeriesErrorCode, message: string) {
+    super(message);
+  }
+}
+
+const seriesNotFound = () => new SeriesError("not_found", "Saga no encontrada.");
+const bookNotFound = () => new SeriesError("not_found", "Libro no encontrado.");
+
+const UNIQUE_VIOLATION = "23505";
+const POSITION_CONSTRAINT = "projects_series_id_position_key";
+
+// retryOnPositionClash es una copia de la del manuscrito (allí no se exporta).
+
+/** Red de seguridad: si dos posiciones chocan pese al bloqueo de la saga, se reintenta con datos frescos. */
+async function retryOnPositionClash<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const e = err as { code?: string; constraint_name?: string };
+      if (i >= attempts || e.code !== UNIQUE_VIOLATION || e.constraint_name !== POSITION_CONSTRAINT) throw err;
+    }
+  }
+}
+
+export function createSeriesService({ sql }: { sql: Sql }) {
+  const as = <T>(userId: string, fn: (tx: TransactionSql) => Promise<T>) => withUser(sql, userId, fn);
+
+  async function seriesOrThrow(tx: TransactionSql, id: string) {
+    const series = await repo.getSeries(tx, id);
+    if (!series) throw seriesNotFound();
+    return series;
+  }
+
+  async function lockOrThrow(tx: TransactionSql, id: string): Promise<string> {
+    const locked = await repo.lockSeries(tx, id);
+    if (!locked) throw seriesNotFound();
+    return locked;
+  }
+
+  return {
+    listSeries: (userId: string) => as(userId, (tx) => repo.listSeries(tx)),
+
+    createSeries: (userId: string, name: string) => as(userId, (tx) => repo.insertSeries(tx, name)),
+
+    /** La saga con sus libros en orden. */
+    getSeries: (userId: string, seriesId: string) =>
+      as(userId, async (tx) => {
+        const series = await seriesOrThrow(tx, seriesId);
+        return { series, projects: await repo.listSeriesBooks(tx, seriesId) };
+      }),
+
+    renameSeries: (userId: string, seriesId: string, name: string) =>
+      as(userId, async (tx) => {
+        if (!(await repo.renameSeries(tx, seriesId, name))) throw seriesNotFound();
+        return seriesOrThrow(tx, seriesId);
+      }),
+
+    /** Los libros no se borran: la FK les quita la saga y el trigger de la 0004, la posición. */
+    deleteSeries: (userId: string, seriesId: string) =>
+      as(userId, async (tx) => {
+        if (!(await repo.deleteSeries(tx, seriesId))) throw seriesNotFound();
+      }),
+
+    /** Agrega al final. Idempotente si ya está en esta saga (created: false). */
+    addProject: (userId: string, seriesId: string, projectId: string) =>
+      retryOnPositionClash(() =>
+        as(userId, async (tx) => {
+          const id = await lockOrThrow(tx, seriesId);
+          const position = generateKeyBetween(await repo.lastSeriesPosition(tx, id), null);
+          const added = await repo.addToSeries(tx, projectId, id, position);
+          if (added) {
+            await repo.touchSeries(tx, id);
+            return { created: true, project: added };
+          }
+          const current = await repo.getMembership(tx, projectId);
+          if (!current) throw bookNotFound();
+          if (current.series_id === id) return { created: false, project: current };
+          throw new SeriesError("already_in_series", "El libro ya está en otra saga. Sácalo de ella primero.");
+        }),
+      ),
+
+    removeProject: (userId: string, seriesId: string, projectId: string) =>
+      as(userId, async (tx) => {
+        const id = await lockOrThrow(tx, seriesId);
+        if (!(await repo.removeFromSeries(tx, projectId, id))) throw bookNotFound();
+        await repo.touchSeries(tx, id);
+      }),
+
+    moveProject: (userId: string, seriesId: string, projectId: string, target: MoveTarget) =>
+      retryOnPositionClash(() =>
+        as(userId, async (tx) => {
+          const id = await lockOrThrow(tx, seriesId);
+          const project = await repo.getMembership(tx, projectId);
+          if (!project || project.series_id !== id) throw bookNotFound();
+          const neighbor = async (neighborId: string | null) => {
+            if (!neighborId) return null;
+            const n = await repo.getMembership(tx, neighborId);
+            if (!n || n.series_id !== id || n.id === project.id) {
+              throw new SeriesError("invalid_move", "Los libros vecinos deben ser otros libros de la misma saga.");
+            }
+            return n;
+          };
+          if (!target.afterId && !target.beforeId) throw new SeriesError("invalid_move", "Indica afterId o beforeId.");
+          const after = await neighbor(target.afterId);
+          const before = await neighbor(target.beforeId);
+          // Más estricto que las escenas: los vecinos deben seguir siendo contiguos (o extremos reales), sin
+          // contar el libro que se mueve. Si no, el cliente tiene una vista desactualizada y la clave
+          // calculada podría ser la de otro libro.
+          const next = await repo.nextSeriesBookId(tx, id, project.id, after?.series_position ?? null);
+          if (next !== (before?.id ?? null)) {
+            throw new SeriesError("stale_move", "El orden cambió mientras movías. Recarga y vuelve a intentarlo.");
+          }
+          const position = generateKeyBetween(after?.series_position ?? null, before?.series_position ?? null);
+          await repo.setSeriesPosition(tx, project.id, position);
+          await repo.touchSeries(tx, id);
+          return { id: project.id, seriesId: id, position };
+        }),
+      ),
+  };
+}
+
+export type SeriesService = ReturnType<typeof createSeriesService>;
