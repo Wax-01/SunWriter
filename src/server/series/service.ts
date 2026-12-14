@@ -115,9 +115,9 @@ export function createSeriesService({ sql }: { sql: Sql }) {
           if (!target.afterId && !target.beforeId) throw new SeriesError("invalid_move", "Indica afterId o beforeId.");
           const after = await neighbor(target.afterId);
           const before = await neighbor(target.beforeId);
-          // Más estricto que las escenas: los vecinos deben seguir siendo contiguos (o extremos reales), sin
-          // contar el libro que se mueve. Si no, el cliente tiene una vista desactualizada y la clave
-          // calculada podría ser la de otro libro.
+          // Los vecinos deben seguir siendo contiguos (o extremos reales), sin contar el libro que
+          // se mueve. Si no, el cliente tiene una vista desactualizada y la clave calculada podría
+          // ser la de otro libro.
           const next = await repo.nextSeriesBookId(tx, id, project.id, after?.series_position ?? null);
           if (next !== (before?.id ?? null)) {
             throw new SeriesError("stale_move", "El orden cambió mientras movías. Recarga y vuelve a intentarlo.");

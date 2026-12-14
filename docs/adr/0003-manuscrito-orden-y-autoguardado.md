@@ -32,8 +32,11 @@ nunca 403 ni "conflicto": no se revela que existe. Un id que no es UUID responde
   Con enteros (1, 2, 3…) habría que renumerar a todos los que están detrás.
 - `COLLATE "C"`: las claves se comparan byte a byte, igual que en JavaScript. Con la collation por
   defecto (dependiente del idioma), `"a0" < "Zz"` podría ordenarse distinto en la BD y en el cliente.
-- El cliente envía los **vecinos** (`afterId`, `beforeId`), no un índice. Si ya no están en ese orden
-  (vista desactualizada), se responde `409 stale_move` en vez de dejar el elemento en un lugar inesperado.
+- El cliente envía los **vecinos** (`afterId`, `beforeId`), no un índice. Tienen que seguir siendo
+  contiguos, sin contar el elemento que se mueve: `beforeId` es el primero después de `afterId`; con
+  `afterId` null, `beforeId` es el primero de todos; con `beforeId` null, `afterId` es el último. Si no,
+  la vista del cliente está desactualizada: se responde `409 stale_move` y no cambia nada. Vale para
+  capítulos y escenas.
 - **Concurrencia:** las altas y los movimientos bloquean la fila del padre (`SELECT … FOR NO KEY UPDATE`)
   mientras calculan la clave, así que se serializan por capítulo o libro. `FOR NO KEY UPDATE` no bloquea
   las comprobaciones de FK de otras transacciones. Además, `UNIQUE (chapter_id, position)` y un reintento
@@ -57,6 +60,9 @@ nunca 403 ni "conflicto": no se revela que existe. Un id que no es UUID responde
 - *Pendiente:* política de retención (hoy las versiones no se borran) y comparar versiones.
 
 ## Hallazgos durante el desarrollo
+- **Vecinos no contiguos (corregido en SW-4):** antes solo se rechazaban los vecinos en orden invertido. Con
+  una vista desactualizada, la clave calculada podía coincidir con la de otro elemento (500 por el `UNIQUE`)
+  o dejar el elemento donde el usuario no eligió.
 - **JSONB en postgres.js v4:** `${JSON.stringify(doc)}::jsonb` guardaba un *string* JSON y no un objeto.
   Lo detectaron las pruebas; ahora se usa `tx.json(doc)`, verificado con `jsonb_typeof`.
 - **Rutas GET y Cache Components:** todas llaman a `connection()` para que el build no las pre-renderice
