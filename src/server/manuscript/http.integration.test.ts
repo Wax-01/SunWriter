@@ -80,6 +80,33 @@ describe("API del manuscrito", () => {
     expect(sceneBack.content.content[0].content[0].text).toBe(title);
   });
 
+  it("mover con una vista desactualizada: 409 stale_move en escenas y capítulos", async () => {
+    const project = await json(await h.createProject(req("POST", "/api/projects", { title: "Orden" })));
+    const newChapter = async (title: string) =>
+      json(await h.createChapter(req("POST", "/x", { title }), ctx({ projectId: project.id })));
+    const [ch1, ch2] = [await newChapter("I"), await newChapter("II")];
+    await newChapter("III");
+    const newScene = async (title: string) =>
+      json(await h.createScene(req("POST", "/x", { title }), ctx({ chapterId: ch1.id })));
+    const [a, b] = [await newScene("a"), await newScene("b")];
+    await newScene("c");
+
+    const staleScene = await h.moveScene(req("POST", "/x", { afterId: b.id }), ctx({ sceneId: a.id }));
+    expect(staleScene.status).toBe(409);
+    expect((await json(staleScene)).error.code).toBe("stale_move");
+
+    const valid = await h.moveScene(req("POST", "/x", { beforeId: a.id }), ctx({ sceneId: b.id }));
+    expect(valid.status).toBe(200);
+
+    const staleChapter = await h.moveChapter(req("POST", "/x", { afterId: ch2.id }), ctx({ chapterId: ch1.id }));
+    expect(staleChapter.status).toBe(409);
+    expect((await json(staleChapter)).error.code).toBe("stale_move");
+
+    const outline = await json(await h.getOutline(req("GET", "/x"), ctx({ projectId: project.id })));
+    expect(outline.chapters.map((c: { title: string }) => c.title)).toEqual(["I", "II", "III"]);
+    expect(outline.chapters[0].scenes.map((s: { title: string }) => s.title)).toEqual(["b", "a", "c"]);
+  });
+
   it("un id que no es UUID da 404 sin llegar a la BD", async () => {
     const res = await h.getScene(req("GET", "/api/scenes/123"), ctx({ sceneId: "123; DROP TABLE x" }));
     expect(res.status).toBe(404);

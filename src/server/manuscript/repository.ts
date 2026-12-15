@@ -89,6 +89,21 @@ export async function lockChapter(tx: Tx, id: string): Promise<ChapterRow | null
   return row ?? null;
 }
 
+/**
+ * Id del primer capítulo del libro después de afterPosition (o el primero de todos si es null), sin contar
+ * excludeId. null si no hay ninguno.
+ */
+export async function nextChapterId(
+  tx: Tx, projectId: string, excludeId: string, afterPosition: string | null,
+): Promise<string | null> {
+  const [row] = await tx<{ id: string }[]>`
+    SELECT id FROM sunwriter.chapters
+    WHERE project_id = ${projectId} AND id <> ${excludeId}
+      AND (${afterPosition}::text IS NULL OR position > ${afterPosition}::text)
+    ORDER BY position LIMIT 1`;
+  return row?.id ?? null;
+}
+
 export async function lastChapterPosition(tx: Tx, projectId: string): Promise<string | null> {
   const [row] = await tx<{ position: string }[]>`
     SELECT position FROM sunwriter.chapters WHERE project_id = ${projectId} ORDER BY position DESC LIMIT 1`;
@@ -143,6 +158,18 @@ export async function getScene(tx: Tx, id: string): Promise<SceneRow | null> {
            s.content, ${tx.unsafe(WORD_COUNT)} AS word_count
     FROM sunwriter.scenes s WHERE s.id = ${id}`;
   return row ?? null;
+}
+
+/** Como nextChapterId, para las escenas de un capítulo. */
+export async function nextSceneId(
+  tx: Tx, chapterId: string, excludeId: string, afterPosition: string | null,
+): Promise<string | null> {
+  const [row] = await tx<{ id: string }[]>`
+    SELECT id FROM sunwriter.scenes
+    WHERE chapter_id = ${chapterId} AND id <> ${excludeId}
+      AND (${afterPosition}::text IS NULL OR position > ${afterPosition}::text)
+    ORDER BY position LIMIT 1`;
+  return row?.id ?? null;
 }
 
 export async function lastScenePosition(tx: Tx, chapterId: string): Promise<string | null> {

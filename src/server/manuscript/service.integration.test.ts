@@ -75,6 +75,94 @@ describe("estructura y orden", () => {
     await expectError(svc.moveScene(alice, a.id, { afterId: c.id, beforeId: b.id }), "stale_move");
   });
 
+  it("escenas: una vista desactualizada da stale_move y no cambia el orden", async () => {
+    const { project, ch1, a, b, c } = await seedBook();
+    const unchanged = async (scenes: string[]) =>
+      expect(await titles(alice, project.id)).toEqual([["I", scenes], ["II", []]]);
+
+    await expectError(svc.moveScene(alice, a.id, { afterId: b.id, beforeId: null }), "stale_move"); // b no es la última
+    await unchanged(["a", "b", "c"]);
+    await expectError(svc.moveScene(alice, a.id, { afterId: null, beforeId: c.id }), "stale_move"); // sin a, la primera es b
+    await unchanged(["a", "b", "c"]);
+    const d = await svc.createScene(alice, ch1.id, "d");
+    await expectError(svc.moveScene(alice, a.id, { afterId: b.id, beforeId: d.id }), "stale_move"); // c está en medio
+    await unchanged(["a", "b", "c", "d"]);
+  });
+
+  it("capítulos: una vista desactualizada da stale_move y no cambia el orden", async () => {
+    const { project, ch1, ch2 } = await seedBook();
+    const ch3 = await svc.createChapter(alice, project.id, "III");
+    const unchanged = async (chapters: string[]) =>
+      expect((await titles(alice, project.id)).map(([t]) => t)).toEqual(chapters);
+
+    await expectError(svc.moveChapter(alice, ch1.id, { afterId: ch2.id, beforeId: null }), "stale_move"); // II no es el último
+    await unchanged(["I", "II", "III"]);
+    await expectError(svc.moveChapter(alice, ch1.id, { afterId: null, beforeId: ch3.id }), "stale_move"); // sin I, el primero es II
+    await unchanged(["I", "II", "III"]);
+    const ch4 = await svc.createChapter(alice, project.id, "IV");
+    await expectError(svc.moveChapter(alice, ch1.id, { afterId: ch2.id, beforeId: ch4.id }), "stale_move"); // III está en medio
+    await unchanged(["I", "II", "III", "IV"]);
+  });
+
+  it("mover entre dos vecinos contiguos: escenas y capítulos", async () => {
+    const { project, ch1, ch2, a, b, c } = await seedBook();
+    await svc.moveScene(alice, c.id, { afterId: a.id, beforeId: b.id });
+    const ch3 = await svc.createChapter(alice, project.id, "III");
+    await svc.moveChapter(alice, ch3.id, { afterId: ch1.id, beforeId: ch2.id });
+    expect(await titles(alice, project.id)).toEqual([["I", ["a", "c", "b"]], ["III", []], ["II", []]]);
+  });
+
+  /**
+   * Prueba todos los pares de vecinos (null o cualquiera de los otros) al mover el segundo de 4 elementos.
+   * El resultado esperado sale del orden que hay antes de cada intento: cualquier otro error (p. ej. el
+   * choque con el UNIQUE) hace fallar la prueba.
+   */
+  async function checkEveryNeighborPair(
+    ids: string[],
+    readOrder: () => Promise<string[]>,
+    move: (id: string, target: { afterId: string | null; beforeId: string | null }) => Promise<unknown>,
+  ) {
+    const x = ids[1];
+    const options = [null, ...ids.filter((id) => id !== x)];
+    for (const afterId of options) {
+      for (const beforeId of options) {
+        const order = await readOrder();
+        const rest = order.filter((id) => id !== x);
+        const index = afterId === null ? 0 : rest.indexOf(afterId) + 1; // dónde caería x
+        const attempt = move(x, { afterId, beforeId });
+        if (!afterId && !beforeId) await expectError(attempt, "invalid_move");
+        else if ((rest[index] ?? null) !== beforeId) await expectError(attempt, "stale_move");
+        else {
+          await attempt;
+          expect(await readOrder()).toEqual(rest.toSpliced(index, 0, x));
+          continue;
+        }
+        expect(await readOrder()).toEqual(order);
+      }
+    }
+  }
+
+  it("escenas: cualquier par de vecinos se acepta o se rechaza sin errores inesperados", async () => {
+    const { project, ch1, a, b, c } = await seedBook();
+    const d = await svc.createScene(alice, ch1.id, "d");
+    await checkEveryNeighborPair(
+      [a.id, b.id, c.id, d.id],
+      async () => (await svc.getOutline(alice, project.id)).chapters[0].scenes.map((s) => s.id),
+      (id, target) => svc.moveScene(alice, id, target),
+    );
+  }, 30_000);
+
+  it("capítulos: cualquier par de vecinos se acepta o se rechaza sin errores inesperados", async () => {
+    const { project, ch1, ch2 } = await seedBook();
+    const ch3 = await svc.createChapter(alice, project.id, "III");
+    const ch4 = await svc.createChapter(alice, project.id, "IV");
+    await checkEveryNeighborPair(
+      [ch1.id, ch2.id, ch3.id, ch4.id],
+      async () => (await svc.getOutline(alice, project.id)).chapters.map((c) => c.id),
+      (id, target) => svc.moveChapter(alice, id, target),
+    );
+  }, 30_000);
+
   it("varias escenas creadas a la vez quedan con posiciones distintas (reintento ante choque)", async () => {
     const { project, ch2 } = await seedBook();
     await Promise.all(Array.from({ length: 6 }, (_, i) => svc.createScene(alice, ch2.id, `n${i}`)));

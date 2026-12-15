@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-13
+> Última actualización: 2026-12-14
 
 ## Estado de las decisiones
 
@@ -21,6 +21,7 @@
 | Menciones | Nodo de mención de TipTap, invisible fuera del editor (detalle abajo) | Decidido |
 | Fichas | Campos básicos + `extra jsonb` + plantilla por autor; API de personajes y lugares (ADR 0004) | Decidido (lugar provisional) |
 | Sagas | Carpetas que agrupan proyectos (libros) en orden y comparten fichas (ADR 0005) | Decidido (detalle abajo) |
+| Orden en el manuscrito | Mover capítulos y escenas exige vecinos contiguos, como en sagas; si no, `409 stale_move` (ADR 0003, SW-4) | Decidido |
 | Escaleta | Se definirá tras entrevistar a una escritora | **Pendiente** |
 
 ## Autenticación (portada desde MFA)
@@ -89,9 +90,6 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 
 ## Pendientes técnicos conocidos
 
-- **Manuscrito, movimientos con vista desactualizada** (encontrado en SW-2): mover una escena con vecinos que ya no son
-  contiguos da 500 o la deja en un lugar inesperado (comprobado en escenas; los capítulos tienen la misma lógica, sin
-  probar). Se corrige como en sagas: exigir vecinos contiguos y responder `409 stale_move`.
 - Rutas de sagas y fichas: no se probaron con `next dev` levantado (las pruebas llaman a los handlers directamente).
 - Fichas: falta una prueba automática de dos ediciones simultáneas (el revisor la comprobó a mano: una pasa, la otra recibe 409).
 - Índice `projects_series_idx` (0001) redundante desde el `UNIQUE (series_id, series_position)` de la 0004.

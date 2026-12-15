@@ -44,12 +44,16 @@ async function retryOnPositionClash<T>(fn: () => Promise<T>, attempts = 3): Prom
   }
 }
 
-function keyBetween(after: { position: string } | null, before: { position: string } | null): string {
-  if (after && before && after.position >= before.position) {
-    // Los vecinos indicados ya no están en ese orden: el cliente tiene una vista desactualizada.
-    throw new ManuscriptError("stale_move", "El orden cambió mientras movías. Recarga y vuelve a intentarlo.");
-  }
-  return generateKeyBetween(after?.position ?? null, before?.position ?? null);
+// El cliente tiene una vista desactualizada del orden.
+const staleMove = () => new ManuscriptError("stale_move", "El orden cambió mientras movías. Recarga y vuelve a intentarlo.");
+
+/**
+ * Los vecinos deben seguir siendo contiguos (o extremos reales), sin contar el elemento que se mueve.
+ * nextId es el que de verdad sigue a afterId (o el primero, si no hay afterId): tiene que ser beforeId.
+ * Si no, la clave calculada podría ser la de otro elemento o dejarlo donde el usuario no eligió.
+ */
+function assertContiguous(nextId: string | null, before: { id: string } | null): void {
+  if (nextId !== (before?.id ?? null)) throw staleMove();
 }
 
 export function createManuscriptService(deps: ManuscriptDeps) {
@@ -147,7 +151,10 @@ export function createManuscriptService(deps: ManuscriptDeps) {
             return n;
           };
           if (!target.afterId && !target.beforeId) throw new ManuscriptError("invalid_move", "Indica afterId o beforeId.");
-          const position = keyBetween(await neighbor(target.afterId), await neighbor(target.beforeId));
+          const after = await neighbor(target.afterId);
+          const before = await neighbor(target.beforeId);
+          assertContiguous(await repo.nextChapterId(tx, chapter.project_id, chapter.id, after?.position ?? null), before);
+          const position = generateKeyBetween(after?.position ?? null, before?.position ?? null);
           await repo.setChapterPosition(tx, chapterId, position);
           return { ...chapter, position };
         }),
@@ -211,7 +218,10 @@ export function createManuscriptService(deps: ManuscriptDeps) {
             return n;
           };
           if (!target.afterId && !target.beforeId) throw new ManuscriptError("invalid_move", "Indica afterId o beforeId.");
-          const position = keyBetween(await neighbor(target.afterId), await neighbor(target.beforeId));
+          const after = await neighbor(target.afterId);
+          const before = await neighbor(target.beforeId);
+          assertContiguous(await repo.nextSceneId(tx, scene.chapter_id, scene.id, after?.position ?? null), before);
+          const position = generateKeyBetween(after?.position ?? null, before?.position ?? null);
           await repo.setScenePosition(tx, sceneId, position);
           return { id: sceneId, chapterId: scene.chapter_id, position };
         }),

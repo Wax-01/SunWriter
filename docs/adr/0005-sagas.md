@@ -32,7 +32,7 @@ UUID responde 404 sin consultar la BD.
 ### Orden
 Como en el manuscrito (ADR 0003): claves fraccionarias y movimientos con `{afterId, beforeId}`.
 
-**Las sagas son más estrictas que las escenas:** sin contar el libro que se mueve, `beforeId` tiene que ser el
+**La misma regla que en capítulos y escenas (ADR 0003):** sin contar el libro que se mueve, `beforeId` tiene que ser el
 primer libro después de `afterId` (con `afterId` null, el primero de todos; con `beforeId` null, `afterId` tiene
 que ser el último). Si no, `409 stale_move` y no cambia nada: el cliente tiene una vista desactualizada y
 debe recargar. Sin esta comprobación, la clave calculada podía coincidir con la de otro libro.
@@ -56,10 +56,6 @@ debe recargar. Sin esta comprobación, la clave calculada podía coincidir con l
   transacción no actualiza nada y recibe 409.
 
 ## Límites y hallazgos
-- **Fallo previo en el manuscrito (pendiente de otro ticket):** escenas y capítulos solo detectan vecinos al
-  revés. Con `{afterId: X, beforeId: null}` y X que ya no es el último, o vecinos no contiguos, pueden
-  responder 500 (choque con el `UNIQUE`; comprobado en escenas, en capítulos es la misma lógica) o dejar el
-  elemento entre los dos vecinos.
 - La limpieza de la migración corre como dueño de las tablas con `FORCE ROW LEVEL SECURITY`: si el dueño no
   es superusuario (Supabase) no ve filas, y el CHECK fallaría si existieran filas incoherentes. Hoy no hay
   despliegue ni API anterior que pudiera crearlas.
