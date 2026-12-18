@@ -1,26 +1,184 @@
 @import "tailwindcss";
 
+/*
+ * Tokens semánticos. Los valores son PROVISIONALES y neutros: la paleta definitiva se aplica cambiando
+ * solo los valores de estos bloques (no los nombres ni los componentes).
+ * Modo: `data-theme="light" | "dark"` en <html>. Sin atributo manda `prefers-color-scheme`; el claro es el de respaldo.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+
+  --surface: #f4f4f2;          /* fondo de la página */
+  --sheet: #ffffff;            /* hoja: formularios y campos */
+  --text: #1a1a1a;
+  --text-muted: #55554f;       /* texto secundario, placeholders */
+  --border: #6f6f6a;           /* borde de controles (≥ 3:1) */
+  --divider: #d8d8d3;          /* líneas decorativas */
+  --accent: #2557c7;           /* acción principal */
+  --accent-hover: #1d479f;
+  --accent-active: #163a85;
+  --on-accent: #ffffff;        /* texto sobre el acento */
+  --focus: #1a56db;            /* anillo de foco (≥ 3:1 sobre superficie y hoja) */
+  --error: #b3261e;
+  --error-surface: #fceeed;
+  --success: #1b6a38;
+  --success-surface: #e8f5ec;
+  --disabled-surface: #e6e6e1;
+  --disabled-text: #5c5c57;
+  --skeleton: #e3e3de;
+  --selection: #bcd0f7;
+  --selection-text: #101010;
+  --caret: #1a56db;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+/*
+ * OJO: el bloque [data-theme="dark"] y el de la media query de abajo deben mantenerse IGUALES.
+ * Al cambiar un valor del modo oscuro, cámbialo en los dos.
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --surface: #141414;
+  --sheet: #1e1e1e;
+  --text: #ececec;
+  --text-muted: #adadaa;
+  --border: #8c8c88;
+  --divider: #363634;
+  --accent: #8fb1ff;
+  --accent-hover: #a9c3ff;
+  --accent-active: #c2d4ff;
+  --on-accent: #0b1a3a;
+  --focus: #9dbaff;
+  --error: #ff9d95;
+  --error-surface: #3a1a18;
+  --success: #7fd69b;
+  --success-surface: #15301d;
+  --disabled-surface: #2a2a28;
+  --disabled-text: #a0a09c;
+  --skeleton: #2e2e2c;
+  --selection: #3a548f;
+  --selection-text: #ffffff;
+  --caret: #9dbaff;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --surface: #141414;
+    --sheet: #1e1e1e;
+    --text: #ececec;
+    --text-muted: #adadaa;
+    --border: #8c8c88;
+    --divider: #363634;
+    --accent: #8fb1ff;
+    --accent-hover: #a9c3ff;
+    --accent-active: #c2d4ff;
+    --on-accent: #0b1a3a;
+    --focus: #9dbaff;
+    --error: #ff9d95;
+    --error-surface: #3a1a18;
+    --success: #7fd69b;
+    --success-surface: #15301d;
+    --disabled-surface: #2a2a28;
+    --disabled-text: #a0a09c;
+    --skeleton: #2e2e2c;
+    --selection: #3a548f;
+    --selection-text: #ffffff;
+    --caret: #9dbaff;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Escala de tamaños: fija y en rem (no fluida). */
+@theme {
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
+
+  /* Voces tipográficas. Geist es un valor provisional. */
+  --font-ui: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --radius-control: 0.375rem;
+  --radius-sheet: 0.5rem;
+}
+
+@theme inline {
+  --color-surface: var(--surface);
+  --color-sheet: var(--sheet);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-border: var(--border);
+  --color-divider: var(--divider);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-active: var(--accent-active);
+  --color-on-accent: var(--on-accent);
+  --color-focus: var(--focus);
+  --color-error: var(--error);
+  --color-error-surface: var(--error-surface);
+  --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-disabled-surface: var(--disabled-surface);
+  --color-disabled-text: var(--disabled-text);
+  --color-skeleton: var(--skeleton);
+}
+
+/* Movimiento: solo para marcar un cambio de estado, de 150 a 250 ms. */
+:root {
+  --duration-state: 180ms;
+  --ease-state: ease-out;
+}
+
+/* Estilos globales en @layer base: así una utilidad de Tailwind puede ajustarlos en un componente. */
+@layer base {
+  html {
+    font-family: var(--font-ui);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--surface);
+    color: var(--text);
+    caret-color: var(--caret);
+  }
+
+  ::selection {
+    background: var(--selection);
+    color: var(--selection-text);
+  }
+
+  input,
+  textarea {
+    caret-color: var(--caret);
+  }
+
+  /* Anillo de foco: sale del token y se ve siempre (también en modo de colores forzados). */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* El foco nunca queda tapado por una barra fija. */
+  html {
+    scroll-padding-block: 4.5rem;
+  }
+}
+
+/* Fuera de la capa: debe ganar a --duration-state, que está declarado sin capa. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-state: 0.01ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

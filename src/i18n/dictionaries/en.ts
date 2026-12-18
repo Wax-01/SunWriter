@@ -1,0 +1,101 @@
+// English dictionary. It must have exactly the same keys as the Spanish one (the `Dictionary` type enforces it).
+import type { Dictionary } from "./es";
+
+export const en: Dictionary = {
+  meta: {
+    title: "SunWriter",
+    description: "A web app for writing fiction: projects, chapters and scenes, with character and place sheets.",
+  },
+  common: {
+    appName: "SunWriter",
+    skipToContent: "Skip to content",
+    loading: "Loading…",
+    notFoundTitle: "We can't find this page",
+    notFoundBody: "The address doesn't exist or is no longer available.",
+    notFoundAction: "Back to the start",
+  },
+  nav: {
+    homeLabel: "SunWriter, go to the start",
+    languageLabel: "Language",
+    languageNames: { es: "Español", en: "English" },
+    themeLabel: "Theme",
+    themeSystem: "System",
+    themeLight: "Light",
+    themeDark: "Dark",
+  },
+  landing: {
+    login: "Log in",
+    register: "Create account",
+  },
+  auth: {
+    errorSummaryTitle: "We couldn't continue",
+    showPassword: "Show password",
+    hidePassword: "Hide password",
+    login: {
+      title: "Log in",
+      emailLabel: "Email",
+      passwordLabel: "Password",
+      submit: "Log in",
+      submitting: "Logging in…",
+      noAccount: "Don't have an account?",
+      registerLink: "Create account",
+    },
+    register: {
+      title: "Create account",
+      nameLabel: "Name",
+      emailLabel: "Email",
+      passwordLabel: "Password",
+      passwordHint: "Between 8 and 256 characters.",
+      submit: "Create account",
+      submitting: "Creating account…",
+      hasAccount: "Already have an account?",
+      loginLink: "Log in",
+    },
+    mfaPending: {
+      title: "This account uses two-step verification",
+      body: "We can't ask for the second step yet, so we signed you out for safety. Once that screen is available you'll be able to log in with it.",
+    },
+  },
+  projects: {
+    title: "Projects",
+    greeting: "Hello, {name}",
+    body: "Your projects will appear here.",
+    logout: "Log out",
+    loggingOut: "Logging out…",
+  },
+  errors: {
+    validation: {
+      nameRequired: "Enter your name.",
+      nameTooLong: "The name can be up to 100 characters. Shorten it.",
+      emailRequired: "Enter your email.",
+      emailInvalid: "This email isn't valid. Check that it looks like name@domain.com.",
+      passwordRequired: "Enter your password.",
+      passwordTooShort: "The password needs at least 8 characters. Add more.",
+      passwordTooLong: "The password can be up to 256 characters. Shorten it.",
+    },
+    field: {
+      name: "Check the name: it's required and can be up to 100 characters.",
+      email: "Check the email: it must look like name@domain.com.",
+      password: "Check the password: it must be between 8 and 256 characters.",
+    },
+    api: {
+      email_taken: "An account with this email already exists. Log in with it or use another email.",
+      invalid_credentials: "The email or password is incorrect. Check them and try again.",
+      rate_limited: "Too many attempts. Wait {wait} and try again.",
+      rate_limited_unknown: "Too many attempts. Wait a few minutes and try again.",
+      unauthenticated: "Your session ended. Log in again to continue.",
+      invalid_input: "Some of the data isn't valid. Check the marked fields.",
+      forbidden_origin: "We couldn't confirm where the request came from. Reload the page and try again.",
+      payload_too_large: "The data is too long. Shorten it and try again.",
+      internal: "Something went wrong on our side. Try again in a few minutes.",
+      network: "Can't reach the server. Check your connection and try again.",
+      unknown: "We couldn't complete the action. Try again.",
+    },
+    time: {
+      secondOne: "1 second",
+      secondOther: "{n} seconds",
+      minuteOne: "1 minute",
+      minuteOther: "{n} minutes",
+    },
+  },
+};
