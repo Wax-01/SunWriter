@@ -43,3 +43,6 @@ next-env.d.ts
 
 # Claude Code: configuración local
 .claude/settings.local.json
+
+# Referencias visuales de terceros: solo locales, nunca al repositorio
+Referencia/

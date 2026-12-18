@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-14
+> Última actualización: 2026-12-18
 
 ## Estado de las decisiones
 
@@ -22,6 +22,11 @@
 | Fichas | Campos básicos + `extra jsonb` + plantilla por autor; API de personajes y lugares (ADR 0004) | Decidido (lugar provisional) |
 | Sagas | Carpetas que agrupan proyectos (libros) en orden y comparten fichas (ADR 0005) | Decidido (detalle abajo) |
 | Orden en el manuscrito | Mover capítulos y escenas exige vecinos contiguos, como en sagas; si no, `409 stale_move` (ADR 0003, SW-4) | Decidido |
+| Idioma de la interfaz | Español e inglés desde el inicio | Decidido |
+| Accesibilidad | Objetivo WCAG 2.2 AA (contraste, teclado, lectores de pantalla) | Decidido |
+| Editor de escenas (UI) | Una escena a la vez; estructura del libro y menciones con `@` en la v1. Brief en `.impeccable/surfaces/editor-de-escenas.md` | Decidido |
+| Preferencias del usuario | Paneles, letra de la hoja, paleta y modo claro/oscuro se guardan **en la cuenta** (falta migración y API) | Decidido |
+| Borrar capítulos y escenas | Pide confirmación y se puede deshacer durante un tiempo: **borrado suave** (`deleted_at` + limpieza). Plazo pendiente | Decidido |
 | Escaleta | Se definirá tras entrevistar a una escritora | **Pendiente** |
 
 ## Autenticación (portada desde MFA)
