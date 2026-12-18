@@ -28,6 +28,7 @@ UUID responde 404 sin consultar la BD.
 - Un libro está en una saga como máximo. Agregar uno que ya está en **otra** responde 409: se saca primero.
 - Agregar uno que ya está en **esa** saga no cambia nada (200).
 - Sacar o mover un libro que no está en la saga indicada responde 404.
+- Meter o sacar un libro re-sincroniza `scene_entities` de todas sus escenas en la misma transacción (ADR 0006).
 
 ### Orden
 Como en el manuscrito (ADR 0003): claves fraccionarias y movimientos con `{afterId, beforeId}`.

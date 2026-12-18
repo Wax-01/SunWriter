@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-14
+> Última actualización: 2026-12-18
 
 ## Estado de las decisiones
 
@@ -18,10 +18,15 @@
 | Cola de exportación | Tabla `export_jobs` (`FOR UPDATE SKIP LOCKED`); en producción la dispara QStash, en local un worker en Docker | Decidido |
 | Archivos exportados | `bytea` temporal en Postgres con `expires_at` | Decidido |
 | Editor | TipTap | Propuesta |
-| Menciones | Nodo de mención de TipTap, invisible fuera del editor (detalle abajo) | Decidido |
+| Menciones | Nodo de mención de TipTap, invisible fuera del editor; al guardar se sincroniza `scene_entities` y las inválidas se ignoran e informan en `ignoredMentions` (ADR 0006, SW-5) | Decidido |
 | Fichas | Campos básicos + `extra jsonb` + plantilla por autor; API de personajes y lugares (ADR 0004) | Decidido (lugar provisional) |
 | Sagas | Carpetas que agrupan proyectos (libros) en orden y comparten fichas (ADR 0005) | Decidido (detalle abajo) |
 | Orden en el manuscrito | Mover capítulos y escenas exige vecinos contiguos, como en sagas; si no, `409 stale_move` (ADR 0003, SW-4) | Decidido |
+| Idioma de la interfaz | Español e inglés desde el inicio | Decidido |
+| Accesibilidad | Objetivo WCAG 2.2 AA (contraste, teclado, lectores de pantalla) | Decidido |
+| Editor de escenas (UI) | Una escena a la vez; estructura del libro y menciones con `@` en la v1. Brief en `.impeccable/surfaces/editor-de-escenas.md` | Decidido |
+| Preferencias del usuario | Paneles, letra de la hoja, paleta y modo claro/oscuro se guardan **en la cuenta** (falta migración y API) | Decidido |
+| Borrar capítulos y escenas | Pide confirmación y se puede deshacer durante un tiempo: **borrado suave** (`deleted_at` + limpieza). Plazo pendiente | Decidido |
 | Escaleta | Se definirá tras entrevistar a una escritora | **Pendiente** |
 
 ## Autenticación (portada desde MFA)
@@ -49,10 +54,13 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 - **Resaltado opcional:** un interruptor "Resaltar menciones" en el editor; también se resaltan al buscar una ficha.
 - **Exportación:** la mención se convierte en el nombre como texto plano, sin `@`, sin estilo y sin marcas.
 - **Renombrar una ficha:** el nombre se resuelve por `id`, así que el cambio se refleja en todas las escenas.
-- **"¿En qué escenas aparece?"**:
-  1. Al guardar una escena se extraen los `id` mencionados y se sincroniza `scene_entities` en la misma transacción.
-  2. También hay una **búsqueda por texto** del nombre (columna `content_text` derivada, con `unaccent` + `pg_trgm`) para encontrar apariciones sin mención.
-- Pendientes: alias o apodos para la búsqueda, y qué pasa con las menciones al borrar una ficha (propuesta: pasan a texto plano).
+- **"¿En qué escenas aparece?"** *(backend hecho en SW-5, ADR 0006; falta la UI)*:
+  1. Al guardar o restaurar una escena se extraen los `id` mencionados y se sincroniza `scene_entities` en la misma transacción. Una mención a una ficha que no existe, es ajena o está fuera del libro y su saga **no rompe el guardado**: se ignora y se informa en `ignoredMentions`.
+  2. `GET /api/entities/[entityId]/scenes` devuelve las escenas en orden de lectura, agrupadas por libro (una ficha de saga, un grupo por libro en el orden de la saga; se omiten los libros sin apariciones).
+  3. Al meter o sacar un libro de una saga se re-sincronizan todas sus escenas desde su contenido.
+  4. También habrá una **búsqueda por texto** del nombre (columna `content_text` derivada, con `unaccent` + `pg_trgm`) para encontrar apariciones sin mención. *Pendiente.*
+- **Renombrar y `content_text`:** `content_text` guarda el `label` del momento de escribir y queda desactualizado tras renombrar la ficha; se resolverá con la búsqueda por texto.
+- Pendientes: alias o apodos para la búsqueda, convertir las menciones en texto plano (al borrar una ficha o sacar un libro de su saga) y rellenar `scene_entities` de escenas anteriores a SW-5 (no hay datos reales todavía).
 
 ## Fichas y plantillas por autor
 
@@ -81,7 +89,7 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 - Una ficha pertenece **a un proyecto o a una saga** (exactamente uno de los dos, garantizado con `CHECK`).
 - En una escena se puede mencionar cualquier ficha de su proyecto o de la saga a la que pertenece ese proyecto.
 - "¿En qué escenas aparece?", para una ficha de saga, muestra resultados de todos los libros de la saga, agrupados por libro.
-- Propuesta: si un proyecto entra en una saga, sus fichas siguen siendo del proyecto y se ofrece "mover a la saga". Al sacar un proyecto de la saga, sus menciones a fichas de la saga se conservan como texto.
+- Propuesta: si un proyecto entra en una saga, sus fichas siguen siendo del proyecto y se ofrece "mover a la saga". Al sacar un proyecto de la saga, se quitan sus filas de `scene_entities` hacia fichas de la saga y el texto no se toca (SW-5, ADR 0006); convertir esas menciones en texto plano sigue pendiente.
 - Pendiente: ¿un solo nivel (saga → libros) o carpetas anidadas?
 
 ## Ideas futuras (fuera del alcance mínimo)
@@ -163,7 +171,7 @@ export_jobs      (id, project_id, owner_id, format, status, attempts, error,
 0. **Bases** *(hecho; falta probar Compose con Docker encendido)*: `git init`, `.gitignore`/`.env.example`, gitleaks en CI sobre todo el historial (decisión: sin hook local), Docker Compose (Postgres + app + worker), CI mínimo.
 1. **Datos y seguridad** *(hecho, incluido el límite de intentos: ADR 0001 y 0002)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
 2. **Manuscrito** *(backend hecho: ADR 0003; falta la UI del editor TipTap)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial.
-3. **Sagas, fichas y menciones** *(backend de sagas y fichas hecho: ADR 0004 y 0005; faltan menciones, `scene_entities`, búsqueda por texto y la UI)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
+3. **Sagas, fichas y menciones** *(backend de sagas, fichas y menciones hecho: ADR 0004, 0005 y 0006; faltan la búsqueda por texto y la UI)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
 5. **Exportación:** cola, conversores DOCX/PDF, estado y descarga.
 6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), QStash, demo con usuario temporal.
@@ -192,6 +200,9 @@ export_jobs      (id, project_id, owner_id, format, status, attempts, error,
 - [x] Autenticación propia (portada desde MFA); 2FA opcional.
 - [ ] Ficha de lugar: los campos (nombre, descripción, extra) son provisionales; falta definir la asociación a personajes y qué es un "grupo de personajes".
 - [ ] Alias o apodos en las fichas (para la búsqueda).
+- [x] Menciones inválidas al guardar: se ignoran e informan en `ignoredMentions` (SW-5).
+- [ ] Convertir las menciones en texto plano al borrar una ficha o sacar un libro de su saga.
+- [ ] `label` desactualizado en `content_text` al renombrar una ficha (ticket de búsqueda).
 - [x] Tipos de campo en las plantillas: `text` y `long_text` (SW-3).
 - [x] Fichas compartibles en sagas (carpetas de proyectos).
 - [ ] Sagas: ¿un nivel o carpetas anidadas? ¿Qué pasa con las fichas al mover proyectos entre sagas?

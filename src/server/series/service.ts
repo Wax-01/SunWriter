@@ -4,6 +4,7 @@ import { generateKeyBetween } from "fractional-indexing";
 import type { Sql, TransactionSql } from "postgres";
 import { withUser } from "../db/with-user";
 import type { MoveTarget } from "../manuscript/service";
+import { resyncProjectMentions } from "../mentions/repository";
 import * as repo from "./repository";
 
 export type SeriesErrorCode = "not_found" | "invalid_move" | "stale_move" | "already_in_series";
@@ -82,6 +83,7 @@ export function createSeriesService({ sql }: { sql: Sql }) {
           const added = await repo.addToSeries(tx, projectId, id, position);
           if (added) {
             await repo.touchSeries(tx, id);
+            await resyncProjectMentions(tx, projectId); // las menciones a fichas de la saga entran en scene_entities
             return { created: true, project: added };
           }
           const current = await repo.getMembership(tx, projectId);
@@ -96,6 +98,7 @@ export function createSeriesService({ sql }: { sql: Sql }) {
         const id = await lockOrThrow(tx, seriesId);
         if (!(await repo.removeFromSeries(tx, projectId, id))) throw bookNotFound();
         await repo.touchSeries(tx, id);
+        await resyncProjectMentions(tx, projectId); // quita las filas hacia fichas de la saga; el texto no se toca
       }),
 
     moveProject: (userId: string, seriesId: string, projectId: string, target: MoveTarget) =>

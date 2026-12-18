@@ -1,6 +1,8 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { withUser } from "../db/with-user";
+import { createEntitySchema } from "../entities/schemas";
+import { createEntityService } from "../entities/service";
 import { createManuscriptService } from "../manuscript/service";
 import { createSeriesService, SeriesError, type SeriesService } from "./service";
 
@@ -293,6 +295,62 @@ describe("concurrencia", () => {
       const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
       expect(rejected.reason).toMatchObject({ code: "already_in_series" });
     }
+  });
+});
+
+describe("menciones al meter y sacar libros", () => {
+  const ents = createEntityService({ sql });
+  const character = (name: string) => createEntitySchema.parse({ kind: "character", name });
+  const mdoc = (...ids: string[]) => ({
+    type: "doc",
+    content: [{ type: "paragraph", content: ids.map((id) => ({ type: "mention", attrs: { id, label: "X" } })) }],
+  });
+  const rows = (sceneId: string) =>
+    withUser(sql, alice, async (tx) =>
+      (await tx<{ entity_id: string }[]>`SELECT entity_id FROM sunwriter.scene_entities WHERE scene_id = ${sceneId}`)
+        .map((r) => r.entity_id).sort());
+  const sorted = (...ids: string[]) => [...ids].sort();
+
+  /** Libro en una saga, con una escena que menciona una ficha de la saga y una del libro. */
+  async function seed() {
+    const series = await svc.createSeries(alice, "Saga");
+    const book = await newBook("Libro");
+    await svc.addProject(alice, series.id, book.id);
+    const chapter = await books.createChapter(alice, book.id, "I");
+    const scene = await books.createScene(alice, chapter.id, "escena");
+    const sagaEnt = await ents.createSeriesEntity(alice, series.id, character("De la saga"));
+    const bookEnt = await ents.createProjectEntity(alice, book.id, character("Del libro"));
+    const content = mdoc(sagaEnt.id, bookEnt.id);
+    await books.saveContent(alice, scene.id, { content, baseVersion: 1 });
+    return { series, book, scene, sagaEnt, bookEnt, content };
+  }
+
+  it("sacar el libro quita solo las filas de la saga y no toca el contenido; volver las restaura", async () => {
+    const { series, book, scene, sagaEnt, bookEnt, content } = await seed();
+    expect(await rows(scene.id)).toEqual(sorted(sagaEnt.id, bookEnt.id));
+
+    await svc.removeProject(alice, series.id, book.id);
+    expect(await rows(scene.id)).toEqual([bookEnt.id]);
+    expect((await books.getScene(alice, scene.id)).content).toEqual(content);
+
+    await svc.addProject(alice, series.id, book.id);
+    expect(await rows(scene.id)).toEqual(sorted(sagaEnt.id, bookEnt.id)); // sin volver a guardar la escena
+  });
+
+  it("meterlo en otra saga no recupera las menciones a la saga anterior", async () => {
+    const { series, book, scene, bookEnt } = await seed();
+    await svc.removeProject(alice, series.id, book.id);
+    const other = await svc.createSeries(alice, "Otra");
+    await svc.addProject(alice, other.id, book.id);
+    expect(await rows(scene.id)).toEqual([bookEnt.id]);
+  });
+
+  it("agregar un libro que ya está en la saga (idempotente) no cambia nada", async () => {
+    const { series, book, scene, sagaEnt, bookEnt } = await seed();
+    // Se quita a mano una fila: si el caso idempotente re-sincronizara, volvería.
+    await withUser(sql, alice, (tx) => tx`DELETE FROM sunwriter.scene_entities WHERE scene_id = ${scene.id} AND entity_id = ${sagaEnt.id}`);
+    expect(await svc.addProject(alice, series.id, book.id)).toMatchObject({ created: false });
+    expect(await rows(scene.id)).toEqual([bookEnt.id]);
   });
 });
 

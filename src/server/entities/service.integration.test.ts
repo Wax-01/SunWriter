@@ -244,6 +244,98 @@ describe("aislamiento entre autores", () => {
     expect(await svc.listSeriesEntities(alice, series)).toHaveLength(1);
   });
 
+  describe("¿en qué escenas aparece la ficha?", () => {
+    const mdoc = (...ids: string[]) => ({
+      type: "doc",
+      content: [{ type: "paragraph", content: ids.map((id) => ({ type: "mention", attrs: { id, label: "X" } })) }],
+    });
+    const put = (userId: string, projectId: string, position: string, seriesId: string) =>
+      withUser(sql, userId, (tx) =>
+        tx`UPDATE sunwriter.projects SET series_id = ${seriesId}, series_position = ${position} WHERE id = ${projectId}`);
+    /** Escena nueva en un capítulo nuevo del libro que menciona las fichas dadas. */
+    async function sceneMentioning(userId: string, bookId: string, chapterTitle: string, title: string, ...ids: string[]) {
+      const chapter = await books.createChapter(userId, bookId, chapterTitle);
+      const scene = await books.createScene(userId, chapter.id, title);
+      await books.saveContent(userId, scene.id, { content: mdoc(...ids) as never, baseVersion: 1 });
+      return { chapter, scene };
+    }
+
+    it("ficha de libro: un grupo, escenas en orden de lectura aunque se crearan o movieran en otro orden", async () => {
+      const book = await newBook(alice);
+      const ana = await svc.createProjectEntity(alice, book, character("Ana"));
+      // Se crean el capítulo II y el I; luego se mueve el II al principio.
+      const one = await sceneMentioning(alice, book, "Uno", "s-uno", ana.id);
+      const two = await sceneMentioning(alice, book, "Dos", "s-dos", ana.id);
+      const extra = await books.createScene(alice, two.chapter.id, "s-dos-b");
+      await books.saveContent(alice, extra.id, { content: mdoc(ana.id) as never, baseVersion: 1 });
+      await books.moveChapter(alice, two.chapter.id, { afterId: null, beforeId: one.chapter.id });
+      await books.moveScene(alice, extra.id, { afterId: null, beforeId: two.scene.id });
+
+      const res = await svc.listEntityScenes(alice, ana.id);
+      expect(res.entity).toEqual({ id: ana.id, kind: "character", name: "Ana", project_id: book, series_id: null });
+      expect(res.books).toHaveLength(1);
+      expect(res.books[0]).toMatchObject({ id: book, title: "Novela" });
+      expect(res.books[0].scenes).toEqual([
+        { id: extra.id, title: "s-dos-b", synopsis: "", chapter: { id: two.chapter.id, title: "Dos" } },
+        { id: two.scene.id, title: "s-dos", synopsis: "", chapter: { id: two.chapter.id, title: "Dos" } },
+        { id: one.scene.id, title: "s-uno", synopsis: "", chapter: { id: one.chapter.id, title: "Uno" } },
+      ]);
+    });
+
+    it("ficha de saga: un grupo por libro en el orden de la saga; los libros sin apariciones se omiten", async () => {
+      const series = await createSeries(alice);
+      const [b1, b2, b3] = [await newBook(alice), await newBook(alice), await newBook(alice)];
+      // Orden de la saga distinto del de creación: b3, b1, b2.
+      await put(alice, b3, "a0", series);
+      await put(alice, b1, "a1", series);
+      await put(alice, b2, "a2", series);
+      const eva = await svc.createSeriesEntity(alice, series, character("Eva"));
+      const s1 = await sceneMentioning(alice, b1, "I", "en b1", eva.id);
+      await sceneMentioning(alice, b2, "I", "sin Eva");
+      const s3 = await sceneMentioning(alice, b3, "I", "en b3", eva.id);
+
+      const res = await svc.listEntityScenes(alice, eva.id);
+      expect(res.entity).toMatchObject({ id: eva.id, project_id: null, series_id: series });
+      expect(res.books.map((b) => [b.id, b.scenes.map((s) => s.id)])).toEqual([[b3, [s3.scene.id]], [b1, [s1.scene.id]]]);
+    });
+
+    it("ficha de libro cuyo libro está en una saga con otros libros con escenas: un solo grupo (Q6)", async () => {
+      const series = await createSeries(alice);
+      const [b1, b2, b3] = [await newBook(alice), await newBook(alice), await newBook(alice)];
+      await put(alice, b1, "a0", series);
+      await put(alice, b2, "a1", series);
+      await put(alice, b3, "a2", series);
+      const ana = await svc.createProjectEntity(alice, b2, character("Ana"));
+      const eva = await svc.createSeriesEntity(alice, series, character("Eva"));
+      await sceneMentioning(alice, b1, "I", "otra en b1", eva.id);
+      await sceneMentioning(alice, b3, "I", "otra en b3", eva.id);
+      const mine = await sceneMentioning(alice, b2, "I", "en b2", ana.id);
+
+      const res = await svc.listEntityScenes(alice, ana.id);
+      expect(res.books.map((b) => [b.id, b.scenes.map((s) => s.id)])).toEqual([[b2, [mine.scene.id]]]);
+    });
+
+    it("sin apariciones: books vacío; una ficha de libro no mezcla otros libros", async () => {
+      const book = await newBook(alice);
+      const ana = await svc.createProjectEntity(alice, book, character("Ana"));
+      expect((await svc.listEntityScenes(alice, ana.id)).books).toEqual([]);
+    });
+
+    it("404 si no existe o es de otro usuario; nunca devuelve escenas de otro usuario", async () => {
+      const [aliceBook, bobBook] = [await newBook(alice), await newBook(bob)];
+      const ana = await svc.createProjectEntity(alice, aliceBook, character("Ana"));
+      const bea = await svc.createProjectEntity(bob, bobBook, character("Bea"));
+      const mine = await sceneMentioning(alice, aliceBook, "I", "de Alice", ana.id);
+      await sceneMentioning(bob, bobBook, "I", "de Bob", bea.id);
+
+      await expectError(svc.listEntityScenes(bob, ana.id), "not_found");
+      await expectError(svc.listEntityScenes(alice, "00000000-0000-4000-8000-000000000000"), "not_found");
+      const res = await svc.listEntityScenes(alice, ana.id);
+      expect(res.books.flatMap((b) => b.scenes.map((s) => s.id))).toEqual([mine.scene.id]);
+      expect(JSON.stringify(await svc.listEntityScenes(bob, bea.id))).not.toContain(mine.scene.id);
+    });
+  });
+
   it("cada autor tiene su plantilla y no puede usar las keys de otro", async () => {
     const [ana, eva] = [await createUser(), await createUser()];
     const t = await svc.saveTemplate(ana, "character", tpl(0, [{ label: "Secreto", type: "text" }]));

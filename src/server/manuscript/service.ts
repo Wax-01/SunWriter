@@ -4,6 +4,7 @@ import { generateKeyBetween } from "fractional-indexing";
 import type { Sql, TransactionSql } from "postgres";
 import { withUser } from "../db/with-user";
 import { countWords, docToText, InvalidDocumentError, validateDoc, type DocNode } from "./content";
+import { syncSceneFromDoc } from "../mentions/repository";
 import * as repo from "./repository";
 
 export type ManuscriptErrorCode = "not_found" | "version_conflict" | "invalid_move" | "stale_move" | "invalid_document";
@@ -197,8 +198,13 @@ export function createManuscriptService(deps: ManuscriptDeps) {
         }
         const autoVersionCreated = await repo.insertAutoVersionIfDue(tx, sceneId, content, intervalSeconds);
         const scene = await sceneOrThrow(tx, sceneId);
+        // Primero se bloquea el libro (serializa con meter/sacar de saga) y luego se sincronizan las menciones.
         await repo.touchProject(tx, scene.project_id);
-        return { version: saved.version, updatedAt: saved.updated_at, wordCount: countWords(text), autoVersionCreated };
+        const { ignored } = await syncSceneFromDoc(tx, sceneId, scene.project_id, content);
+        return {
+          version: saved.version, updatedAt: saved.updated_at, wordCount: countWords(text), autoVersionCreated,
+          ignoredMentions: ignored,
+        };
       });
     },
 
@@ -259,7 +265,8 @@ export function createManuscriptService(deps: ManuscriptDeps) {
         const saved = await repo.saveSceneContent(tx, sceneId, baseVersion, version.content, text);
         if (!saved) throw new ManuscriptError("version_conflict", "La escena cambió desde otro lugar.");
         await repo.touchProject(tx, scene.project_id);
-        return { version: saved.version, content: version.content, wordCount: countWords(text) };
+        const { ignored } = await syncSceneFromDoc(tx, sceneId, scene.project_id, version.content);
+        return { version: saved.version, content: version.content, wordCount: countWords(text), ignoredMentions: ignored };
       }),
   };
 }

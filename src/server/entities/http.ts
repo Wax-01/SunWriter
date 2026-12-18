@@ -88,6 +88,9 @@ export function createEntityHandlers(
     // /api/entities/[entityId]
     getEntity: handler(async (req, ctx: Params<"entityId">) =>
       NextResponse.json(await service.getEntity(await userOf(req), await idFrom(ctx, "entityId"))), read),
+    // /api/entities/[entityId]/scenes
+    listEntityScenes: handler(async (req, ctx: Params<"entityId">) =>
+      NextResponse.json(await service.listEntityScenes(await userOf(req), await idFrom(ctx, "entityId"))), read),
     updateEntity: handler(async (req, ctx: Params<"entityId">) => {
       const userId = await userOf(req);
       const id = await idFrom(ctx, "entityId");

@@ -1,5 +1,8 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { withUser } from "../db/with-user";
+import { createEntitySchema } from "../entities/schemas";
+import { createEntityService } from "../entities/service";
 import type { DocNode } from "./content";
 import { createManuscriptService, ManuscriptError, type ManuscriptService } from "./service";
 
@@ -233,6 +236,103 @@ describe("historial de versiones", () => {
     const v = await svc.createManualVersion(alice, a.id);
     await svc.saveContent(alice, a.id, { content: doc("cambio"), baseVersion: 1 });
     await expectError(svc.restoreVersion(alice, a.id, v.id, 1), "version_conflict");
+  });
+});
+
+describe("menciones y scene_entities", () => {
+  const ents = createEntityService({ sql });
+  const mention = (id: unknown): DocNode => ({ type: "mention", attrs: { id, label: "X" } });
+  const mdoc = (...ids: unknown[]): DocNode => ({
+    type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "hola " }, ...ids.map(mention)] }],
+  });
+  const character = (name: string) => createEntitySchema.parse({ kind: "character", name });
+  const rows = (userId: string, sceneId: string) =>
+    withUser(sql, userId, async (tx) =>
+      (await tx<{ entity_id: string }[]>`SELECT entity_id FROM sunwriter.scene_entities WHERE scene_id = ${sceneId}`)
+        .map((r) => r.entity_id).sort());
+  const sorted = (...ids: string[]) => [...ids].sort();
+  const newSeries = (userId: string) =>
+    withUser(sql, userId, async (tx) =>
+      (await tx<{ id: string }[]>`INSERT INTO sunwriter.series (name) VALUES ('Saga') RETURNING id`)[0].id);
+  const joinSeries = (userId: string, projectId: string, seriesId: string) =>
+    withUser(sql, userId, (tx) =>
+      tx`UPDATE sunwriter.projects SET series_id = ${seriesId}, series_position = 'a0' WHERE id = ${projectId}`);
+
+  it("guardar agrega las nuevas, quita las que ya no están y cuenta una vez las repetidas", async () => {
+    const { project, a } = await seedBook();
+    const [A, B, C] = [await ents.createProjectEntity(alice, project.id, character("A")),
+      await ents.createProjectEntity(alice, project.id, character("B")),
+      await ents.createProjectEntity(alice, project.id, character("C"))];
+    const r1 = await svc.saveContent(alice, a.id, { content: mdoc(A.id, B.id, A.id), baseVersion: 1 });
+    expect(r1.ignoredMentions).toEqual([]);
+    expect(await rows(alice, a.id)).toEqual(sorted(A.id, B.id));
+    await svc.saveContent(alice, a.id, { content: mdoc(B.id, C.id), baseVersion: 2 });
+    expect(await rows(alice, a.id)).toEqual(sorted(B.id, C.id));
+    await svc.saveContent(alice, a.id, { content: doc("sin menciones"), baseVersion: 3 });
+    expect(await rows(alice, a.id)).toEqual([]);
+  });
+
+  it("acepta un UUID en mayúsculas sin listarlo como ignorado", async () => {
+    const { project, a } = await seedBook();
+    const A = await ents.createProjectEntity(alice, project.id, character("A"));
+    const r = await svc.saveContent(alice, a.id, { content: mdoc(A.id.toUpperCase()), baseVersion: 1 });
+    expect(r.ignoredMentions).toEqual([]);
+    expect(await rows(alice, a.id)).toEqual([A.id]);
+  });
+
+  it("la ficha de la saga del libro entra; las inválidas se ignoran y se informan, sin romper el guardado", async () => {
+    const { project, a } = await seedBook();
+    const other = await seedBook();
+    const seriesId = await newSeries(alice);
+    await joinSeries(alice, project.id, seriesId);
+    const inSeries = await ents.createSeriesEntity(alice, seriesId, character("Saga"));
+    const ok = await ents.createProjectEntity(alice, project.id, character("Libro"));
+    const ofOtherBook = await ents.createProjectEntity(alice, other.project.id, character("Otro libro"));
+    const otherSeries = await newSeries(alice);
+    const ofOtherSeries = await ents.createSeriesEntity(alice, otherSeries, character("Otra saga"));
+    const ofBob = await ents.createProjectEntity(bob, (await seedBook(bob)).project.id, character("De Bob"));
+    const missing = "00000000-0000-4000-8000-000000000000";
+    const notUuid = "no-soy-uuid";
+
+    const saved = await svc.saveContent(alice, a.id, {
+      content: mdoc(inSeries.id, ofOtherBook.id, notUuid, ok.id, ofOtherSeries.id, ofBob.id, missing, 42, ofOtherBook.id),
+      baseVersion: 1,
+    });
+    expect(await rows(alice, a.id)).toEqual(sorted(inSeries.id, ok.id));
+    expect(saved.ignoredMentions).toEqual([ofOtherBook.id, notUuid, ofOtherSeries.id, ofBob.id, missing]);
+    // El nodo sigue en el documento.
+    expect(JSON.stringify((await svc.getScene(alice, a.id)).content)).toContain(ofBob.id);
+  });
+
+  it("version_conflict no cambia scene_entities", async () => {
+    const { project, a } = await seedBook();
+    const [A, B] = [await ents.createProjectEntity(alice, project.id, character("A")),
+      await ents.createProjectEntity(alice, project.id, character("B"))];
+    await svc.saveContent(alice, a.id, { content: mdoc(A.id), baseVersion: 1 });
+    await expectError(svc.saveContent(alice, a.id, { content: mdoc(B.id), baseVersion: 1 }), "version_conflict");
+    expect(await rows(alice, a.id)).toEqual([A.id]);
+  });
+
+  it("escena inexistente o ajena: not_found y nada cambia", async () => {
+    const { a } = await seedBook(alice);
+    await expectError(svc.saveContent(bob, a.id, { content: mdoc("x"), baseVersion: 1 }), "not_found");
+    expect(await rows(alice, a.id)).toEqual([]);
+  });
+
+  it("restaurar sincroniza con la versión restaurada y informa las fichas que ya no existen", async () => {
+    const { project, a } = await seedBook();
+    const [A, B, C] = [await ents.createProjectEntity(alice, project.id, character("A")),
+      await ents.createProjectEntity(alice, project.id, character("B")),
+      await ents.createProjectEntity(alice, project.id, character("C"))];
+    await svc.saveContent(alice, a.id, { content: mdoc(A.id, B.id), baseVersion: 1 });
+    const manual = await svc.createManualVersion(alice, a.id);
+    await svc.saveContent(alice, a.id, { content: mdoc(C.id), baseVersion: 2 });
+    expect(await rows(alice, a.id)).toEqual([C.id]);
+    await ents.deleteEntity(alice, B.id);
+
+    const restored = await svc.restoreVersion(alice, a.id, manual.id, 3);
+    expect(restored.ignoredMentions).toEqual([B.id]);
+    expect(await rows(alice, a.id)).toEqual([A.id]);
   });
 });
 

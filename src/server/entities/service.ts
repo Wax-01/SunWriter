@@ -3,6 +3,7 @@
 // updated_at del libro: las fichas no son el manuscrito.
 import type { Sql, TransactionSql } from "postgres";
 import { withUser } from "../db/with-user";
+import { listEntityAppearances } from "../mentions/repository";
 import * as repo from "./repository";
 import {
   InvalidExtraError, InvalidTemplateError, KIND_FIELDS, mergeExtra, resolveTemplate,
@@ -120,6 +121,32 @@ export function createEntityService({ sql }: { sql: Sql }) {
 
     getEntity: (userId: string, entityId: string) =>
       as(userId, async (tx) => toEntity(await entityOrThrow(tx, entityId))),
+
+    /**
+     * ¿En qué escenas aparece la ficha? Escenas en orden de lectura, agrupadas por libro (en el orden de
+     * la saga para una ficha de saga). Se omiten los libros sin apariciones.
+     */
+    listEntityScenes: (userId: string, entityId: string) =>
+      as(userId, async (tx) => {
+        const row = await entityOrThrow(tx, entityId);
+        const books: {
+          id: string; title: string;
+          scenes: { id: string; title: string; synopsis: string; chapter: { id: string; title: string } }[];
+        }[] = [];
+        for (const r of await listEntityAppearances(tx, row)) {
+          let book = books.at(-1);
+          if (book?.id !== r.book_id) {
+            book = { id: r.book_id, title: r.book_title, scenes: [] };
+            books.push(book);
+          }
+          book.scenes.push({
+            id: r.scene_id, title: r.scene_title, synopsis: r.synopsis,
+            chapter: { id: r.chapter_id, title: r.chapter_title },
+          });
+        }
+        const { id, kind, name, project_id, series_id } = row;
+        return { entity: { id, kind, name, project_id, series_id }, books };
+      }),
 
     /** Edición parcial con bloqueo optimista: nunca pisa lo guardado desde otro lugar. */
     updateEntity: (userId: string, entityId: string, input: UpdateEntityInput) =>
