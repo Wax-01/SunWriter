@@ -78,8 +78,9 @@ function orderByAppearance(doc: DocNode, rejected: Set<string>): string[] {
 /**
  * Re-sincroniza todas las escenas de un libro desde su contenido (al meterlo o sacarlo de una saga).
  * Lee el contenido de cada escena: es poco frecuente y se documenta como límite en el ADR 0006.
- * Las escenas se leen con FOR KEY SHARE: borrar una escena o un capítulo entretanto espera a que termine
- * (si no, el INSERT fallaría con 23514/23503 → 500). Es compatible con el FOR NO KEY UPDATE del autoguardado.
+ * Las escenas se leen con FOR KEY SHARE: la limpieza de la papelera o borrar el libro entretanto espera a que
+ * termine (si no, el INSERT fallaría con 23514/23503 → 500). Borrar una escena o un capítulo ahora es un UPDATE de
+ * deleted_at (no de clave): no espera, y al restaurar se vuelve a sincronizar. Es compatible con el FOR NO KEY UPDATE del autoguardado.
  */
 export async function resyncProjectMentions(tx: Tx, projectId: string): Promise<void> {
   const scenes = await tx<{ id: string; content: DocNode }[]>`
@@ -97,7 +98,7 @@ export type AppearanceRow = {
 };
 
 /**
- * Escenas que mencionan la ficha, en orden de lectura dentro de cada libro y los libros en el orden de
+ * Escenas vivas (no borradas) que mencionan la ficha, en orden de lectura dentro de cada libro y los libros en el orden de
  * la saga (P2: por defensa, solo libros que siguen siendo del libro/saga de la ficha).
  */
 export async function listEntityAppearances(
@@ -107,8 +108,8 @@ export async function listEntityAppearances(
     SELECT p.id AS book_id, p.title AS book_title, s.id AS scene_id, s.title AS scene_title, s.synopsis,
            c.id AS chapter_id, c.title AS chapter_title
     FROM sunwriter.scene_entities se
-    JOIN sunwriter.scenes s ON s.id = se.scene_id
-    JOIN sunwriter.chapters c ON c.id = s.chapter_id
+    JOIN sunwriter.live_scenes s ON s.id = se.scene_id
+    JOIN sunwriter.live_chapters c ON c.id = s.chapter_id
     JOIN sunwriter.projects p ON p.id = s.project_id
     WHERE se.entity_id = ${entity.id}
       AND (p.id = ${entity.project_id} OR p.series_id = ${entity.series_id})

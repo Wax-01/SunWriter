@@ -11,15 +11,23 @@
 | GET / PATCH / DELETE | `/api/projects/[projectId]` | Estructura (capítulos + escenas, sin texto) / renombrar / borrar |
 | GET | `/api/projects/[projectId]/manuscript` | Manuscrito completo en orden de lectura |
 | POST | `/api/projects/[projectId]/chapters` | Agregar capítulo al final |
-| PATCH / DELETE | `/api/chapters/[chapterId]` | Renombrar / borrar (con sus escenas) |
+| PATCH / DELETE | `/api/chapters/[chapterId]` | Renombrar / borrar (a la papelera, con sus escenas; 200 con `restorableUntil`) |
+| POST | `/api/chapters/[chapterId]/restore` | Restaurar un capítulo de la papelera |
 | POST | `/api/chapters/[chapterId]/move` `{afterId, beforeId}` | Reordenar capítulo |
 | POST | `/api/chapters/[chapterId]/scenes` | Agregar escena al final del capítulo |
-| GET / PATCH / DELETE | `/api/scenes/[sceneId]` | Escena con texto / título y sinopsis / borrar |
+| GET / PATCH / DELETE | `/api/scenes/[sceneId]` | Escena con texto / título y sinopsis / borrar (a la papelera; 200 con `restorableUntil`) |
+| POST | `/api/scenes/[sceneId]/restore` | Restaurar una escena de la papelera |
+| GET | `/api/projects/[projectId]/trash` | Papelera del libro |
 | PUT | `/api/scenes/[sceneId]/content` `{content, baseVersion}` | **Autoguardado** |
 | POST | `/api/scenes/[sceneId]/move` `{afterId, beforeId}` | Reordenar dentro del capítulo |
 | GET / POST | `/api/scenes/[sceneId]/versions` | Historial / guardar versión manual |
 | GET | `/api/scenes/[sceneId]/versions/[versionId]` | Una versión con su contenido |
 | POST | `/api/scenes/[sceneId]/versions/[versionId]/restore` `{baseVersion}` | Restaurar |
+
+> **Borrado suave (SW-7, ADR 0008):** `DELETE` de capítulos y escenas ya no borra de verdad: los manda a una papelera de
+> 7 días y responde `200` (antes `204`). Lo borrado conserva su `position` pero no cuenta para la unicidad ni para los
+> vecinos contiguos de abajo (los `UNIQUE` pasaron a índices parciales `WHERE deleted_at IS NULL`); un vecino borrado da
+> `409 stale_move`. Todas las lecturas y escrituras normales pasan por las vistas `live_chapters` / `live_scenes`.
 
 Todo exige sesión completa y corre en `withUser()` (RLS). Un recurso de otro usuario responde **404**,
 nunca 403 ni "conflicto": no se revela que existe. Un id que no es UUID responde 404 sin consultar la BD.
@@ -39,8 +47,8 @@ nunca 403 ni "conflicto": no se revela que existe. Un id que no es UUID responde
   capítulos y escenas.
 - **Concurrencia:** las altas y los movimientos bloquean la fila del padre (`SELECT … FOR NO KEY UPDATE`)
   mientras calculan la clave, así que se serializan por capítulo o libro. `FOR NO KEY UPDATE` no bloquea
-  las comprobaciones de FK de otras transacciones. Además, `UNIQUE (chapter_id, position)` y un reintento
-  quedan como red de seguridad. Hay una prueba con 6 altas simultáneas.
+  las comprobaciones de FK de otras transacciones. Además, el índice único de la posición (hoy parcial, solo lo vivo) y un
+  reintento quedan como red de seguridad. Hay una prueba con 6 altas simultáneas.
 - Mover escenas **entre capítulos** queda pendiente de la entrevista (hoy responde `invalid_move`).
 
 ### Autoguardado con bloqueo optimista

@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-18
+> Última actualización: 2026-12-18 (SW-7: papelera y preferencias)
 
 ## Estado de las decisiones
 
@@ -26,8 +26,8 @@
 | Interfaz: rutas, tema y tokens | Rutas protegidas en dos capas (proxy optimista + comprobación en el servidor); tema sistema/claro/oscuro con `data-theme` y cookie; tokens semánticos provisionales (ADR 0007, SW-6) | Decidido |
 | Accesibilidad | Objetivo WCAG 2.2 AA (contraste, teclado, lectores de pantalla) | Decidido |
 | Editor de escenas (UI) | Una escena a la vez; estructura del libro y menciones con `@` en la v1. Brief en `.impeccable/surfaces/editor-de-escenas.md` | Decidido |
-| Preferencias del usuario | Paneles, letra de la hoja, paleta y modo claro/oscuro se guardan **en la cuenta** (falta migración y API) | Decidido |
-| Borrar capítulos y escenas | Pide confirmación y se puede deshacer durante un tiempo: **borrado suave** (`deleted_at` + limpieza). Plazo pendiente | Decidido |
+| Preferencias del usuario | Modo, paleta, letra de la hoja y paneles plegados se guardan **en la cuenta**: tabla `user_preferences` (`jsonb` validado con zod), `GET`/`PATCH /api/me/preferences` y `getCurrentPreferences()` para leerlas en el servidor sin parpadeo. Idioma: en una cookie (SW-6). Backend hecho en SW-7 (ADR 0008); falta la UI | Decidido |
+| Borrar capítulos y escenas | **Papelera de 7 días**: borrado suave (`deleted_at`), restaurar, listar la papelera por libro y limpieza perezosa por usuario. Lo vivo se lee por las vistas `live_chapters` / `live_scenes`. Backend hecho en SW-7 (ADR 0008); falta la UI. Falta un cron que limpie a los usuarios que no vuelven | Decidido |
 | Escaleta | Se definirá tras entrevistar a una escritora | **Pendiente** |
 
 ## Autenticación (portada desde MFA)
@@ -105,7 +105,11 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 - Supabase: la limpieza de datos de la 0004 no vería filas con `FORCE ROW LEVEL SECURITY` y un dueño sin `BYPASSRLS`
   (hoy no hay datos que limpiar; revisarlo en futuras migraciones con limpieza).
 - Tarea de mantenimiento periódica: borrar las ventanas viejas del límite de intentos (ADR 0001; `deleteOldWindows`
-  ya existe, falta quien la llame) y las sesiones vencidas (hoy nada las borra).
+  ya existe, falta quien la llame), las sesiones vencidas (hoy nada las borra) y la papelera vencida de los usuarios que
+  no vuelven (ADR 0008: la función `sunwriter.purge_expired_trash` ya existe y no es `SECURITY DEFINER`; el cron necesita
+  un rol sin RLS o llamarla por usuario. Hoy solo se limpia de forma perezosa, al borrar, restaurar o listar la papelera).
+- Papelera: falta probar las rutas nuevas con `next dev` levantado (las pruebas llaman a los handlers directamente), y
+  confirmar que Supabase usa Postgres 15 o superior (las vistas usan `security_invoker`).
 
 ## Notas del entorno de desarrollo
 
@@ -172,7 +176,7 @@ export_jobs      (id, project_id, owner_id, format, status, attempts, error,
 0. **Bases** *(hecho; falta probar Compose con Docker encendido)*: `git init`, `.gitignore`/`.env.example`, gitleaks en CI sobre todo el historial (decisión: sin hook local), Docker Compose (Postgres + app + worker), CI mínimo.
 1. **Datos y seguridad** *(hecho, incluido el límite de intentos: ADR 0001 y 0002)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
    - *Interfaz de cuenta (SW-6, ADR 0007): registro, ingreso y cierre de sesión hechos. Falta la interfaz del 2FA, que va en un ticket aparte.*
-2. **Manuscrito** *(backend hecho: ADR 0003; falta la UI del editor TipTap)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial.
+2. **Manuscrito** *(backend hecho: ADR 0003 y, para la papelera, ADR 0008; falta la UI del editor TipTap)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial; papelera de 7 días; preferencias de la cuenta.
 3. **Sagas, fichas y menciones** *(backend de sagas, fichas y menciones hecho: ADR 0004, 0005 y 0006; faltan la búsqueda por texto y la UI)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
 5. **Exportación:** cola, conversores DOCX/PDF, estado y descarga.

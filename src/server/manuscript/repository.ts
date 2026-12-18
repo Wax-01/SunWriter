@@ -15,6 +15,12 @@ export type SceneMetaRow = {
 export type SceneRow = SceneMetaRow & { content: DocNode };
 export type VersionMetaRow = { id: string; scene_id: string; kind: "auto" | "manual"; created_at: Date };
 export type VersionRow = VersionMetaRow & { content: DocNode };
+export type DeletedChapterRow = ChapterRow & { deleted_at: Date };
+export type DeletedSceneRow = {
+  id: string; project_id: string; chapter_id: string; position: string; deleted_at: Date; deleted_with_chapter: boolean;
+};
+/** Vecino de un movimiento: se lee de la tabla (no de la vista) para distinguir "borrado" de "no existe". */
+export type NeighborRow = { id: string; parent_id: string; position: string; deleted: boolean };
 
 // Palabras del texto plano derivado; en SQL para no traer el contenido completo solo para contar.
 const WORD_COUNT = `CASE WHEN btrim(s.content_text) = '' THEN 0
@@ -23,6 +29,10 @@ const WORD_COUNT = `CASE WHEN btrim(s.content_text) = '' THEN 0
 // JSONB: se envía con tx.json(). Ojo: JSON.stringify(doc) + ::jsonb en postgres.js v4 guarda un
 // *string* JSON (no el objeto); lo detectaron las pruebas de integración.
 const json = (tx: Tx, doc: DocNode) => tx.json(doc as unknown as Parameters<Tx["json"]>[0]);
+
+// Lo borrado se excluye por las vistas live_chapters / live_scenes (security_invoker: la RLS sigue siendo la de
+// las tablas). Todas las lecturas y escrituras normales pasan por ellas; solo borrar, restaurar, la papelera y la
+// limpieza usan las tablas. Así olvidar el filtro en una consulta nueva es difícil (ADR 0008).
 
 // --- Libros ----------------------------------------------------------------------------
 
@@ -64,13 +74,13 @@ export async function touchProject(tx: Tx, id: string): Promise<void> {
 
 export async function listChapters(tx: Tx, projectId: string): Promise<ChapterRow[]> {
   return tx<ChapterRow[]>`
-    SELECT id, project_id, title, position FROM sunwriter.chapters
+    SELECT id, project_id, title, position FROM sunwriter.live_chapters
     WHERE project_id = ${projectId} ORDER BY position`;
 }
 
 export async function getChapter(tx: Tx, id: string): Promise<ChapterRow | null> {
   const [row] = await tx<ChapterRow[]>`
-    SELECT id, project_id, title, position FROM sunwriter.chapters WHERE id = ${id}`;
+    SELECT id, project_id, title, position FROM sunwriter.live_chapters WHERE id = ${id}`;
   return row ?? null;
 }
 
@@ -85,19 +95,27 @@ export async function lockProject(tx: Tx, id: string): Promise<boolean> {
 
 export async function lockChapter(tx: Tx, id: string): Promise<ChapterRow | null> {
   const [row] = await tx<ChapterRow[]>`
-    SELECT id, project_id, title, position FROM sunwriter.chapters WHERE id = ${id} FOR NO KEY UPDATE`;
+    SELECT id, project_id, title, position FROM sunwriter.live_chapters WHERE id = ${id} FOR NO KEY UPDATE`;
+  return row ?? null;
+}
+
+/** Capítulo vecino, vivo o borrado (null si no existe o es ajeno). */
+export async function getChapterNeighbor(tx: Tx, id: string): Promise<NeighborRow | null> {
+  const [row] = await tx<NeighborRow[]>`
+    SELECT id, project_id AS parent_id, position, deleted_at IS NOT NULL AS deleted
+    FROM sunwriter.chapters WHERE id = ${id}`;
   return row ?? null;
 }
 
 /**
- * Id del primer capítulo del libro después de afterPosition (o el primero de todos si es null), sin contar
+ * Id del primer capítulo vivo del libro después de afterPosition (o el primero de todos si es null), sin contar
  * excludeId. null si no hay ninguno.
  */
 export async function nextChapterId(
   tx: Tx, projectId: string, excludeId: string, afterPosition: string | null,
 ): Promise<string | null> {
   const [row] = await tx<{ id: string }[]>`
-    SELECT id FROM sunwriter.chapters
+    SELECT id FROM sunwriter.live_chapters
     WHERE project_id = ${projectId} AND id <> ${excludeId}
       AND (${afterPosition}::text IS NULL OR position > ${afterPosition}::text)
     ORDER BY position LIMIT 1`;
@@ -106,7 +124,7 @@ export async function nextChapterId(
 
 export async function lastChapterPosition(tx: Tx, projectId: string): Promise<string | null> {
   const [row] = await tx<{ position: string }[]>`
-    SELECT position FROM sunwriter.chapters WHERE project_id = ${projectId} ORDER BY position DESC LIMIT 1`;
+    SELECT position FROM sunwriter.live_chapters WHERE project_id = ${projectId} ORDER BY position DESC LIMIT 1`;
   return row?.position ?? null;
 }
 
@@ -119,16 +137,19 @@ export async function insertChapter(tx: Tx, c: { projectId: string; title: strin
 
 export async function updateChapter(tx: Tx, id: string, title: string): Promise<ChapterRow | null> {
   const [row] = await tx<ChapterRow[]>`
-    UPDATE sunwriter.chapters SET title = ${title} WHERE id = ${id} RETURNING id, project_id, title, position`;
+    UPDATE sunwriter.live_chapters SET title = ${title} WHERE id = ${id} RETURNING id, project_id, title, position`;
   return row ?? null;
 }
 
 export async function setChapterPosition(tx: Tx, id: string, position: string): Promise<void> {
-  await tx`UPDATE sunwriter.chapters SET position = ${position} WHERE id = ${id}`;
+  await tx`UPDATE sunwriter.live_chapters SET position = ${position} WHERE id = ${id}`;
 }
 
-export async function deleteChapter(tx: Tx, id: string): Promise<boolean> {
-  return (await tx`DELETE FROM sunwriter.chapters WHERE id = ${id}`).count === 1;
+/** Marca el capítulo como borrado. null si no existe, es ajeno o ya estaba borrado. */
+export async function markChapterDeleted(tx: Tx, id: string): Promise<Date | null> {
+  const [row] = await tx<{ deleted_at: Date }[]>`
+    UPDATE sunwriter.live_chapters SET deleted_at = now() WHERE id = ${id} RETURNING deleted_at`;
+  return row?.deleted_at ?? null;
 }
 
 // --- Escenas ---------------------------------------------------------------------------
@@ -138,7 +159,7 @@ export async function listSceneMeta(tx: Tx, projectId: string): Promise<SceneMet
   return tx<SceneMetaRow[]>`
     SELECT s.id, s.project_id, s.chapter_id, s.title, s.synopsis, s.position, s.version, s.updated_at,
            ${tx.unsafe(WORD_COUNT)} AS word_count
-    FROM sunwriter.scenes s JOIN sunwriter.chapters c ON c.id = s.chapter_id
+    FROM sunwriter.live_scenes s JOIN sunwriter.live_chapters c ON c.id = s.chapter_id
     WHERE s.project_id = ${projectId}
     ORDER BY c.position, s.position`;
 }
@@ -147,7 +168,7 @@ export async function listScenesWithContent(tx: Tx, projectId: string): Promise<
   return tx<SceneRow[]>`
     SELECT s.id, s.project_id, s.chapter_id, s.title, s.synopsis, s.position, s.version, s.updated_at,
            s.content, ${tx.unsafe(WORD_COUNT)} AS word_count
-    FROM sunwriter.scenes s JOIN sunwriter.chapters c ON c.id = s.chapter_id
+    FROM sunwriter.live_scenes s JOIN sunwriter.live_chapters c ON c.id = s.chapter_id
     WHERE s.project_id = ${projectId}
     ORDER BY c.position, s.position`;
 }
@@ -156,16 +177,24 @@ export async function getScene(tx: Tx, id: string): Promise<SceneRow | null> {
   const [row] = await tx<SceneRow[]>`
     SELECT s.id, s.project_id, s.chapter_id, s.title, s.synopsis, s.position, s.version, s.updated_at,
            s.content, ${tx.unsafe(WORD_COUNT)} AS word_count
-    FROM sunwriter.scenes s WHERE s.id = ${id}`;
+    FROM sunwriter.live_scenes s WHERE s.id = ${id}`;
   return row ?? null;
 }
 
-/** Como nextChapterId, para las escenas de un capítulo. */
+/** Escena vecina, viva o borrada (null si no existe o es ajena). */
+export async function getSceneNeighbor(tx: Tx, id: string): Promise<NeighborRow | null> {
+  const [row] = await tx<NeighborRow[]>`
+    SELECT id, chapter_id AS parent_id, position, deleted_at IS NOT NULL AS deleted
+    FROM sunwriter.scenes WHERE id = ${id}`;
+  return row ?? null;
+}
+
+/** Como nextChapterId, para las escenas vivas de un capítulo. */
 export async function nextSceneId(
   tx: Tx, chapterId: string, excludeId: string, afterPosition: string | null,
 ): Promise<string | null> {
   const [row] = await tx<{ id: string }[]>`
-    SELECT id FROM sunwriter.scenes
+    SELECT id FROM sunwriter.live_scenes
     WHERE chapter_id = ${chapterId} AND id <> ${excludeId}
       AND (${afterPosition}::text IS NULL OR position > ${afterPosition}::text)
     ORDER BY position LIMIT 1`;
@@ -174,7 +203,7 @@ export async function nextSceneId(
 
 export async function lastScenePosition(tx: Tx, chapterId: string): Promise<string | null> {
   const [row] = await tx<{ position: string }[]>`
-    SELECT position FROM sunwriter.scenes WHERE chapter_id = ${chapterId} ORDER BY position DESC LIMIT 1`;
+    SELECT position FROM sunwriter.live_scenes WHERE chapter_id = ${chapterId} ORDER BY position DESC LIMIT 1`;
   return row?.position ?? null;
 }
 
@@ -193,7 +222,7 @@ export async function updateSceneMeta(
   tx: Tx, id: string, m: { title?: string; synopsis?: string },
 ): Promise<boolean> {
   const r = await tx`
-    UPDATE sunwriter.scenes
+    UPDATE sunwriter.live_scenes
     SET title = COALESCE(${m.title ?? null}::text, title), synopsis = COALESCE(${m.synopsis ?? null}::text, synopsis)
     WHERE id = ${id}`;
   return r.count === 1;
@@ -207,7 +236,7 @@ export async function saveSceneContent(
   tx: Tx, id: string, baseVersion: number, content: DocNode, contentText: string,
 ): Promise<{ version: number; updated_at: Date } | null> {
   const [row] = await tx<{ version: number; updated_at: Date }[]>`
-    UPDATE sunwriter.scenes
+    UPDATE sunwriter.live_scenes
     SET content = ${json(tx, content)}, content_text = ${contentText}, version = version + 1
     WHERE id = ${id} AND version = ${baseVersion}
     RETURNING version, updated_at`;
@@ -215,16 +244,30 @@ export async function saveSceneContent(
 }
 
 export async function currentSceneVersion(tx: Tx, id: string): Promise<number | null> {
-  const [row] = await tx<{ version: number }[]>`SELECT version FROM sunwriter.scenes WHERE id = ${id}`;
+  const [row] = await tx<{ version: number }[]>`SELECT version FROM sunwriter.live_scenes WHERE id = ${id}`;
   return row?.version ?? null;
 }
 
 export async function setScenePosition(tx: Tx, id: string, position: string): Promise<void> {
-  await tx`UPDATE sunwriter.scenes SET position = ${position} WHERE id = ${id}`;
+  await tx`UPDATE sunwriter.live_scenes SET position = ${position} WHERE id = ${id}`;
 }
 
-export async function deleteScene(tx: Tx, id: string): Promise<boolean> {
-  return (await tx`DELETE FROM sunwriter.scenes WHERE id = ${id}`).count === 1;
+/** Marca la escena como borrada. null si no existe, es ajena o ya estaba borrada. */
+export async function markSceneDeleted(tx: Tx, id: string): Promise<Date | null> {
+  const [row] = await tx<{ deleted_at: Date }[]>`
+    UPDATE sunwriter.live_scenes SET deleted_at = now() WHERE id = ${id} RETURNING deleted_at`;
+  return row?.deleted_at ?? null;
+}
+
+/**
+ * Marca las escenas vivas de un capítulo como borradas "con él" (mismo deleted_at: now() es el de la
+ * transacción). Las que ya estaban borradas no se tocan. Devuelve los ids en orden de lectura.
+ */
+export async function markChapterScenesDeleted(tx: Tx, chapterId: string): Promise<string[]> {
+  const rows = await tx<{ id: string; position: string }[]>`
+    UPDATE sunwriter.live_scenes SET deleted_at = now(), deleted_with_chapter = true
+    WHERE chapter_id = ${chapterId} RETURNING id, position`;
+  return rows.toSorted((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0)).map((r) => r.id);
 }
 
 // --- Historial de versiones -------------------------------------------------------------
@@ -257,13 +300,119 @@ export async function insertVersion(
 
 export async function listVersions(tx: Tx, sceneId: string): Promise<VersionMetaRow[]> {
   return tx<VersionMetaRow[]>`
-    SELECT id, scene_id, kind, created_at FROM sunwriter.scene_versions
-    WHERE scene_id = ${sceneId} ORDER BY created_at DESC`;
+    SELECT v.id, v.scene_id, v.kind, v.created_at
+    FROM sunwriter.scene_versions v JOIN sunwriter.live_scenes s ON s.id = v.scene_id
+    WHERE v.scene_id = ${sceneId} ORDER BY v.created_at DESC`;
 }
 
 export async function getVersion(tx: Tx, sceneId: string, versionId: string): Promise<VersionRow | null> {
   const [row] = await tx<VersionRow[]>`
-    SELECT id, scene_id, kind, created_at, content FROM sunwriter.scene_versions
-    WHERE id = ${versionId} AND scene_id = ${sceneId}`;
+    SELECT v.id, v.scene_id, v.kind, v.created_at, v.content
+    FROM sunwriter.scene_versions v JOIN sunwriter.live_scenes s ON s.id = v.scene_id
+    WHERE v.id = ${versionId} AND v.scene_id = ${sceneId}`;
   return row ?? null;
+}
+
+// --- Papelera: restaurar, listar y limpiar ------------------------------------------------
+// Estas funciones usan las tablas (no las vistas). El plazo se pasa en segundos y se compara con el reloj de la BD.
+
+const WITHIN_WINDOW = (tx: Tx, seconds: number, column = "deleted_at") =>
+  tx`${tx(column)} IS NOT NULL AND ${tx(column)} > now() - make_interval(secs => ${seconds})`;
+
+/** Capítulo borrado que sigue dentro del plazo (null si no existe, es ajeno, está vivo o ya venció). */
+export async function getDeletedChapter(tx: Tx, id: string, windowSeconds: number): Promise<DeletedChapterRow | null> {
+  const [row] = await tx<DeletedChapterRow[]>`
+    SELECT id, project_id, title, position, deleted_at FROM sunwriter.chapters
+    WHERE id = ${id} AND ${WITHIN_WINDOW(tx, windowSeconds)}`;
+  return row ?? null;
+}
+
+export async function getDeletedScene(tx: Tx, id: string, windowSeconds: number): Promise<DeletedSceneRow | null> {
+  const [row] = await tx<DeletedSceneRow[]>`
+    SELECT id, project_id, chapter_id, position, deleted_at, deleted_with_chapter FROM sunwriter.scenes
+    WHERE id = ${id} AND ${WITHIN_WINDOW(tx, windowSeconds)}`;
+  return row ?? null;
+}
+
+/** Cómo está ocupado el sitio de una posición entre los hermanos vivos (ver restore* del servicio). */
+export type Slot = { occupied: boolean; prev: string | null; next: string | null };
+
+async function slotAround(
+  tx: Tx, view: "live_chapters" | "live_scenes", parentColumn: "project_id" | "chapter_id",
+  parentId: string, position: string,
+): Promise<Slot> {
+  const table = tx(`sunwriter.${view}`);
+  const parent = tx(parentColumn);
+  const [{ occupied, prev }] = await tx<{ occupied: boolean; prev: string | null }[]>`
+    SELECT EXISTS (SELECT 1 FROM ${table} WHERE ${parent} = ${parentId} AND position = ${position}::text) AS occupied,
+           (SELECT max(position) FROM ${table} WHERE ${parent} = ${parentId} AND position < ${position}::text) AS prev`;
+  const [{ next }] = await tx<{ next: string | null }[]>`
+    SELECT min(position) AS next FROM ${table}
+    WHERE ${parent} = ${parentId} AND (${prev}::text IS NULL OR position > ${prev}::text)`;
+  return { occupied, prev, next };
+}
+
+export const chapterSlot = (tx: Tx, projectId: string, position: string) =>
+  slotAround(tx, "live_chapters", "project_id", projectId, position);
+export const sceneSlot = (tx: Tx, chapterId: string, position: string) =>
+  slotAround(tx, "live_scenes", "chapter_id", chapterId, position);
+
+/** Devuelve el capítulo a la vida con la posición indicada. false si dejó de estar borrado o venció. */
+export async function restoreChapterRow(tx: Tx, id: string, position: string, windowSeconds: number): Promise<boolean> {
+  const r = await tx`
+    UPDATE sunwriter.chapters SET deleted_at = NULL, position = ${position}
+    WHERE id = ${id} AND ${WITHIN_WINDOW(tx, windowSeconds)}`;
+  return r.count === 1;
+}
+
+/** Restaura las escenas que se borraron con el capítulo (no las que ya estaban borradas antes). */
+export async function restoreChapterScenes(
+  tx: Tx, chapterId: string,
+): Promise<{ id: string; project_id: string; position: string; content: DocNode }[]> {
+  const rows = await tx<{ id: string; project_id: string; position: string; content: DocNode }[]>`
+    UPDATE sunwriter.scenes SET deleted_at = NULL, deleted_with_chapter = false
+    WHERE chapter_id = ${chapterId} AND deleted_with_chapter
+    RETURNING id, project_id, position, content`;
+  return rows.toSorted((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0));
+}
+
+/** Devuelve la escena a la vida con la posición indicada. null si dejó de estar borrada o venció. */
+export async function restoreSceneRow(
+  tx: Tx, id: string, position: string, windowSeconds: number,
+): Promise<{ content: DocNode } | null> {
+  const [row] = await tx<{ content: DocNode }[]>`
+    UPDATE sunwriter.scenes SET deleted_at = NULL, deleted_with_chapter = false, position = ${position}
+    WHERE id = ${id} AND ${WITHIN_WINDOW(tx, windowSeconds)}
+    RETURNING content`;
+  return row ?? null;
+}
+
+export type TrashChapterRow = { id: string; title: string; deleted_at: Date };
+export type TrashSceneRow = {
+  id: string; title: string; deleted_at: Date; deleted_with_chapter: boolean;
+  chapter_id: string; chapter_title: string; chapter_deleted: boolean;
+};
+
+export async function listDeletedChapters(tx: Tx, projectId: string, windowSeconds: number): Promise<TrashChapterRow[]> {
+  return tx<TrashChapterRow[]>`
+    SELECT id, title, deleted_at FROM sunwriter.chapters
+    WHERE project_id = ${projectId} AND ${WITHIN_WINDOW(tx, windowSeconds)}
+    ORDER BY deleted_at DESC, position`;
+}
+
+/** Escenas borradas del libro (sueltas y con capítulo), con los datos de su capítulo. Orden de lectura dentro de un mismo borrado. */
+export async function listDeletedScenes(tx: Tx, projectId: string, windowSeconds: number): Promise<TrashSceneRow[]> {
+  return tx<TrashSceneRow[]>`
+    SELECT s.id, s.title, s.deleted_at, s.deleted_with_chapter,
+           c.id AS chapter_id, c.title AS chapter_title, (c.deleted_at IS NOT NULL) AS chapter_deleted
+    FROM sunwriter.scenes s JOIN sunwriter.chapters c ON c.id = s.chapter_id
+    WHERE s.project_id = ${projectId} AND ${WITHIN_WINDOW(tx, windowSeconds, "s.deleted_at")}
+    ORDER BY s.deleted_at DESC, s.position`;
+}
+
+/** Borra de verdad lo vencido del usuario de la petición (RLS), con sus versiones y menciones. Devuelve cuántos capítulos y escenas. */
+export async function purgeExpiredTrash(tx: Tx, retentionSeconds: number): Promise<number> {
+  const [{ n }] = await tx<{ n: number }[]>`
+    SELECT sunwriter.purge_expired_trash(make_interval(secs => ${retentionSeconds})) AS n`;
+  return n;
 }

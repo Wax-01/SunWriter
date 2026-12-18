@@ -6,7 +6,7 @@ import { createHandlerFactory, errorResponse, HttpError, readBody } from "../htt
 import { ManuscriptError, type ManuscriptErrorCode, type ManuscriptService } from "./service";
 
 const STATUS: Record<ManuscriptErrorCode, number> = {
-  not_found: 404, version_conflict: 409, invalid_move: 400, stale_move: 409, invalid_document: 400,
+  not_found: 404, version_conflict: 409, invalid_move: 400, stale_move: 409, invalid_document: 400, chapter_deleted: 409,
 };
 
 /** Tope del cuerpo al guardar una escena. Holgado: una escena muy larga en JSON de TipTap ocupa mucho menos. */
@@ -72,6 +72,10 @@ export function createManuscriptHandlers(
     getManuscript: handler(async (req, ctx: Params<"projectId">) =>
       NextResponse.json(await service.getManuscript(await userOf(req), await idFrom(ctx, "projectId"))), read),
 
+    // /api/projects/[projectId]/trash
+    listTrash: handler(async (req, ctx: Params<"projectId">) =>
+      NextResponse.json(await service.listTrash(await userOf(req), await idFrom(ctx, "projectId"))), read),
+
     // /api/projects/[projectId]/chapters
     createChapter: handler(async (req, ctx: Params<"projectId">) => {
       const userId = await userOf(req);
@@ -85,10 +89,12 @@ export function createManuscriptHandlers(
       const { title } = await readBody(req, schemas.chapterTitle);
       return NextResponse.json(await service.renameChapter(userId, await idFrom(ctx, "chapterId"), title));
     }),
-    deleteChapter: handler(async (req, ctx: Params<"chapterId">) => {
-      await service.deleteChapter(await userOf(req), await idFrom(ctx, "chapterId"));
-      return new NextResponse(null, { status: 204 });
-    }),
+    deleteChapter: handler(async (req, ctx: Params<"chapterId">) =>
+      NextResponse.json(await service.deleteChapter(await userOf(req), await idFrom(ctx, "chapterId")))),
+
+    // /api/chapters/[chapterId]/restore
+    restoreChapter: handler(async (req, ctx: Params<"chapterId">) =>
+      NextResponse.json(await service.restoreChapter(await userOf(req), await idFrom(ctx, "chapterId")))),
     moveChapter: handler(async (req, ctx: Params<"chapterId">) => {
       const userId = await userOf(req);
       const target = await readBody(req, schemas.move);
@@ -110,10 +116,12 @@ export function createManuscriptHandlers(
       const meta = await readBody(req, schemas.sceneMeta);
       return NextResponse.json(await service.updateSceneMeta(userId, await idFrom(ctx, "sceneId"), meta));
     }),
-    deleteScene: handler(async (req, ctx: Params<"sceneId">) => {
-      await service.deleteScene(await userOf(req), await idFrom(ctx, "sceneId"));
-      return new NextResponse(null, { status: 204 });
-    }),
+    deleteScene: handler(async (req, ctx: Params<"sceneId">) =>
+      NextResponse.json(await service.deleteScene(await userOf(req), await idFrom(ctx, "sceneId")))),
+
+    // /api/scenes/[sceneId]/restore
+    restoreScene: handler(async (req, ctx: Params<"sceneId">) =>
+      NextResponse.json(await service.restoreScene(await userOf(req), await idFrom(ctx, "sceneId")))),
 
     // /api/scenes/[sceneId]/content (autoguardado)
     saveContent: handler(async (req, ctx: Params<"sceneId">) => {
