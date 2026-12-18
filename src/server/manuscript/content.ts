@@ -88,3 +88,30 @@ export function countWords(text: string): number {
   const trimmed = text.trim();
   return trimmed ? trimmed.split(/\s+/u).length : 0;
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Fichas mencionadas en el documento (nodos `mention` con `attrs.id`). `ids`: UUID en minúsculas, sin
+ * repetir y en orden de aparición. `ignored`: ids de tipo string que no son UUID (no pueden existir).
+ * Un `id` ausente o que no es string no cuenta en ninguna lista. Recorrido iterativo, como los demás.
+ */
+export function extractMentionIds(doc: DocNode): { ids: string[]; ignored: string[] } {
+  const ids = new Set<string>();
+  const ignored = new Set<string>();
+  const stack: DocNode[] = [doc];
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (node.type === "mention") {
+      const id = node.attrs?.id;
+      if (typeof id === "string") {
+        if (UUID_RE.test(id)) ids.add(id.toLowerCase());
+        else ignored.add(id);
+      }
+    }
+    if (node.content?.length) {
+      for (let i = node.content.length - 1; i >= 0; i--) stack.push(node.content[i]);
+    }
+  }
+  return { ids: [...ids], ignored: [...ignored] };
+}

@@ -202,6 +202,44 @@ describe("API de fichas y plantillas", () => {
     expect(await json(await h.getEntity(req("GET", "/x"), ctx({ entityId: ana.id })))).toEqual(ana);
   });
 
+  it("GET /entities/[id]/scenes: escenas agrupadas por libro, 404 y 401", async () => {
+    const ana = await json(await create({ kind: "character", name: "Ana de las Escenas" }));
+    const manuscript = createManuscriptService({ sql });
+    const { user } = (await auth.getSession(cookie.replace("sw_session=", "")))!;
+    const chapter = await manuscript.createChapter(user.id, projectId, "Capítulo");
+    const scene = await manuscript.createScene(user.id, chapter.id, "Escena");
+    const content = { type: "doc", content: [{ type: "paragraph", content: [{ type: "mention", attrs: { id: ana.id, label: "Ana" } }] }] };
+    await manuscript.saveContent(user.id, scene.id, { content, baseVersion: 1 });
+
+    const res = await h.listEntityScenes(req("GET", "/x"), ctx({ entityId: ana.id }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await json(res)).toEqual({
+      entity: { id: ana.id, kind: "character", name: "Ana de las Escenas", project_id: projectId, series_id: null },
+      books: [{
+        id: projectId, title: "Novela",
+        scenes: [{ id: scene.id, title: "Escena", synopsis: "", chapter: { id: chapter.id, title: "Capítulo" } }],
+      }],
+    });
+
+    const none = await json(await create({ kind: "character", name: "Sin escenas" }));
+    expect(await json(await h.listEntityScenes(req("GET", "/x"), ctx({ entityId: none.id })))).toMatchObject({ books: [] });
+
+    expect((await h.listEntityScenes(req("GET", "/x", undefined, { cookie: null }), ctx({ entityId: ana.id }))).status).toBe(401);
+    for (const entityId of ["no-es-uuid", "00000000-0000-4000-8000-000000000000"]) {
+      const missing = await h.listEntityScenes(req("GET", "/x"), ctx({ entityId }));
+      expect(missing.status).toBe(404);
+    }
+
+    const { session } = await auth.register({
+      email: `http-fichas-escenas-${Date.now()}@example.com`, name: "Otra", password: "contraseña segura", ip: "local",
+    });
+    const foreign = await h.listEntityScenes(
+      req("GET", "/x", undefined, { cookie: `sw_session=${session.token}` }), ctx({ entityId: ana.id }));
+    expect(foreign.status).toBe(404);
+    expect(await json(foreign)).toEqual({ error: { code: "not_found", message: "Ficha no encontrada." } });
+  });
+
   it("cuerpo de más de 64 KB: 413", async () => {
     const res = await create({ kind: "place", name: "x", description: "x".repeat(70 * 1024) });
     expect(res.status).toBe(413);

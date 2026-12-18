@@ -126,6 +126,25 @@ describe("API del manuscrito", () => {
     expect((await json(invalid)).error.code).toBe("invalid_document");
   });
 
+  it("menciones inválidas al guardar y restaurar: 200 con ignoredMentions, nunca 500", async () => {
+    const project = await json(await h.createProject(req("POST", "/api/projects", { title: "Menciones" })));
+    const chapter = await json(await h.createChapter(req("POST", "/x", {}), ctx({ projectId: project.id })));
+    const scene = await json(await h.createScene(req("POST", "/x", {}), ctx({ chapterId: chapter.id })));
+    const missing = "00000000-0000-4000-8000-000000000000";
+    const m = (id: unknown) => ({ type: "mention", attrs: { id, label: "X" } });
+    const content = { type: "doc", content: [{ type: "paragraph", content: [m(missing), m("zzz"), m(7), { type: "mention" }] }] };
+
+    const saved = await h.saveContent(req("PUT", "/x", { content, baseVersion: 1 }), ctx({ sceneId: scene.id }));
+    expect(saved.status).toBe(200);
+    expect(await json(saved)).toMatchObject({ version: 2, ignoredMentions: [missing, "zzz"] });
+
+    const manual = await json(await h.createVersion(req("POST", "/x", {}), ctx({ sceneId: scene.id })));
+    const restored = await h.restoreVersion(
+      req("POST", "/x", { baseVersion: 2 }), ctx({ sceneId: scene.id, versionId: manual.id }));
+    expect(restored.status).toBe(200);
+    expect(await json(restored)).toMatchObject({ version: 3, ignoredMentions: [missing, "zzz"] });
+  });
+
   it("las escrituras exigen el mismo origen (CSRF)", async () => {
     const r = req("POST", "/api/projects", { title: "x" });
     r.headers.set("origin", "https://otro-sitio.example");
