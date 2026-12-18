@@ -173,10 +173,12 @@ describe("estructura y orden", () => {
     expect(new Set(chapter.scenes.map((s) => s.position)).size).toBe(6);
   });
 
-  it("borrar un libro borra sus capítulos y escenas", async () => {
-    const { project, a } = await seedBook();
+  it("borrar un libro borra sus capítulos y escenas, también los que estaban en la papelera", async () => {
+    const { project, ch2, a } = await seedBook();
+    await svc.deleteChapter(alice, ch2.id);
     await svc.deleteProject(alice, project.id);
     await expectError(svc.getScene(alice, a.id), "not_found");
+    await expectError(svc.restoreChapter(alice, ch2.id), "not_found");
   });
 });
 

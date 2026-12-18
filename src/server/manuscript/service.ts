@@ -7,7 +7,15 @@ import { countWords, docToText, InvalidDocumentError, validateDoc, type DocNode 
 import { syncSceneFromDoc } from "../mentions/repository";
 import * as repo from "./repository";
 
-export type ManuscriptErrorCode = "not_found" | "version_conflict" | "invalid_move" | "stale_move" | "invalid_document";
+export type ManuscriptErrorCode =
+  | "not_found" | "version_conflict" | "invalid_move" | "stale_move" | "invalid_document" | "chapter_deleted";
+
+/** Días que lo borrado sigue en la papelera antes de eliminarse de verdad (ADR 0008). */
+export const TRASH_RETENTION_DAYS = 7;
+const TRASH_RETENTION_SECONDS = TRASH_RETENTION_DAYS * 24 * 60 * 60;
+
+/** Hasta cuándo se puede restaurar lo que se borró en deletedAt. */
+const restorableUntil = (deletedAt: Date) => new Date(deletedAt.getTime() + TRASH_RETENTION_SECONDS * 1000);
 
 export class ManuscriptError extends Error {
   constructor(readonly code: ManuscriptErrorCode, message: string, readonly details?: Record<string, unknown>) {
@@ -27,7 +35,8 @@ export type MoveTarget = { afterId: string | null; beforeId: string | null };
 const notFound = (what: string) => new ManuscriptError("not_found", `${what} no encontrado.`);
 
 const UNIQUE_VIOLATION = "23505";
-const POSITION_CONSTRAINTS = new Set(["chapters_project_id_position_key", "scenes_chapter_id_position_key"]);
+// Índices únicos parciales (solo lo vivo cuenta): su nombre es el constraint_name del error 23505.
+const POSITION_CONSTRAINTS = new Set(["chapters_project_position_live_key", "scenes_chapter_position_live_key"]);
 
 /**
  * Red de seguridad: las altas y movimientos bloquean la fila del padre (ver repo.lockChapter), así que
@@ -57,6 +66,14 @@ function assertContiguous(nextId: string | null, before: { id: string } | null):
   if (nextId !== (before?.id ?? null)) throw staleMove();
 }
 
+/**
+ * Posición con la que vuelve un elemento restaurado: la suya si nadie la ocupa; si la ocupa un elemento vivo,
+ * justo después del vivo que ahora está antes de ella (y antes del que ocupó el sitio).
+ */
+function restoredPosition(original: string, slot: repo.Slot): string {
+  return slot.occupied ? generateKeyBetween(slot.prev, slot.next) : original;
+}
+
 export function createManuscriptService(deps: ManuscriptDeps) {
   const { sql } = deps;
   const intervalSeconds = deps.autoVersionIntervalSeconds ?? 10 * 60;
@@ -68,6 +85,19 @@ export function createManuscriptService(deps: ManuscriptDeps) {
     } catch (err) {
       if (err instanceof InvalidDocumentError) throw new ManuscriptError("invalid_document", err.message);
       throw err;
+    }
+  }
+
+  /**
+   * Limpieza perezosa: elimina de verdad lo vencido del usuario de la petición. Va en su propia transacción
+   * para que un error o un 404 de la operación principal no la deshaga, y es de mejor esfuerzo: si falla, la
+   * operación sigue (lo vencido nunca se ve ni se restaura, solo ocupa espacio hasta la próxima vez).
+   */
+  async function purgeExpired(userId: string): Promise<void> {
+    try {
+      await as(userId, (tx) => repo.purgeExpiredTrash(tx, TRASH_RETENTION_SECONDS));
+    } catch (err) {
+      console.error("[manuscript] no se pudo limpiar la papelera", err);
     }
   }
 
@@ -132,10 +162,35 @@ export function createManuscriptService(deps: ManuscriptDeps) {
     renameChapter: (userId: string, chapterId: string, title: string) =>
       as(userId, async (tx) => (await repo.updateChapter(tx, chapterId, title)) ?? Promise.reject(notFound("Capítulo"))),
 
-    deleteChapter: (userId: string, chapterId: string) =>
-      as(userId, async (tx) => {
-        if (!(await repo.deleteChapter(tx, chapterId))) throw notFound("Capítulo");
-      }),
+    /** Borrado suave: el capítulo y sus escenas vivas van a la papelera (ADR 0008). */
+    deleteChapter: async (userId: string, chapterId: string) => {
+      await purgeExpired(userId);
+      return as(userId, async (tx) => {
+        const deletedAt = await repo.markChapterDeleted(tx, chapterId);
+        if (!deletedAt) throw notFound("Capítulo");
+        const sceneIds = await repo.markChapterScenesDeleted(tx, chapterId);
+        return { id: chapterId, deletedAt, restorableUntil: restorableUntil(deletedAt), sceneIds };
+      });
+    },
+
+    /** Restaura el capítulo y las escenas que se borraron con él (no las borradas antes). */
+    restoreChapter: async (userId: string, chapterId: string) => {
+      await purgeExpired(userId);
+      return retryOnPositionClash(() =>
+        as(userId, async (tx) => {
+          const gone = await repo.getDeletedChapter(tx, chapterId, TRASH_RETENTION_SECONDS);
+          if (!gone) throw notFound("Capítulo");
+          await repo.lockProject(tx, gone.project_id);
+          const slot = await repo.chapterSlot(tx, gone.project_id, gone.position);
+          const position = restoredPosition(gone.position, slot);
+          if (!(await repo.restoreChapterRow(tx, chapterId, position, TRASH_RETENTION_SECONDS))) throw notFound("Capítulo");
+          const scenes = await repo.restoreChapterScenes(tx, chapterId);
+          // Las menciones se re-sincronizan desde el contenido: pudieron cambiar mientras estaban borradas (ADR 0008).
+          for (const scene of scenes) await syncSceneFromDoc(tx, scene.id, scene.project_id, scene.content);
+          return { id: chapterId, position, sceneIds: scenes.map((s) => s.id) };
+        }),
+      );
+    },
 
     moveChapter: (userId: string, chapterId: string, target: MoveTarget) =>
       retryOnPositionClash(() =>
@@ -145,10 +200,11 @@ export function createManuscriptService(deps: ManuscriptDeps) {
           await repo.lockProject(tx, chapter.project_id);
           const neighbor = async (id: string | null) => {
             if (!id) return null;
-            const n = await repo.getChapter(tx, id);
-            if (!n || n.project_id !== chapter.project_id || n.id === chapter.id) {
+            const n = await repo.getChapterNeighbor(tx, id);
+            if (!n || n.parent_id !== chapter.project_id || n.id === chapter.id) {
               throw new ManuscriptError("invalid_move", "Los capítulos vecinos deben ser otros capítulos del mismo libro.");
             }
+            if (n.deleted) throw staleMove(); // la vista del cliente no sabe que ese capítulo ya está en la papelera
             return n;
           };
           if (!target.afterId && !target.beforeId) throw new ManuscriptError("invalid_move", "Indica afterId o beforeId.");
@@ -216,11 +272,12 @@ export function createManuscriptService(deps: ManuscriptDeps) {
           await repo.lockChapter(tx, scene.chapter_id);
           const neighbor = async (id: string | null) => {
             if (!id) return null;
-            const n = await repo.getScene(tx, id);
+            const n = await repo.getSceneNeighbor(tx, id);
             if (!n || n.id === scene.id) throw new ManuscriptError("invalid_move", "Escena vecina inválida.");
-            if (n.chapter_id !== scene.chapter_id) {
+            if (n.parent_id !== scene.chapter_id) {
               throw new ManuscriptError("invalid_move", "Mover escenas entre capítulos todavía no está disponible.");
             }
+            if (n.deleted) throw staleMove(); // la vista del cliente no sabe que esa escena ya está en la papelera
             return n;
           };
           if (!target.afterId && !target.beforeId) throw new ManuscriptError("invalid_move", "Indica afterId o beforeId.");
@@ -233,10 +290,61 @@ export function createManuscriptService(deps: ManuscriptDeps) {
         }),
       ),
 
-    deleteScene: (userId: string, sceneId: string) =>
-      as(userId, async (tx) => {
-        if (!(await repo.deleteScene(tx, sceneId))) throw notFound("Escena");
-      }),
+    /** Borrado suave: la escena va a la papelera con su texto, versiones y menciones (ADR 0008). */
+    deleteScene: async (userId: string, sceneId: string) => {
+      await purgeExpired(userId);
+      return as(userId, async (tx) => {
+        const deletedAt = await repo.markSceneDeleted(tx, sceneId);
+        if (!deletedAt) throw notFound("Escena");
+        return { id: sceneId, deletedAt, restorableUntil: restorableUntil(deletedAt) };
+      });
+    },
+
+    /** Si su capítulo sigue borrado: chapter_deleted (hay que restaurar primero el capítulo). */
+    restoreScene: async (userId: string, sceneId: string) => {
+      await purgeExpired(userId);
+      return retryOnPositionClash(() =>
+        as(userId, async (tx) => {
+          const gone = await repo.getDeletedScene(tx, sceneId, TRASH_RETENTION_SECONDS);
+          if (!gone) throw notFound("Escena");
+          // El capítulo siempre existe (la FK lo exige): si no está vivo, es que está en la papelera.
+          if (!(await repo.lockChapter(tx, gone.chapter_id))) {
+            throw new ManuscriptError("chapter_deleted", "El capítulo de esta escena está en la papelera. Restáuralo primero.");
+          }
+          const slot = await repo.sceneSlot(tx, gone.chapter_id, gone.position);
+          const position = restoredPosition(gone.position, slot);
+          const restored = await repo.restoreSceneRow(tx, sceneId, position, TRASH_RETENTION_SECONDS);
+          if (!restored) throw notFound("Escena");
+          // Mismo orden que el autoguardado: la escena y luego el libro, antes de sincronizar las menciones.
+          await repo.lockProject(tx, gone.project_id);
+          await syncSceneFromDoc(tx, sceneId, gone.project_id, restored.content);
+          return { id: sceneId, chapterId: gone.chapter_id, position };
+        }),
+      );
+    },
+
+    /** Papelera del libro: lo borrado que sigue dentro del plazo, lo más reciente primero. */
+    listTrash: async (userId: string, projectId: string) => {
+      await purgeExpired(userId);
+      return as(userId, async (tx) => {
+        if (!(await repo.getProject(tx, projectId))) throw notFound("Libro");
+        const [chapters, scenes] = await Promise.all([
+          repo.listDeletedChapters(tx, projectId, TRASH_RETENTION_SECONDS),
+          repo.listDeletedScenes(tx, projectId, TRASH_RETENTION_SECONDS),
+        ]);
+        return {
+          chapters: chapters.map((c) => ({
+            id: c.id, title: c.title, deletedAt: c.deleted_at, restorableUntil: restorableUntil(c.deleted_at),
+            // Las que se borraron con el capítulo vuelven con él.
+            scenes: scenes.filter((s) => s.deleted_with_chapter && s.chapter_id === c.id).map((s) => ({ id: s.id, title: s.title })),
+          })),
+          scenes: scenes.filter((s) => !s.deleted_with_chapter).map((s) => ({
+            id: s.id, title: s.title, deletedAt: s.deleted_at, restorableUntil: restorableUntil(s.deleted_at),
+            chapter: { id: s.chapter_id, title: s.chapter_title, deleted: s.chapter_deleted },
+          })),
+        };
+      });
+    },
 
     // --- Historial -----------------------------------------------------------------------
     listVersions: (userId: string, sceneId: string) =>

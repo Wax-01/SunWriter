@@ -10,6 +10,7 @@ afterAll(() => Promise.all([app.end(), owner.end()]));
 
 const DOMAIN_TABLES = [
   "series", "projects", "chapters", "scenes", "scene_versions", "entities", "entity_templates", "scene_entities",
+  "user_preferences",
 ] as const;
 
 const PERMISSION_DENIED = { code: "42501" };
@@ -48,6 +49,7 @@ async function seedManuscript(userId: string): Promise<Manuscript> {
     await tx`INSERT INTO sunwriter.scene_entities (scene_id, entity_id) VALUES (${sc.id}, ${ch.id}), (${sc.id}, ${sagaCh.id})`;
     await tx`INSERT INTO sunwriter.scene_versions (scene_id, content, kind) VALUES (${sc.id}, '{"type":"doc"}', 'manual')`;
     await tx`INSERT INTO sunwriter.entity_templates (kind, fields) VALUES ('character', '[]')`;
+    await tx`INSERT INTO sunwriter.user_preferences (preferences) VALUES ('{"mode": "dark"}')`;
     return {
       seriesId: s.id, projectId: p.id, chapterId: c.id, sceneId: sc.id,
       characterId: ch.id, sagaCharacterId: sagaCh.id,
@@ -116,7 +118,7 @@ describe("aislamiento entre escritores (RLS)", () => {
   it("cada uno ve exactamente sus filas en todas las tablas del dominio", async () => {
     const expected = {
       series: 1, projects: 1, chapters: 1, scenes: 1, scene_versions: 1,
-      entities: 2, entity_templates: 1, scene_entities: 2,
+      entities: 2, entity_templates: 1, scene_entities: 2, user_preferences: 1,
     };
     expect(await withUser(app, alice, countAll)).toEqual(expected);
     expect(await withUser(app, bob, countAll)).toEqual(expected);
@@ -154,6 +156,62 @@ describe("aislamiento entre escritores (RLS)", () => {
       withUser(app, bob, (tx) => tx`
         INSERT INTO sunwriter.chapters (project_id, title, position) VALUES (${a.projectId}, 'intruso', 'z0')`),
     ).rejects.toMatchObject(FK_VIOLATION);
+  });
+
+  it("las vistas de lo vivo respetan la RLS: Bob no ve filas de Alice, vivas o borradas", async () => {
+    // security_invoker: la vista se evalúa con el usuario que consulta (sin él, vería las filas de todos).
+    const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
+    const [aliceScenes, bobScenes] = await Promise.all([
+      withUser(app, alice, (tx) => tx<{ id: string }[]>`SELECT id FROM sunwriter.live_scenes`),
+      withUser(app, bob, (tx) => tx<{ id: string }[]>`SELECT id FROM sunwriter.live_scenes`),
+    ]);
+    expect(ids(aliceScenes)).toEqual([a.sceneId]);
+    expect(ids(bobScenes)).toEqual([b.sceneId]);
+    const bobChapters = await withUser(app, bob, (tx) => tx<{ id: string }[]>`SELECT id FROM sunwriter.live_chapters`);
+    expect(ids(bobChapters)).toEqual([b.chapterId]);
+    // Sin identidad, como app_user pero sin user_id: tampoco se ve nada a través de la vista.
+    const none = await app.begin(async (tx) => {
+      await tx`SET LOCAL ROLE app_user`;
+      return tx`SELECT id FROM sunwriter.live_scenes`;
+    });
+    expect(none).toHaveLength(0);
+    // Y una escritura a través de la vista tampoco alcanza lo ajeno.
+    const updated = await withUser(app, bob, (tx) => tx`UPDATE sunwriter.live_scenes SET deleted_at = now() WHERE id = ${a.sceneId}`);
+    expect(updated.count).toBe(0);
+  });
+
+  it("la limpieza de un usuario no borra lo vencido de otro", async () => {
+    // Con deleted_at envejecido desde el dueño (RLS no se aplica al superusuario de las pruebas).
+    const carol = await createUser();
+    const dave = await createUser();
+    const [mc, md] = await Promise.all([seedManuscript(carol), seedManuscript(dave)]);
+    await owner`UPDATE sunwriter.scenes SET deleted_at = now() - interval '8 days' WHERE id IN ${owner([mc.sceneId, md.sceneId])}`;
+    const purged = await withUser(app, carol, (tx) => tx<{ n: number }[]>`
+      SELECT sunwriter.purge_expired_trash(interval '7 days') AS n`);
+    expect(purged[0].n).toBe(1);
+    const left = await owner<{ id: string }[]>`SELECT id FROM sunwriter.scenes WHERE id IN ${owner([mc.sceneId, md.sceneId])}`;
+    expect(left.map((r) => r.id)).toEqual([md.sceneId]);
+  });
+
+  it("preferencias: Bob no lee, modifica ni crea las de Alice", async () => {
+    const aliceRead = await withUser(app, alice, (tx) => tx<{ preferences: { mode: string } }[]>`SELECT preferences FROM sunwriter.user_preferences`);
+    expect(aliceRead).toEqual([{ preferences: { mode: "dark" } }]);
+    const bobSees = await withUser(app, bob, (tx) => tx<{ owner_id: string }[]>`SELECT owner_id FROM sunwriter.user_preferences`);
+    expect(bobSees.map((r) => r.owner_id)).toEqual([bob]);
+    const updated = await withUser(app, bob, (tx) => tx`UPDATE sunwriter.user_preferences SET preferences = '{}' WHERE owner_id = ${alice}`);
+    expect(updated.count).toBe(0);
+    await expect(
+      withUser(app, bob, (tx) => tx`INSERT INTO sunwriter.user_preferences (owner_id, preferences) VALUES (${alice}, '{}')`),
+    ).rejects.toMatchObject(PERMISSION_DENIED);
+    const aliceAfter = await withUser(app, alice, (tx) => tx<{ preferences: { mode: string } }[]>`SELECT preferences FROM sunwriter.user_preferences`);
+    expect(aliceAfter[0].preferences.mode).toBe("dark");
+  });
+
+  it("preferencias: el valor debe ser un objeto JSON", async () => {
+    const carol = await createUser();
+    await expect(
+      withUser(app, carol, (tx) => tx`INSERT INTO sunwriter.user_preferences (preferences) VALUES ('[]')`),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
   });
 
   it("Bob no puede enlazar su escena con un personaje de Alice", async () => {
@@ -211,7 +269,8 @@ describe("integridad del dominio", () => {
     const [{ n }] = await owner<{ n: number }[]>`
       SELECT (SELECT count(*) FROM sunwriter.projects WHERE owner_id = ${carol})
            + (SELECT count(*) FROM sunwriter.series WHERE owner_id = ${carol})
-           + (SELECT count(*) FROM sunwriter.entity_templates WHERE owner_id = ${carol}) AS n`;
+           + (SELECT count(*) FROM sunwriter.entity_templates WHERE owner_id = ${carol})
+           + (SELECT count(*) FROM sunwriter.user_preferences WHERE owner_id = ${carol}) AS n`;
     expect(Number(n)).toBe(0);
   });
 });

@@ -151,3 +151,116 @@ describe("API del manuscrito", () => {
     expect((await h.createProject(r)).status).toBe(403);
   });
 });
+
+describe("API de la papelera", () => {
+  const post = (path = "/x", opts: { cookie?: string | null } = {}) => req("POST", path, undefined, opts);
+
+  /** Libro con un capítulo "I" y tres escenas. */
+  async function seed() {
+    const project = await json(await h.createProject(req("POST", "/api/projects", { title: "Papelera" })));
+    const chapter = await json(await h.createChapter(req("POST", "/x", { title: "I" }), ctx({ projectId: project.id })));
+    const scenes = [];
+    for (const title of ["a", "b", "c"]) {
+      scenes.push(await json(await h.createScene(req("POST", "/x", { title }), ctx({ chapterId: chapter.id }))));
+    }
+    return { project, chapter, scenes };
+  }
+  const titles = async (projectId: string) =>
+    (await json(await h.getOutline(req("GET", "/x"), ctx({ projectId })))).chapters.map(
+      (c: { title: string; scenes: { title: string }[] }) => [c.title, c.scenes.map((s) => s.title)]);
+
+  it("DELETE de una escena responde 200 con id, deletedAt y restorableUntil, y la escena desaparece", async () => {
+    const { project, scenes: [a] } = await seed();
+    const res = await h.deleteScene(req("DELETE", "/x"), ctx({ sceneId: a.id }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const body = await json(res);
+    expect(body).toEqual({ id: a.id, deletedAt: expect.any(String), restorableUntil: expect.any(String) });
+    expect(Date.parse(body.restorableUntil) - Date.parse(body.deletedAt)).toBe(7 * 24 * 60 * 60 * 1000);
+    expect((await h.getScene(req("GET", "/x"), ctx({ sceneId: a.id }))).status).toBe(404);
+    expect(await titles(project.id)).toEqual([["I", ["b", "c"]]]);
+    // Borrar otra vez: 404.
+    expect((await h.deleteScene(req("DELETE", "/x"), ctx({ sceneId: a.id }))).status).toBe(404);
+  });
+
+  it("DELETE de un capítulo trae sceneIds, y restaurar devuelve el capítulo y esas escenas", async () => {
+    const { project, chapter, scenes: [a, b, c] } = await seed();
+    await h.deleteScene(req("DELETE", "/x"), ctx({ sceneId: b.id })); // antes: no vuelve con el capítulo
+    const del = await json(await h.deleteChapter(req("DELETE", "/x"), ctx({ chapterId: chapter.id })));
+    expect(del).toMatchObject({ id: chapter.id, sceneIds: [a.id, c.id] });
+    expect(await titles(project.id)).toEqual([]);
+
+    const res = await h.restoreChapter(post(), ctx({ chapterId: chapter.id }));
+    expect(res.status).toBe(200);
+    expect(await json(res)).toEqual({ id: chapter.id, position: chapter.position, sceneIds: [a.id, c.id] });
+    expect(await titles(project.id)).toEqual([["I", ["a", "c"]]]);
+
+    const scene = await h.restoreScene(post(), ctx({ sceneId: b.id }));
+    expect(scene.status).toBe(200);
+    expect(await json(scene)).toEqual({ id: b.id, chapterId: chapter.id, position: b.position });
+    expect(await titles(project.id)).toEqual([["I", ["a", "b", "c"]]]);
+  });
+
+  it("restaurar una escena con el capítulo borrado: 409 chapter_deleted; algo no borrado o inexistente: 404", async () => {
+    const { chapter, scenes: [a] } = await seed();
+    expect((await h.restoreScene(post(), ctx({ sceneId: a.id }))).status).toBe(404); // no está borrada
+    expect((await h.restoreChapter(post(), ctx({ chapterId: chapter.id }))).status).toBe(404);
+    await h.deleteChapter(req("DELETE", "/x"), ctx({ chapterId: chapter.id }));
+    const res = await h.restoreScene(post(), ctx({ sceneId: a.id }));
+    expect(res.status).toBe(409);
+    expect((await json(res)).error.code).toBe("chapter_deleted");
+    expect((await h.restoreScene(post(), ctx({ sceneId: "no-es-uuid" }))).status).toBe(404);
+    expect((await h.restoreChapter(post(), ctx({ chapterId: "00000000-0000-4000-8000-000000000000" }))).status).toBe(404);
+  });
+
+  it("GET de la papelera lista lo borrado del libro con la forma acordada", async () => {
+    const { project, chapter, scenes: [a, b] } = await seed();
+    await h.deleteScene(req("DELETE", "/x"), ctx({ sceneId: a.id }));
+    await h.deleteChapter(req("DELETE", "/x"), ctx({ chapterId: chapter.id }));
+    const res = await h.listTrash(req("GET", "/x"), ctx({ projectId: project.id }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const iso = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/);
+    expect(await json(res)).toEqual({
+      chapters: [{
+        id: chapter.id, title: "I", deletedAt: iso, restorableUntil: iso,
+        scenes: [{ id: b.id, title: "b" }, { id: expect.any(String), title: "c" }],
+      }],
+      scenes: [{
+        id: a.id, title: "a", deletedAt: iso, restorableUntil: iso, chapter: { id: chapter.id, title: "I", deleted: true },
+      }],
+    });
+  });
+
+  it("sin sesión: 401 en borrar, restaurar y la papelera; las escrituras exigen el mismo origen", async () => {
+    const { project, chapter, scenes: [a] } = await seed();
+    const anon = { cookie: null };
+    expect((await h.deleteScene(req("DELETE", "/x", undefined, anon), ctx({ sceneId: a.id }))).status).toBe(401);
+    expect((await h.restoreScene(post("/x", anon), ctx({ sceneId: a.id }))).status).toBe(401);
+    expect((await h.restoreChapter(post("/x", anon), ctx({ chapterId: chapter.id }))).status).toBe(401);
+    expect((await h.listTrash(req("GET", "/x", undefined, anon), ctx({ projectId: project.id }))).status).toBe(401);
+
+    await h.deleteScene(req("DELETE", "/x"), ctx({ sceneId: a.id }));
+    const crossSite = post();
+    crossSite.headers.set("origin", "https://otro-sitio.example");
+    expect((await h.restoreScene(crossSite, ctx({ sceneId: a.id }))).status).toBe(403);
+    expect(await titles(project.id)).toEqual([["I", ["b", "c"]]]); // no se restauró
+  });
+
+  it("otro usuario recibe 404 al borrar, restaurar, listar la papelera y leer lo borrado", async () => {
+    const { project, chapter, scenes: [a, b] } = await seed();
+    await h.deleteScene(req("DELETE", "/x"), ctx({ sceneId: a.id }));
+    const { session } = await auth.register({
+      email: `http-papelera-${Date.now()}@example.com`, name: "Intrusa", password: "contraseña segura", ip: "local",
+    });
+    const other = { cookie: `sw_session=${session.token}` };
+    expect((await h.deleteScene(req("DELETE", "/x", undefined, other), ctx({ sceneId: b.id }))).status).toBe(404);
+    expect((await h.deleteChapter(req("DELETE", "/x", undefined, other), ctx({ chapterId: chapter.id }))).status).toBe(404);
+    expect((await h.restoreScene(post("/x", other), ctx({ sceneId: a.id }))).status).toBe(404);
+    expect((await h.listTrash(req("GET", "/x", undefined, other), ctx({ projectId: project.id }))).status).toBe(404);
+    expect((await h.getScene(req("GET", "/x", undefined, other), ctx({ sceneId: a.id }))).status).toBe(404);
+    // Nada cambió para su dueña.
+    expect((await json(await h.listTrash(req("GET", "/x"), ctx({ projectId: project.id })))).scenes).toHaveLength(1);
+    expect(await titles(project.id)).toEqual([["I", ["b", "c"]]]);
+  });
+});
