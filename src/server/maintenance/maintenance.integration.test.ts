@@ -58,8 +58,14 @@ async function fullAccount(demoExpiresIn: string | null): Promise<string> {
   await owner`INSERT INTO sunwriter.mfa_configs (user_id, totp_secret_sealed, status) VALUES (${userId}, 'x', 'PENDING_VERIFICATION')`;
   await owner`INSERT INTO sunwriter.backup_codes (user_id, code_hash) VALUES (${userId}, 'x')`;
   await addSession(userId, "1 hour");
+  await addExport(userId, project.id, "1 hour");
   return userId;
 }
+
+/** Una exportación terminada; con `expiresIn` negativo, ya vencida. */
+const addExport = (userId: string, projectId: string, expiresIn: string) => owner`
+  INSERT INTO sunwriter.export_jobs (owner_id, project_id, format, locale, status, file, finished_at, expires_at)
+  VALUES (${userId}, ${projectId}, 'pdf', 'es', 'done', ${Buffer.from("x")}, now(), now() + ${expiresIn}::interval)`;
 
 /** Hace que la papelera de una cuenta lleve `days` días. */
 async function ageTrash(userId: string, days: number) {
@@ -90,7 +96,7 @@ describe("runMaintenance", () => {
     expect(await rowsOf(real)).toEqual(realRows);
   });
 
-  it("borra sesiones y ventanas vencidas y la papelera vencida de varias cuentas; repetirlo da cero", async () => {
+  it("borra sesiones, ventanas y exportaciones vencidas y la papelera vencida de varias cuentas; repetirlo da cero", async () => {
     await runMaintenance({ sql });
     const users = [await fullAccount(null), await fullAccount(null)];
     const recent = await fullAccount(null);
@@ -98,13 +104,15 @@ describe("runMaintenance", () => {
     for (const id of users) {
       await ageTrash(id, TRASH_RETENTION_DAYS + 1);
       await addSession(id, "-1 second");
+      const [book] = await manuscript.listProjects(id);
+      await addExport(id, book.id, "-1 second");
     }
     await owner`INSERT INTO sunwriter.rate_limits (key, window_start)
                 VALUES (${randomUUID()}, now() - interval '2 days'), (${randomUUID()}, now())`;
 
     const report = await runMaintenance({ sql });
     // Por cuenta: una escena suelta y un capítulo (sus escenas caen en cascada o se cuentan como escenas).
-    expect(report).toMatchObject({ ok: true, deleted: { demoUsers: 0, sessions: 2, rateLimitWindows: 1 } });
+    expect(report).toMatchObject({ ok: true, deleted: { demoUsers: 0, sessions: 2, rateLimitWindows: 1, exports: 2 } });
     expect(report.deleted.trash).toBeGreaterThanOrEqual(4);
     for (const id of users) {
       const [{ n }] = await owner<{ n: number }[]>`
@@ -112,10 +120,11 @@ describe("runMaintenance", () => {
              + (SELECT count(*) FROM sunwriter.chapters WHERE owner_id = ${id} AND deleted_at IS NOT NULL)::int AS n`;
       expect(n).toBe(0);
       expect((await rowsOf(id)).sessions).toBe(1);
+      expect((await rowsOf(id)).export_jobs).toBe(1); // la vigente
     }
     expect(await rowsOf(recent)).toEqual(recentRows);
 
-    expect((await runMaintenance({ sql })).deleted).toEqual({ demoUsers: 0, sessions: 0, rateLimitWindows: 0, trash: 0 });
+    expect((await runMaintenance({ sql })).deleted).toEqual({ demoUsers: 0, sessions: 0, rateLimitWindows: 0, exports: 0, trash: 0 });
   });
 
   it("si una parte falla, las demás siguen y el informe la nombra", async () => {
@@ -207,7 +216,7 @@ describe("GET /api/cron/maintenance", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await res.json()).toMatchObject({ ok: true, failed: [], deleted: { demoUsers: expect.any(Number) } });
 
-    const report = { ok: false, failed: ["trash" as const], deleted: { demoUsers: 0, sessions: 0, rateLimitWindows: 0, trash: 0 } };
+    const report = { ok: false, failed: ["trash" as const], deleted: { demoUsers: 0, sessions: 0, rateLimitWindows: 0, exports: 0, trash: 0 } };
     const failing = createMaintenanceHandlers({ secret: () => secret, run: async () => report });
     const bad = await call(failing, `Bearer ${secret}`);
     expect(bad.status).toBe(500);

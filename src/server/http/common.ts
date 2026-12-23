@@ -1,5 +1,6 @@
 // Utilidades HTTP compartidas por todas las APIs: validación con zod, límite de tamaño, CSRF,
 // IP del cliente y un envoltorio que traduce errores a respuestas JSON uniformes.
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import type { z } from "zod";
 
@@ -50,6 +51,16 @@ export function assertSameOrigin(req: NextRequest) {
   if (!origin || origin !== req.nextUrl.origin) {
     throw new HttpError(403, "forbidden_origin", "Origen no permitido.");
   }
+}
+
+const digest = (value: string) => createHash("sha256").update(value).digest();
+
+/**
+ * Rutas que llama un programador (Vercel Schedules) con `Authorization: Bearer <CRON_SECRET>`. Comparación en
+ * tiempo constante; se comparan hashes para que tampoco se filtre el largo. Sin secreto configurado, nada pasa.
+ */
+export function isCronAuthorized(header: string | null, secret: string | null): boolean {
+  return secret !== null && header !== null && timingSafeEqual(digest(header), digest(`Bearer ${secret}`));
 }
 
 /**

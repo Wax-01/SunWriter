@@ -4,10 +4,11 @@ import type { Sql } from "postgres";
 import { deleteOldWindows } from "../auth/rate-limit";
 import { deleteExpiredDemoUsers, deleteExpiredSessions, listUserIds } from "../auth/repository";
 import { withUser } from "../db/with-user";
+import { deleteExpiredJobs } from "../exports/repository";
 import { purgeExpiredTrash } from "../manuscript/repository";
 import { TRASH_RETENTION_DAYS } from "../manuscript/service";
 
-export type MaintenanceTask = "demoUsers" | "sessions" | "rateLimitWindows" | "trash";
+export type MaintenanceTask = "demoUsers" | "sessions" | "rateLimitWindows" | "exports" | "trash";
 
 export type MaintenanceReport = {
   ok: boolean;
@@ -18,7 +19,7 @@ export type MaintenanceReport = {
 };
 
 export async function runMaintenance({ sql }: { sql: Sql }): Promise<MaintenanceReport> {
-  const deleted: MaintenanceReport["deleted"] = { demoUsers: 0, sessions: 0, rateLimitWindows: 0, trash: 0 };
+  const deleted: MaintenanceReport["deleted"] = { demoUsers: 0, sessions: 0, rateLimitWindows: 0, exports: 0, trash: 0 };
   const failed: MaintenanceTask[] = [];
 
   async function task(name: MaintenanceTask, run: () => Promise<void>) {
@@ -33,6 +34,7 @@ export async function runMaintenance({ sql }: { sql: Sql }): Promise<Maintenance
   await task("demoUsers", async () => { deleted.demoUsers = await deleteExpiredDemoUsers(sql); });
   await task("sessions", async () => { deleted.sessions = await deleteExpiredSessions(sql); });
   await task("rateLimitWindows", async () => { deleted.rateLimitWindows = await deleteOldWindows(sql); });
+  await task("exports", async () => { deleted.exports = await deleteExpiredJobs(sql); });
   // La última: recorre todas las cuentas y es la que puede tardar.
   await task("trash", async () => {
     const retentionSeconds = TRASH_RETENTION_DAYS * 24 * 60 * 60;
