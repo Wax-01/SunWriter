@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-22 (SW-10: demo temporal y mantenimiento periódico)
+> Última actualización: 2026-12-23 (SW-8: editor de escenas; SW-10: demo temporal y mantenimiento periódico)
 
 ## Estado de las decisiones
 
@@ -17,7 +17,7 @@
 | 2FA (TOTP) | Opcional, cada usuario lo activa en su configuración | Decidido |
 | Cola de exportación | Tabla `export_jobs` (`FOR UPDATE SKIP LOCKED`); en producción la dispara QStash, en local un worker en Docker | Decidido |
 | Archivos exportados | `bytea` temporal en Postgres con `expires_at` | Decidido |
-| Editor | TipTap | Propuesta |
+| Editor | TipTap, solo párrafo, negrita, cursiva y separador (ADR 0010, SW-8) | Decidido |
 | Menciones | Nodo de mención de TipTap, invisible fuera del editor; al guardar se sincroniza `scene_entities` y las inválidas se ignoran e informan en `ignoredMentions` (ADR 0006, SW-5) | Decidido |
 | Fichas | Campos básicos + `extra jsonb` + plantilla por autor; API de personajes y lugares (ADR 0004) | Decidido (lugar provisional) |
 | Sagas | Carpetas que agrupan proyectos (libros) en orden y comparten fichas (ADR 0005) | Decidido (detalle abajo) |
@@ -25,9 +25,9 @@
 | Idioma de la interfaz | Español e inglés desde el inicio; prefijo en la ruta (`/es`, `/en`), diccionarios propios y cookie de idioma (ADR 0007, SW-6) | Decidido |
 | Interfaz: rutas, tema y tokens | Rutas protegidas en dos capas (proxy optimista + comprobación en el servidor); tema sistema/claro/oscuro con `data-theme` y cookie; tokens semánticos provisionales (ADR 0007, SW-6) | Decidido |
 | Accesibilidad | Objetivo WCAG 2.2 AA (contraste, teclado, lectores de pantalla) | Decidido |
-| Editor de escenas (UI) | Una escena a la vez; estructura del libro y menciones con `@` en la v1. Brief en `.impeccable/surfaces/editor-de-escenas.md` | Decidido |
-| Preferencias del usuario | Modo, paleta, letra de la hoja y paneles plegados se guardan **en la cuenta**: tabla `user_preferences` (`jsonb` validado con zod), `GET`/`PATCH /api/me/preferences` y `getCurrentPreferences()` para leerlas en el servidor sin parpadeo. Idioma: en una cookie (SW-6). Backend hecho en SW-7 (ADR 0008); falta la UI | Decidido |
-| Borrar capítulos y escenas | **Papelera de 7 días**: borrado suave (`deleted_at`), restaurar, listar la papelera por libro y limpieza perezosa por usuario. Lo vivo se lee por las vistas `live_chapters` / `live_scenes`. Backend hecho en SW-7 (ADR 0008); falta la UI. A quien no vuelve lo limpia el mantenimiento periódico (ADR 0009) | Decidido |
+| Editor de escenas (UI) | Escenas seguidas en una sola hoja, se edita una a la vez (ADR 0010); estructura del libro y menciones con `@` en la v1. Brief en `.impeccable/surfaces/editor-de-escenas.md` | Decidido |
+| Preferencias del usuario | Modo, paleta, letra de la hoja y paneles plegados se guardan **en la cuenta**: tabla `user_preferences` (`jsonb` validado con zod), `GET`/`PATCH /api/me/preferences` y `getCurrentPreferences()` para leerlas en el servidor sin parpadeo. Idioma: en una cookie (SW-6). Backend hecho en SW-7 (ADR 0008); UI de la letra de la hoja y del panel de estructura en SW-8. El modo sigue en la cookie y no se sincroniza | Decidido |
+| Borrar capítulos y escenas | **Papelera de 7 días**: borrado suave (`deleted_at`), restaurar, listar la papelera por libro y limpieza perezosa por usuario. Lo vivo se lee por las vistas `live_chapters` / `live_scenes`. Backend hecho en SW-7 (ADR 0008) y UI en SW-8 (ADR 0010). A quien no vuelve lo limpia el mantenimiento periódico (ADR 0009) | Decidido |
 | Demo para reclutadores | Cuenta propia por visitante con contenido de ejemplo, 24 horas, sin 2FA y sin topes de contenido; 5 por hora y por IP (ADR 0009, SW-10). Backend hecho; falta la UI | Decidido |
 | Mantenimiento periódico | `GET /api/cron/maintenance` cada hora con Vercel Schedules y `CRON_SECRET`; en local, `npm run maintenance` (ADR 0009, SW-10) | Decidido |
 | Escaleta | Se definirá tras entrevistar a una escritora | **Pendiente** |
@@ -114,6 +114,9 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 - Papelera: falta probar las rutas nuevas con `next dev` levantado (las pruebas llaman a los handlers directamente), y
   confirmar que Supabase usa Postgres 15 o superior (las vistas usan `security_invoker`).
 
+- Editor (SW-8): faltan pruebas de componentes y de extremo a extremo (Playwright, ticket aparte) y sincronizar el tema
+  con la cuenta.
+
 ## Notas del entorno de desarrollo
 
 - **Bug de npm con dependencias opcionales** ([npm/cli#4828](https://github.com/npm/cli/issues/4828)):
@@ -179,7 +182,7 @@ export_jobs      (id, project_id, owner_id, format, status, attempts, error,
 0. **Bases** *(hecho; falta probar Compose con Docker encendido)*: `git init`, `.gitignore`/`.env.example`, gitleaks en CI sobre todo el historial (decisión: sin hook local), Docker Compose (Postgres + app + worker), CI mínimo.
 1. **Datos y seguridad** *(hecho, incluido el límite de intentos: ADR 0001 y 0002)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
    - *Interfaz de cuenta (SW-6, ADR 0007): registro, ingreso y cierre de sesión hechos. Falta la interfaz del 2FA, que va en un ticket aparte.*
-2. **Manuscrito** *(backend hecho: ADR 0003 y, para la papelera, ADR 0008; falta la UI del editor TipTap)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial; papelera de 7 días; preferencias de la cuenta.
+2. **Manuscrito** *(backend: ADR 0003 y 0008; biblioteca mínima, estructura, editor TipTap, autoguardado y papelera: ADR 0010, SW-8. Falta la interfaz del historial)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial; papelera de 7 días; preferencias de la cuenta.
 3. **Sagas, fichas y menciones** *(backend de sagas, fichas y menciones hecho: ADR 0004, 0005 y 0006; faltan la búsqueda por texto y la UI)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
 5. **Exportación:** cola, conversores DOCX/PDF, estado y descarga.

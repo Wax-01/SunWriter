@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { AppBar } from "@/components/AppBar";
 import { InlineScript } from "@/components/InlineScript";
 import { hasLocale, locales } from "@/i18n/config";
 import { getDictionary, getLocale, loadDictionary } from "@/i18n/get-dictionary";
@@ -41,10 +40,8 @@ export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
         >
           {dict.common.skipToContent}
         </a>
-        <AppBar lang={lang} dict={dict} />
-        <main id="main" tabIndex={-1} className="flex flex-1 flex-col outline-none">
-          {children}
-        </main>
+        {/* Cada grupo de rutas pone su barra y su <main id="main">. */}
+        {children}
       </body>
     </html>
   );

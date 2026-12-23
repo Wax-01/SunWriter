@@ -1,0 +1,919 @@
+"use client";
+
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { ArrowLeft, DotsThreeVertical, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
+import type { Locale } from "@/i18n/config";
+import type { Dictionary } from "@/i18n/dictionaries/es";
+import { fill } from "@/i18n/format";
+import { translateManuscriptError } from "@/i18n/manuscript-errors";
+import type { ApiError } from "@/i18n/auth-errors";
+import { outcomeUnknown } from "@/lib/api/client";
+import type { SceneSaver } from "@/lib/editor/autosave";
+import { hasUnsupportedContent, prepareOverwrite, saveAsNewScene } from "@/lib/editor/conflict";
+import { decideRecovery, liveTabs, TIMED_OUT, within } from "@/lib/editor/drafts";
+import type { CaretAt } from "@/lib/editor/caret";
+import { mayTakeFocus } from "@/lib/editor/focus";
+import { NO_FAILED_RENAMES, withFailure, withoutFailure } from "@/lib/editor/renames";
+import { flatScenes, initialSceneId, neighborAfterDelete, patchScene } from "@/lib/editor/outline";
+import { moveTo, neighborsForMove } from "@/lib/editor/reorder";
+import { manuscriptApi, type DocNode, type Outline, type Preferences } from "@/lib/manuscript/client";
+import { countWords, docToText } from "@/server/manuscript/content";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { LanguageSwitcher } from "../LanguageSwitcher";
+import { Menu } from "../Menu";
+import { ThemeSwitcher } from "../ThemeSwitcher";
+import { Toast } from "../Toast";
+import { LogoutButton } from "../auth/LogoutButton";
+import { ConflictPanel } from "./ConflictPanel";
+import { DocPreview } from "./DocPreview";
+import { SceneFlow, SceneSkeleton, type SceneText } from "./SceneFlow";
+import { SaveStatus, useSaverState } from "./SaveStatus";
+import { getDraftStore, getRegistry, getTabId, isSignedOutElsewhere, leaveKeepingDrafts, onSceneSaved, onSignedOutChange } from "./session";
+import { Sheet } from "./Sheet";
+import { Structure, type Kind } from "./Structure";
+import { TrashPanel } from "./TrashPanel";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type Loaded =
+  | { kind: "ready"; sceneId: string; chapterId: string; key: number; content: DocNode; saver: SceneSaver; readOnly: boolean }
+  | { kind: "missing"; sceneId: string }
+  /** El almacenamiento local no responde: no se sabe si hay copias, así que todavía no se puede escribir. */
+  | { kind: "waiting"; sceneId: string; content: DocNode }
+  | { kind: "error"; sceneId: string; error: ApiError };
+
+type Target = { kind: Kind; id: string };
+/** Dónde estaba la persona al pedir algo: al llegar la respuesta no se la saca de donde esté. */
+type Asked = { typed: number; openId: string | null; from: Element | null };
+
+const rowElement = (attribute: "data-row" | "data-row-head", id: string) => document.querySelector(`[${attribute}="${id}"]`);
+const focusIsFree = (from?: { contains(node: Node | null): boolean } | null) => mayTakeFocus<Node>(document.activeElement, document.body, from);
+
+export type EditorDict = Pick<Dictionary, "editor" | "errors" | "nav" | "projects">;
+
+type EditorAppProps = {
+  lang: Locale;
+  userId: string;
+  dict: EditorDict;
+  initialOutline: Outline;
+  initialPreferences: Preferences;
+};
+
+export function EditorApp({ lang, userId, dict, initialOutline, initialPreferences }: EditorAppProps) {
+  const t = dict.editor;
+  const projectId = initialOutline.project.id;
+  const searchParams = useSearchParams();
+  const openId = searchParams.get("scene");
+
+  const [outline, setOutline] = useState(initialOutline);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
+  const [words, setWords] = useState<{ sceneId: string; count: number } | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [view, setView] = useState<"structure" | "trash">("structure");
+  const [font, setFont] = useState(initialPreferences.sheetFont);
+  const [collapsed, setCollapsed] = useState(initialPreferences.structurePanelCollapsed);
+  /** Solo en pantallas estrechas: el panel empieza cerrado y no se guarda en la cuenta. */
+  const [overlay, setOverlay] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<Target | null>(null);
+  const [undo, setUndo] = useState<(Target & { reopen: string | null; takeFocus: boolean }) | null>(null);
+  const [resolving, setResolving] = useState(false);
+  /** Títulos que no se pudieron guardar: lo escrito sigue a mano hasta que se guarden o se descarten. */
+  const [failedRenames, setFailedRenames] = useState(NO_FAILED_RENAMES);
+  /** Escenas con el borrado en camino: no se puede escribir en ellas, porque ese texto se perdería. */
+  const [locked, setLocked] = useState<ReadonlySet<string>>(new Set());
+  /** Lo leído de cada escena, para mostrarlas seguidas. */
+  const [texts, setTexts] = useState<Readonly<Record<string, SceneText>>>({});
+  const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
+  const signedOut = useSyncExternalStore(onSignedOutChange, isSignedOutElsewhere, () => false);
+
+  const fontName = useId();
+  const loadKey = useRef(0);
+  const changes = useRef<Promise<unknown>>(Promise.resolve());
+  /** Creaciones de las que no se sabe si llegaron, y si falta ver la estructura tras un cambio así. */
+  const unknownCount = useRef(0);
+  const staleOutline = useRef(false);
+  const deleting = useRef(new Set<string>());
+  /** Los títulos fallidos al día: «Reintentar» lee el suyo cuando le toca, no cuando se pulsó. */
+  const failedRenamesNow = useRef(NO_FAILED_RENAMES);
+  /** Se entró en una escena desde el texto: dónde dejar el cursor cuando su hoja esté lista. */
+  const entry = useRef<{ sceneId: string; at: CaretAt } | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  /** La estructura tal como la confirmó el servidor, sin los cambios que se enseñan por adelantado. */
+  const confirmed = useRef(initialOutline);
+  /** Cambios hechos en la hoja, para saber si se siguió escribiendo mientras llegaba una respuesta. */
+  const typed = useRef(0);
+  const openIdNow = useRef(openId);
+  const mobileToggle = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+
+  // Lo que se cargó de otra escena no se muestra: mientras llega la abierta se ve el esqueleto.
+  const current = loaded && loaded.sceneId === openId ? loaded : null;
+  const ready = current?.kind === "ready" ? current : null;
+  const saver = ready?.saver ?? null;
+  const save = useSaverState(saver);
+
+  useLayoutEffect(() => {
+    openIdNow.current = openId;
+  }, [openId]);
+
+  const explain = useCallback((error: ApiError) => translateManuscriptError(dict.errors, error), [dict.errors]);
+
+  const reloadOutline = useCallback(async () => {
+    const result = await manuscriptApi.getOutline(projectId);
+    if (result.ok) {
+      setOutline(result.data);
+      confirmed.current = result.data;
+      staleOutline.current = false;
+    } else if (result.error.status === 404) window.location.reload(); // el libro ya no existe
+    else setNotice(explain(result.error));
+    return result.ok;
+  }, [projectId, explain]);
+
+  /** Un cambio sin respuesta clara pudo ocurrir: antes de repetir nada hay que ver la estructura de verdad. */
+  function failed(error: ApiError, creating = false) {
+    if (outcomeUnknown(error)) {
+      if (creating) unknownCount.current++; // solo repetir una creación duplicaría algo
+      staleOutline.current = true;
+    }
+    setNotice(explain(error));
+  }
+
+  // Los cambios de estructura van en fila: si no, la recarga de uno puede leer antes de que se guarde el anterior
+  // y dejar a la vista un título o un orden viejos.
+  const inOrder = useCallback((change: () => Promise<unknown>) => {
+    setNotice(null); // el aviso anterior ya no viene al caso
+    changes.current = changes.current.then(change).catch(() => {});
+  }, []);
+
+  // --- URL -------------------------------------------------------------------------------
+  // La escena abierta vive en `?scene=`: recargar, atrás y adelante funcionan sin volver a pedir la página.
+  const select = useCallback((sceneId: string | null, mode: "push" | "replace" = "push") => {
+    const url = sceneId ? `?scene=${sceneId}` : window.location.pathname;
+    window.history[mode === "push" ? "pushState" : "replaceState"](null, "", url);
+  }, []);
+
+  useEffect(() => {
+    if (openId || !window.location.pathname.endsWith(`/projects/${projectId}`)) return;
+    const first = initialSceneId(outline);
+    if (first) select(first, "replace");
+  }, [openId, outline, projectId, select]);
+
+  const rememberText = useCallback((sceneId: string, text: SceneText) => setTexts((all) => ({ ...all, [sceneId]: text })), []);
+  /** Lo leído de esas escenas ya no vale: si vuelven a verse, se piden de nuevo. */
+  const forgetTexts = (ids: readonly string[]) =>
+    setTexts((all) => Object.fromEntries(Object.entries(all).filter(([id]) => !ids.includes(id))));
+
+  /** Escribir en otra escena desde el propio texto. No es navegar: no llena de pasos el botón «atrás». */
+  function enter(sceneId: string, at: CaretAt) {
+    if (sceneId === openId || locked.has(sceneId)) return;
+    entry.current = { sceneId, at };
+    select(sceneId, "replace");
+  }
+
+  const takeEntry = useCallback((): CaretAt | null => {
+    const wanted = entry.current;
+    entry.current = null;
+    if (!wanted || wanted.sceneId !== openIdNow.current) return null;
+    // Pulsar en el texto deja el foco en `main`, que lo contiene: ahí todavía no está en otro sitio.
+    const main = document.getElementById("main");
+    return focusIsFree({ contains: (node) => node === main || node === scroller.current }) ? wanted.at : null;
+  }, []);
+
+  // Al abrir una escena desde la estructura (o con atrás y adelante) se lleva a la vista; si se entró desde el texto, ya lo está.
+  useEffect(() => {
+    if (!openId || entry.current?.sceneId === openId) return;
+    entry.current = null;
+    document.querySelector(`[data-flow-scene="${CSS.escape(openId)}"]`)?.scrollIntoView({ block: "start" });
+  }, [openId]);
+
+  const hasConflict = save.conflict !== null;
+  useEffect(() => {
+    if (hasConflict) document.querySelector("[data-conflict]")?.scrollIntoView({ block: "start" });
+  }, [hasConflict]);
+
+  // --- Abrir la escena -------------------------------------------------------------------
+  useEffect(() => {
+    if (!openId) return;
+    const registry = getRegistry(userId);
+    const store = getDraftStore();
+    let cancelled = false;
+    const show = (scene: SceneSaver, chapterId: string, content: DocNode) => {
+      setLoaded({
+        kind: "ready",
+        sceneId: openId,
+        chapterId,
+        key: ++loadKey.current,
+        saver: scene,
+        content,
+        readOnly: hasUnsupportedContent(content),
+      });
+      rememberText(openId, { content, version: scene.version() });
+      setWords({ sceneId: openId, count: countWords(docToText(content)) });
+    };
+
+    async function open(sceneId: string) {
+      const scene = UUID.test(sceneId) ? await manuscriptApi.getScene(sceneId) : null;
+      if (cancelled) return;
+      // Con texto sin confirmar, o confirmado después de esta lectura, manda lo que hay en memoria.
+      const known = registry.newerThan(sceneId, scene?.ok ? scene.data.version : Infinity);
+      if (known) return show(known, scene?.ok ? scene.data.chapter_id : "", known.content()!);
+      if (!scene) return setLoaded({ kind: "missing", sceneId });
+      if (!scene.ok) {
+        if (scene.error.status === 404) return setLoaded({ kind: "missing", sceneId });
+        return setLoaded({ kind: "error", sceneId, error: scene.error });
+      }
+      const server = scene.data;
+      if (server.project_id !== projectId) return setLoaded({ kind: "missing", sceneId });
+
+      // Sin almacenamiento (modo privado) no hay copias. Si tarda, no se sabe: se avisa y se sigue esperando.
+      const reading = Promise.all([store.listForUser(userId).catch(() => []), liveTabs()]);
+      let read = await within(reading);
+      if (cancelled) return;
+      if (read === TIMED_OUT) {
+        setLoaded({ kind: "waiting", sceneId, content: server.content });
+        read = await reading;
+        if (cancelled) return;
+      }
+      const [drafts, live] = read;
+      const meanwhile = registry.newerThan(sceneId, server.version);
+      if (meanwhile) return show(meanwhile, server.chapter_id, meanwhile.content()!);
+
+      const tab = getTabId();
+      const recovery = decideRecovery(
+        drafts.filter((d) => d.sceneId === sceneId && (d.tabId === tab || !live.has(d.tabId))),
+        server,
+      );
+      const created = registry.create(sceneId, server.version);
+      let content = server.content;
+      const remove = (key: string) => void store.remove(key).catch(() => {});
+      for (const old of recovery.obsolete) remove(old.key);
+      if (recovery.action !== "none") {
+        const { draft } = recovery;
+        content = draft.content;
+        let written: Promise<boolean>;
+        if (recovery.action === "recover") {
+          created.change(() => draft.content);
+          written = created.flushDraft();
+          void created.flush();
+        } else {
+          written = created.openConflict(draft.content, draft.baseVersion, { content: server.content, version: server.version }, draft.copy);
+        }
+        // La copia vieja se borra solo si consta que se escribió la nueva.
+        void written.then((done) => done && draft.tabId !== tab && remove(draft.key));
+      }
+      if (!cancelled) show(created, server.chapter_id, content);
+    }
+    open(openId).catch(() => {
+      if (!cancelled) setLoaded({ kind: "error", sceneId: openId, error: { status: 0, code: "unknown" } });
+    });
+
+    return () => {
+      cancelled = true;
+      const leaving = registry.get(openId);
+      void leaving?.flushDraft();
+      void leaving?.flush();
+    };
+  }, [openId, userId, projectId, reloadCount, rememberText]);
+
+  useEffect(
+    () =>
+      onSceneSaved((sceneId, saved) =>
+        setOutline((o) =>
+          patchScene(o, sceneId, { version: saved.version, word_count: saved.wordCount, updated_at: new Date().toISOString() }),
+        ),
+      ),
+    [],
+  );
+
+  // Next conserva oculta la página al salir: al volver se pide la estructura de nuevo, y no quedan diálogos abiertos.
+  const shownBefore = useRef(false);
+  useEffect(() => {
+    if (shownBefore.current) void reloadOutline();
+    shownBefore.current = true;
+  }, [reloadOutline]);
+  useLayoutEffect(
+    () => () => {
+      setConfirm(null);
+      setUndo(null);
+      setOverlay(false);
+      setNotice(null);
+    },
+    [],
+  );
+
+  // --- Panel -----------------------------------------------------------------------------
+  const closeOverlay = useCallback(() => {
+    setOverlay(false);
+    mobileToggle.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!overlay) return;
+    function onKeyDown(event: KeyboardEvent) {
+      // Un menú o un diálogo abiertos se quedan con su Escape.
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(":popover-open, dialog[open]")) return;
+      // El botón de estrecho no se ve en escritorio: ahí Escape no hace nada.
+      if (mobileToggle.current?.offsetParent) closeOverlay();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [overlay, closeOverlay]);
+
+  async function savePreference(patch: Partial<Preferences>) {
+    const result = await manuscriptApi.updatePreferences(patch);
+    if (!result.ok) setNotice(explain(result.error));
+  }
+
+  function togglePanel() {
+    setCollapsed(!collapsed);
+    setView("structure");
+    void savePreference({ structurePanelCollapsed: !collapsed });
+  }
+
+  function toggleOverlay() {
+    setView("structure");
+    setOverlay(!overlay);
+    if (!overlay) requestAnimationFrame(() => panel.current?.focus());
+  }
+
+  // --- Estructura ------------------------------------------------------------------------
+  const sceneTitle = (id: string) => flatScenes(outline).find((s) => s.id === id)?.title || t.structure.untitledScene;
+  const targetTitle = ({ kind, id }: Target) =>
+    kind === "scene" ? sceneTitle(id) : outline.chapters.find((c) => c.id === id)?.title || t.structure.untitledChapter;
+  const scenesOf = ({ kind, id }: Target) =>
+    kind === "scene" ? [id] : (outline.chapters.find((c) => c.id === id)?.scenes.map((s) => s.id) ?? []);
+
+  /**
+   * Crear no se puede repetir sin más: si desde que se pidió hubo una creación de la que no se sabe nada, o la estructura a
+   * la vista puede estar vieja, se recarga y se deja que la persona mire antes de volver a pedirlo.
+   */
+  function create(run: () => Promise<unknown>) {
+    const askedAt = unknownCount.current;
+    inOrder(async () => {
+      if (!staleOutline.current && askedAt === unknownCount.current) return run();
+      if (await reloadOutline()) setNotice(t.structure.checkFirst);
+    });
+  }
+
+  const askedNow = (): Asked => ({ typed: typed.current, openId: openIdNow.current, from: document.activeElement });
+  /** false si desde `asked` se escribió en la hoja o se pasó a otra escena: entonces no se cambia de escena. */
+  // Sin escena abierta al pedirlo no hay de dónde sacarla (y la primera de un libro se abre sola).
+  const stayedPut = (asked: Asked) =>
+    typed.current === asked.typed && (asked.openId === null || openIdNow.current === asked.openId);
+
+  async function createChapter(asked: Asked) {
+    const result = await manuscriptApi.createChapter(projectId);
+    if (!result.ok) {
+      failed(result.error, true);
+      return reloadOutline();
+    }
+    await reloadOutline();
+    if (!stayedPut(asked)) return setNotice(t.structure.chapterAdded);
+    // Si ya se está escribiendo otro título, o la persona está en otra parte, no se le quita el foco.
+    if (focusIsFree(asked.from)) setEditingId((current) => current ?? result.data.id);
+  }
+
+  async function createScene(chapterId: string, asked: Asked) {
+    const result = await manuscriptApi.createScene(chapterId);
+    if (!result.ok) {
+      failed(result.error, true);
+      return reloadOutline();
+    }
+    await reloadOutline();
+    if (!stayedPut(asked)) return setNotice(t.structure.sceneAdded);
+    const free = focusIsFree(asked.from); // antes de cambiar de escena, que quita la hoja
+    select(result.data.id);
+    if (free) setEditingId((current) => current ?? result.data.id);
+  }
+
+  const forgetRename = (id: string) => {
+    failedRenamesNow.current = withoutFailure(failedRenamesNow.current, id);
+    setFailedRenames(failedRenamesNow.current);
+  };
+
+  async function rename(kind: Kind, id: string, title: string) {
+    const known = confirmed.current;
+    const previous =
+      kind === "scene" ? flatScenes(known).find((s) => s.id === id)?.title : known.chapters.find((c) => c.id === id)?.title;
+    const retitle = (value: string) =>
+      setOutline((o) =>
+        kind === "scene"
+          ? patchScene(o, id, { title: value })
+          : { ...o, chapters: o.chapters.map((c) => (c.id === id ? { ...c, title: value } : c)) },
+      );
+    retitle(title);
+    const result = await (kind === "scene" ? manuscriptApi.renameScene(id, title) : manuscriptApi.renameChapter(id, title));
+    if (result.ok) {
+      confirmed.current =
+        kind === "scene"
+          ? patchScene(confirmed.current, id, { title })
+          : { ...confirmed.current, chapters: confirmed.current.chapters.map((c) => (c.id === id ? { ...c, title } : c)) };
+      forgetRename(id);
+    } else {
+      if (outcomeUnknown(result.error)) staleOutline.current = true;
+      retitle(previous ?? ""); // no se enseña como guardado lo que no consta
+      // El campo se reabre una vez, si la persona sigue en la fila y no escribe otro título; el aviso se queda siempre.
+      if (!failedRenamesNow.current.has(id) && focusIsFree(rowElement("data-row-head", id))) {
+        setEditingId((current) => current ?? id);
+      }
+      const message = fill(t.structure.renameFailed, { title, message: explain(result.error) });
+      failedRenamesNow.current = withFailure(failedRenamesNow.current, { kind, id, title, message });
+      setFailedRenames(failedRenamesNow.current);
+    }
+    await reloadOutline();
+  }
+
+  async function move(kind: Kind, ids: string[], id: string, toIndex: number) {
+    const neighbors = neighborsForMove(ids, id, toIndex);
+    if (!neighbors) return;
+    const from = ids.indexOf(id);
+    // El orden nuevo se ve mientras responde el servidor.
+    setOutline((o) =>
+      kind === "chapter"
+        ? { ...o, chapters: moveTo(o.chapters, from, toIndex) }
+        : { ...o, chapters: o.chapters.map((c) => (c.scenes.some((s) => s.id === id) ? { ...c, scenes: moveTo(c.scenes, from, toIndex) } : c)) },
+    );
+    const result = await (kind === "chapter" ? manuscriptApi.moveChapter(id, neighbors) : manuscriptApi.moveScene(id, neighbors));
+    if (!result.ok) failed(result.error);
+    await reloadOutline();
+  }
+
+  function confirmDelete() {
+    const target = confirm;
+    setConfirm(null); // el diálogo se cierra ya: un segundo clic no vuelve a borrar
+    if (!target || deleting.current.has(target.id)) return;
+    deleting.current.add(target.id);
+    // Desde ya y hasta saber qué pasó no se escribe en lo que se borra: ese texto no llegaría a la papelera.
+    const ids = scenesOf(target);
+    setLocked((all) => new Set([...all, ...ids]));
+    inOrder(() =>
+      remove(target).finally(() => {
+        deleting.current.delete(target.id);
+        setLocked((all) => new Set([...all].filter((id) => !ids.includes(id))));
+      }),
+    );
+  }
+
+  async function remove(target: Target) {
+    const registry = getRegistry(userId);
+    const affected = scenesOf(target);
+    // Antes de borrar se guarda lo pendiente: la papelera debe devolver el texto completo.
+    for (const sceneId of affected) {
+      const pending = registry.get(sceneId);
+      if (!pending?.getState().dirty) continue;
+      await pending.flush();
+      if (pending.getState().dirty) return setNotice(t.remove.unsaved);
+    }
+    const result = await (target.kind === "chapter" ? manuscriptApi.deleteChapter(target.id) : manuscriptApi.deleteScene(target.id));
+    if (!result.ok) {
+      failed(result.error);
+      return reloadOutline();
+    }
+    forgetRename(target.id);
+    // Se decide antes de quitar la fila y la hoja: después el foco ya habría caído en `body`.
+    const takeFocus = focusIsFree(rowElement("data-row", target.id));
+    const open = openIdNow.current; // puede no ser la de cuando se pidió
+    const reopen = open && affected.includes(open) ? open : null;
+    const next = reopen ? neighborAfterDelete(outline, affected, reopen) : null;
+    setOutline((o) => ({
+      ...o,
+      chapters: o.chapters
+        .filter((c) => target.kind !== "chapter" || c.id !== target.id)
+        .map((c) => ({ ...c, scenes: c.scenes.filter((s) => !affected.includes(s.id)) })),
+    }));
+    if (reopen) select(next, "replace");
+    // Su autoguardado se descarta: la hoja cargada de una escena borrada no se puede reutilizar.
+    setLoaded((l) => (l && affected.includes(l.sceneId) ? null : l));
+    await Promise.all(affected.map((sceneId) => registry.discard(sceneId)));
+    forgetTexts(affected);
+    setUndo({ ...target, reopen, takeFocus });
+    await reloadOutline();
+  }
+
+  async function restoreDeleted(asked: Asked) {
+    const target = undo;
+    if (!target) return;
+    setUndo(null);
+    const result = await (target.kind === "chapter" ? manuscriptApi.restoreChapter(target.id) : manuscriptApi.restoreScene(target.id));
+    if (!result.ok && result.error.code === "chapter_deleted") {
+      setNotice(explain(result.error));
+      // La papelera toma el foco al abrirse: solo si la persona no se fue a otra cosa.
+      if (stayedPut(asked) && focusIsFree()) {
+        setView("trash");
+        setOverlay(true);
+      }
+      return;
+    }
+    if (!result.ok) return setNotice(explain(result.error));
+    await reloadOutline();
+    // Sin la escena borrada a la vista, la hoja muestra la vecina: se compara con la que había al pedirlo.
+    if (target.reopen && stayedPut(asked)) select(target.reopen);
+  }
+
+  // --- Problemas al guardar --------------------------------------------------------------
+  async function restoreGone(scene: SceneSaver, chapterId: string) {
+    let result = await manuscriptApi.restoreScene(scene.sceneId);
+    if (!result.ok && result.error.code === "chapter_deleted" && chapterId) {
+      const chapter = await manuscriptApi.restoreChapter(chapterId);
+      if (!chapter.ok) return setNotice(explain(chapter.error));
+      result = chapter.data.sceneIds.includes(scene.sceneId)
+        ? { ok: true, data: { id: scene.sceneId, chapterId } }
+        : await manuscriptApi.restoreScene(scene.sceneId);
+    }
+    if (!result.ok) return setNotice(explain(result.error));
+    await reloadOutline();
+    await scene.retry();
+  }
+
+  async function saveMineAsNew() {
+    if (!ready) return;
+    const { sceneId, saver: original } = ready;
+    const mine = original.content();
+    const chapter = outline.chapters.find((c) => c.scenes.some((s) => s.id === sceneId));
+    const chapterId = chapter?.id ?? ready.chapterId;
+    if (!mine) return;
+    const index = chapter?.scenes.findIndex((s) => s.id === sceneId) ?? -1;
+    const progress = original.copyProgress();
+    setResolving(true);
+    const result = await saveAsNewScene(
+      manuscriptApi,
+      {
+        chapterId,
+        title: fill(t.conflict.copyTitle, { title: sceneTitle(sceneId) }).slice(0, 200),
+        content: mine,
+        originalId: sceneId,
+        nextId: chapter?.scenes.slice(index + 1).find((s) => s.id !== progress.sceneId)?.id ?? null,
+      },
+      progress,
+      original.saveCopyProgress,
+    );
+    setResolving(false);
+    if (!result.ok) return setNotice(explain(result.error));
+    await getRegistry(userId).discard(sceneId); // el texto ya está a salvo en la escena nueva
+    forgetTexts([sceneId]); // la original vuelve a mostrar el texto del servidor
+    setLoaded((l) => (l?.sceneId === sceneId ? null : l));
+    await reloadOutline();
+    if (openIdNow.current === sceneId) select(result.sceneId); // si ya está en otra escena, no se la saca de ella
+    setNotice(result.moved ? t.conflict.copyDone : t.conflict.copyNotMoved);
+  }
+
+  async function keepMine() {
+    if (!ready || !save.conflict) return;
+    setResolving(true);
+    setNotice(null);
+    const prepared = await prepareOverwrite(manuscriptApi, ready.sceneId, save.conflict.version);
+    if (prepared.ok) await ready.saver.overwrite(prepared.version);
+    else if ("changed" in prepared) {
+      ready.saver.refreshConflict(prepared.changed);
+      setNotice(t.conflict.changedAgain);
+    } else setNotice(explain(prepared.error));
+    setResolving(false);
+  }
+
+  // --- Vista -----------------------------------------------------------------------------
+  const count = words && words.sceneId === openId ? words.count : 0;
+  const countText = count === 1 ? t.wordsOne : fill(t.wordsOther, { n: count });
+  const sceneIds = flatScenes(outline).map((s) => s.id);
+  const hasScenes = sceneIds.length > 0;
+  const openInOutline = openId !== null && sceneIds.includes(openId);
+  function leaveSheet(direction: "previous" | "next") {
+    const at = openId ? sceneIds.indexOf(openId) : -1;
+    const target = at === -1 ? undefined : sceneIds[at + (direction === "next" ? 1 : -1)];
+    if (!target || locked.has(target)) return false;
+    enter(target, direction === "next" ? "start" : "end");
+    return true;
+  }
+  const iconButton = "inline-flex size-9 shrink-0 items-center justify-center rounded-control hover:bg-sheet active:bg-divider";
+  const problem =
+    save.status === "offline" && save.dirty ? t.problem.offline
+    : save.status === "error" && save.error ? fill(t.problem.error, { message: explain(save.error) })
+    : save.status === "unauthenticated" ? t.problem.unauthenticated
+    : save.status === "gone" ? t.problem.gone
+    : save.status === "rejected" ? t.problem.tooLarge
+    : null;
+
+  const sheet = current && (
+    <div className="flex flex-col gap-4">
+      {current.kind === "waiting" && (
+        <div className="flex flex-col items-start gap-3">
+          <p role="alert" className="rounded-control border border-error bg-error-surface p-3 text-base">
+            {t.sheet.waitingCopies}
+          </p>
+          <button type="button" onClick={() => setReloadCount((n) => n + 1)} className="min-h-10 rounded-control border border-border bg-sheet px-4">
+            {t.retry}
+          </button>
+          <DocPreview blocks={current.content.content ?? []} />
+        </div>
+      )}
+
+      {current.kind === "missing" && <p className="text-base">{t.sheet.missing}</p>}
+
+      {current.kind === "error" && (
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-base">{explain(current.error)}</p>
+          <button type="button" onClick={() => setReloadCount((n) => n + 1)} className="min-h-10 rounded-control border border-border bg-sheet px-4">
+            {t.retry}
+          </button>
+        </div>
+      )}
+      {ready && (
+        <>
+          {save.conflict && ready.saver.content() && (
+            <div data-conflict className="scroll-mt-4">
+              <ConflictPanel
+                mine={ready.saver.content()!}
+                server={save.conflict.content}
+                dict={t}
+                busy={resolving}
+                onSaveAsNew={() => void saveMineAsNew()}
+                onKeepMine={() => void keepMine()}
+              />
+            </div>
+          )}
+          {ready.readOnly && !save.conflict ? (
+            <>
+              <p className="rounded-control border border-border bg-sheet p-3 text-base">{t.sheet.readOnly}</p>
+              <DocPreview blocks={ready.content.content ?? []} />
+            </>
+          ) : (
+            // Con un conflicto abierto la hoja queda en solo lectura hasta que se resuelva.
+            !ready.readOnly && (
+              <Sheet
+                key={ready.key}
+                content={ready.content}
+                saver={ready.saver}
+                editable={!save.conflict && !locked.has(ready.sceneId)}
+                label={fill(t.sheet.label, { title: sceneTitle(ready.sceneId) })}
+                toolbar={toolbar}
+                takeEntry={takeEntry}
+                onLeave={leaveSheet}
+                dict={t.sheet}
+                onWords={(n) => setWords({ sceneId: ready.sceneId, count: n })}
+                onType={() => typed.current++}
+              />
+            )
+          )}
+        </>
+      )}
+    </div>
+  );
+
+  return (
+    <div data-sheet-font={font} className="flex h-dvh flex-col">
+      <header className="flex items-center gap-1 border-b border-divider px-2 py-1.5 sm:gap-2">
+        <button
+          ref={mobileToggle}
+          type="button"
+          onClick={toggleOverlay}
+          aria-expanded={overlay}
+          aria-label={overlay ? t.hideStructure : t.showStructure}
+          className={`${iconButton} md:hidden`}
+        >
+          <SidebarSimple aria-hidden="true" size={20} />
+        </button>
+        <button
+          type="button"
+          onClick={togglePanel}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? t.showStructure : t.hideStructure}
+          className={`${iconButton} max-md:hidden`}
+        >
+          <SidebarSimple aria-hidden="true" size={20} />
+        </button>
+        <Link href={`/${lang}/projects`} className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet sm:px-2">
+          <ArrowLeft aria-hidden="true" size={18} />
+          <span className="sr-only sm:not-sr-only">{t.projects}</span>
+        </Link>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{outline.project.title}</h1>
+        <button
+          type="button"
+          onClick={() => {
+            // En estrecho la papelera puede estar elegida pero cerrada: entonces se vuelve a abrir.
+            const visible = view === "trash" && (overlay || !mobileToggle.current?.offsetParent);
+            setView(visible ? "structure" : "trash");
+            setOverlay(!visible);
+          }}
+          aria-pressed={view === "trash"}
+          className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet aria-pressed:bg-sheet sm:px-2"
+        >
+          <Trash aria-hidden="true" size={18} />
+          <span className="sr-only sm:not-sr-only">{t.trash}</span>
+        </button>
+        {ready && (
+          <>
+            <span className="shrink-0 text-sm text-text-muted">
+              <span aria-hidden="true" className="sm:hidden">{count}</span>
+              <span className="sr-only sm:not-sr-only">{countText}</span>
+            </span>
+            <SaveStatus status={save.status} dict={t.status} />
+          </>
+        )}
+        <Menu label={t.menu} trigger={<DotsThreeVertical aria-hidden="true" size={20} weight="bold" />}>
+          {() => (
+            <div className="flex flex-col gap-3 p-2">
+              <LanguageSwitcher current={lang} dict={dict.nav} />
+              <ThemeSwitcher dict={dict.nav} />
+              <fieldset className="flex flex-col gap-1">
+                <legend className="text-sm font-medium">{t.fontLabel}</legend>
+                {(["serif", "sans"] as const).map((value) => (
+                  <label key={value} className="flex min-h-9 items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name={fontName}
+                      checked={font === value}
+                      onChange={() => {
+                        setFont(value);
+                        void savePreference({ sheetFont: value });
+                      }}
+                    />
+                    {value === "serif" ? t.fontSerif : t.fontSans}
+                  </label>
+                ))}
+              </fieldset>
+              <LogoutButton lang={lang} userId={userId} dict={dict.projects} errors={dict.errors} />
+            </div>
+          )}
+        </Menu>
+      </header>
+
+      <div className="relative flex min-h-0 flex-1">
+        <div
+          ref={panel}
+          tabIndex={-1}
+          // En estrecho el panel tapa el texto: si el foco sale de él, se cierra (el foco nunca queda debajo).
+          onBlur={(event) => {
+            const next = event.relatedTarget;
+            if (next && !event.currentTarget.contains(next) && next !== mobileToggle.current) setOverlay(false);
+          }}
+          className={`${overlay ? "flex" : "hidden"} ${collapsed && view !== "trash" ? "md:hidden" : "md:flex"} absolute inset-y-0 left-0 z-20 w-(--panel-width) max-w-[85vw] flex-col overflow-y-auto border-r border-divider bg-surface md:static md:z-auto md:max-w-none md:shrink-0`}
+        >
+          {view === "trash" ? (
+            <TrashPanel
+              projectId={projectId}
+              lang={lang}
+              dict={t}
+              errors={dict.errors}
+              onBack={() => setView("structure")}
+              onRestored={() => {
+                void reloadOutline();
+                // Solo si la abierta era la que faltaba: recargar una hoja en uso movería el cursor.
+                if (current?.kind === "missing") setReloadCount((n) => n + 1);
+              }}
+            />
+          ) : (
+            <Structure
+              outline={outline}
+              openId={openId}
+              editingId={editingId}
+              liveWords={words}
+              dict={t}
+              onSelect={(sceneId) => {
+                if (sceneId !== openId && !locked.has(sceneId)) select(sceneId);
+                if (overlay) {
+                  setOverlay(false);
+                  document.getElementById("main")?.focus();
+                }
+              }}
+              draftTitles={failedRenames}
+              onEdit={setEditingId}
+              onCancelRename={forgetRename}
+              onRename={(kind, id, title) => inOrder(() => rename(kind, id, title))}
+              onCreateChapter={() => {
+                const asked = askedNow();
+                create(() => createChapter(asked));
+              }}
+              onCreateScene={(chapterId) => {
+                const asked = askedNow();
+                create(() => createScene(chapterId, asked));
+              }}
+              onMove={(kind, ids, id, toIndex) => inOrder(() => move(kind, ids, id, toIndex))}
+              onDelete={(kind, id) => setConfirm({ kind, id })}
+            />
+          )}
+        </div>
+
+        <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
+          {/* Fuera del texto, que puede ser muy largo: los avisos y el formato siguen a la vista al desplazarse. */}
+          <div className="flex max-h-[45dvh] shrink-0 flex-col overflow-y-auto border-b border-divider px-2 py-1">
+            <div role="status" className="flex flex-col gap-2 not-empty:pb-2">
+              {notice && (
+                <div className="flex items-start gap-2 rounded-control border border-border bg-sheet p-3 text-base">
+                  <p className="min-w-0 flex-1">{notice}</p>
+                  <button type="button" onClick={() => setNotice(null)} aria-label={t.dismiss} className={iconButton}>
+                    <X aria-hidden="true" size={16} />
+                  </button>
+                </div>
+              )}
+              {[...failedRenames.values()].map((failure) => (
+                <div key={failure.id} className="flex flex-wrap items-start gap-2 rounded-control border border-error bg-error-surface p-3 text-base">
+                  <p className="min-w-0 flex-1">{failure.message}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId((current) => (current === failure.id ? null : current));
+                      // Si el campo acaba de enviar otro título, va antes en la fila: aquí se lee lo que quede.
+                      inOrder(async () => {
+                        const latest = failedRenamesNow.current.get(failure.id);
+                        if (latest) await rename(latest.kind, latest.id, latest.title);
+                      });
+                    }}
+                    className="min-h-9 rounded-control border border-border bg-sheet px-3"
+                  >
+                    {t.retry}
+                  </button>
+                  <button type="button" onClick={() => forgetRename(failure.id)} aria-label={t.dismiss} className={iconButton}>
+                    <X aria-hidden="true" size={16} />
+                  </button>
+                </div>
+              ))}
+              {signedOut && (
+                <div className="flex flex-col items-start gap-2 rounded-control border border-error bg-error-surface p-3 text-base">
+                  <p>{t.problem.signedOut}</p>
+                  <a href={`/${lang}/login`} target="_blank" rel="noopener" className="font-medium text-accent underline underline-offset-4">
+                    {t.problem.loginNewTab}
+                  </a>
+                </div>
+              )}
+            </div>
+            {ready && problem && !signedOut && (
+              <div className="mb-2 flex flex-col items-start gap-2 rounded-control border border-error bg-error-surface p-3 text-base">
+                <p>{problem}</p>
+                {save.status === "error" && (
+                  <button type="button" onClick={() => void ready.saver.retry()} className="min-h-10 rounded-control border border-border bg-sheet px-4">
+                    {t.retry}
+                  </button>
+                )}
+                {save.status === "gone" && (
+                  <button type="button" onClick={() => void restoreGone(ready.saver, ready.chapterId)} className="min-h-10 rounded-control border border-border bg-sheet px-4">
+                    {t.problem.restoreScene}
+                  </button>
+                )}
+                {save.status === "unauthenticated" && (
+                  <a
+                    href={`/${lang}/login`}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      void leaveKeepingDrafts(`/${lang}/login`);
+                    }}
+                    className="min-h-10 py-2 font-medium text-accent underline underline-offset-4"
+                  >
+                    {t.problem.login}
+                  </a>
+                )}
+              </div>
+            )}
+            <div className="xl:pr-(--entity-panel-width)">
+              <div ref={setToolbar} className="mx-auto min-h-9 w-full max-w-[calc(var(--sheet-measure)*1.25)]" />
+            </div>
+          </div>
+          {/* A la derecha, sitio reservado para el panel de la ficha. */}
+          <div ref={scroller} data-flow-scroll className="min-h-0 flex-1 overflow-y-auto bg-desk px-2 py-3 sm:px-4 sm:py-6 xl:pr-(--entity-panel-width)">
+            <div className="mx-auto flex w-full max-w-[calc(var(--sheet-measure)*1.25)] flex-col gap-12 rounded-sheet border border-divider bg-sheet px-5 pt-6 pb-[40dvh] sm:px-12 sm:pt-10">
+              {!openId && <p className="text-base text-text-muted">{hasScenes ? t.sheet.pickScene : t.sheet.noScenes}</p>}
+              {/* La abierta no está en la estructura (se borró en otro lugar, o la dirección es de otro libro). */}
+              {openId && !openInOutline && (sheet ?? <SceneSkeleton label={t.sheet.loading} />)}
+              <SceneFlow outline={outline} openId={openId} texts={texts} dict={t} explain={explain} onText={rememberText} onEnter={enter}>
+                {sheet}
+              </SceneFlow>
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirm ? fill(confirm.kind === "chapter" ? t.remove.chapterTitle : t.remove.sceneTitle, { title: targetTitle(confirm) }) : ""}
+        confirmLabel={confirm?.kind === "chapter" ? t.remove.confirmChapter : t.remove.confirmScene}
+        cancelLabel={t.cancel}
+        onCancel={() => setConfirm(null)}
+        onConfirm={confirmDelete}
+      >
+        <p>{confirm?.kind === "chapter" ? fill(t.remove.chapterBody, { n: scenesOf(confirm).length }) : t.remove.sceneBody}</p>
+      </ConfirmDialog>
+
+      {/* Siempre presente, para que el lector de pantalla anuncie el aviso aunque no tome el foco. */}
+      <p role="status" className="sr-only">
+        {undo && <span key={undo.id}>{undo.kind === "chapter" ? t.remove.chapterDone : t.remove.sceneDone}</span>}
+      </p>
+
+      {undo && (
+        <Toast
+          key={undo.id}
+          takeFocus={undo.takeFocus}
+          message={undo.kind === "chapter" ? t.remove.chapterDone : t.remove.sceneDone}
+          actionLabel={t.remove.undo}
+          dismissLabel={t.dismiss}
+          onAction={() => {
+            const asked = askedNow();
+            inOrder(() => restoreDeleted(asked));
+          }}
+          onDismiss={() => setUndo(null)}
+        />
+      )}
+    </div>
+  );
+}

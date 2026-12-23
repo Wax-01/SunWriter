@@ -9,6 +9,7 @@
   color-scheme: light;
 
   --surface: #f4f4f2;          /* fondo de la página */
+  --desk: #e4e4df;             /* fondo alrededor de la hoja del editor: la hoja destaca sobre él */
   --sheet: #ffffff;            /* hoja: formularios y campos */
   --text: #1a1a1a;
   --text-muted: #55554f;       /* texto secundario, placeholders */
@@ -18,7 +19,7 @@
   --accent-hover: #1d479f;
   --accent-active: #163a85;
   --on-accent: #ffffff;        /* texto sobre el acento */
-  --focus: #1a56db;            /* anillo de foco (≥ 3:1 sobre superficie y hoja) */
+  --focus: #1a1a1a;            /* anillo de foco (≥ 3:1 sobre superficie y hoja) */
   --error: #b3261e;
   --error-surface: #fceeed;
   --success: #1b6a38;
@@ -40,6 +41,7 @@
 
   --surface: #141414;
   --sheet: #1e1e1e;
+  --desk: #0b0b0b;
   --text: #ececec;
   --text-muted: #adadaa;
   --border: #8c8c88;
@@ -48,7 +50,7 @@
   --accent-hover: #a9c3ff;
   --accent-active: #c2d4ff;
   --on-accent: #0b1a3a;
-  --focus: #9dbaff;
+  --focus: #ececec;
   --error: #ff9d95;
   --error-surface: #3a1a18;
   --success: #7fd69b;
@@ -67,6 +69,7 @@
 
     --surface: #141414;
     --sheet: #1e1e1e;
+    --desk: #0b0b0b;
     --text: #ececec;
     --text-muted: #adadaa;
     --border: #8c8c88;
@@ -75,7 +78,7 @@
     --accent-hover: #a9c3ff;
     --accent-active: #c2d4ff;
     --on-accent: #0b1a3a;
-    --focus: #9dbaff;
+    --focus: #ececec;
     --error: #ff9d95;
     --error-surface: #3a1a18;
     --success: #7fd69b;
@@ -107,6 +110,7 @@
 
 @theme inline {
   --color-surface: var(--surface);
+  --color-desk: var(--desk);
   --color-sheet: var(--sheet);
   --color-text: var(--text);
   --color-text-muted: var(--text-muted);
@@ -124,6 +128,66 @@
   --color-disabled-surface: var(--disabled-surface);
   --color-disabled-text: var(--disabled-text);
   --color-skeleton: var(--skeleton);
+}
+
+/*
+ * Editor. Valores PROVISIONALES: letras del sistema y medidas que la dirección visual ajustará.
+ * --font-sheet sigue la preferencia `sheetFont` (atributo data-sheet-font).
+ */
+:root {
+  --font-sheet-serif: Georgia, "Times New Roman", ui-serif, serif;
+  --font-sheet-sans: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-sheet: var(--font-sheet-serif);
+  --sheet-measure: 65ch;
+  --panel-width: 18rem;
+  --entity-panel-width: 18rem;
+}
+
+[data-sheet-font="sans"] {
+  --font-sheet: var(--font-sheet-sans);
+}
+
+@layer components {
+  .sheet-text {
+    font-family: var(--font-sheet);
+    font-size: 1.125rem;
+    line-height: 1.7;
+    overflow-wrap: break-word;
+    white-space: pre-wrap;
+  }
+
+  .sheet-text p {
+    margin-block: 0 0.75em;
+    min-height: 1.7em;
+  }
+
+  /* Separador de escena: * * * */
+  .sheet-text hr {
+    border: 0;
+    /* El navegador recorta los hr y Tailwind les quita la altura. */
+    height: auto;
+    overflow: visible;
+    margin-block: 1.5em;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .sheet-text hr::after {
+    content: "* * *";
+  }
+
+  .sheet-text hr.ProseMirror-selectednode {
+    outline: 2px solid var(--focus);
+  }
+
+  /* Indicio de dónde escribir en una escena vacía. */
+  .sheet-text p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    pointer-events: none;
+    color: var(--text-muted);
+  }
 }
 
 /* Movimiento: solo para marcar un cambio de estado, de 150 a 250 ms. */

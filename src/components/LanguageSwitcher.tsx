@@ -17,6 +17,11 @@ export function LanguageSwitcher({ current, dict }: { current: Locale; dict: Dic
           <li key={locale}>
             <a
               href={pathForLocale(pathname, locale)}
+              // Se conservan los parámetros (por ejemplo, la escena abierta). Se leen al pulsar: con useSearchParams
+              // las páginas estáticas dejarían de prerenderizarse.
+              onClick={(event) => {
+                event.currentTarget.href = pathForLocale(pathname, locale) + window.location.search;
+              }}
               hrefLang={locale}
               lang={locale}
               aria-current={locale === current ? "true" : undefined}

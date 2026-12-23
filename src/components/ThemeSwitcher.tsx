@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useId, useSyncExternalStore } from "react";
 import { Monitor, Moon, Sun } from "@phosphor-icons/react/ssr";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { applyTheme, parseThemeCookie, themeChangeEvent, type ThemeChoice } from "@/lib/theme";
@@ -16,6 +16,8 @@ const getServerSnapshot = (): ThemeChoice => "system";
 // Grupo de radios nativos: se maneja con flechas y Tab, y el lector de pantalla anuncia el grupo.
 export function ThemeSwitcher({ dict }: { dict: Dictionary["nav"] }) {
   const current = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  // Un grupo de radios por instancia: Next conserva páginas ocultas en el documento.
+  const name = useId();
   const options: { value: ThemeChoice; label: string; Icon: typeof Sun }[] = [
     { value: "system", label: dict.themeSystem, Icon: Monitor },
     { value: "light", label: dict.themeLight, Icon: Sun },
@@ -32,7 +34,7 @@ export function ThemeSwitcher({ dict }: { dict: Dictionary["nav"] }) {
           >
             <input
               type="radio"
-              name="theme"
+              name={name}
               value={value}
               checked={current === value}
               onChange={() => applyTheme(value)}

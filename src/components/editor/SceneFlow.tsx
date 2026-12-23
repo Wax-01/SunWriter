@@ -1,0 +1,177 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { fill } from "@/i18n/format";
+import type { Dictionary } from "@/i18n/dictionaries/es";
+import type { ApiError } from "@/i18n/auth-errors";
+import { caretFromPoint, type CaretAt } from "@/lib/editor/caret";
+import { manuscriptApi, type DocNode, type Outline, type SceneMeta } from "@/lib/manuscript/client";
+import { Skeleton } from "../Skeleton";
+import { DocPreview } from "./DocPreview";
+import { useSaverState } from "./SaveStatus";
+import { currentRegistry } from "./session";
+
+/** El texto de una escena tal como se leyó, y de qué versión es. */
+export type SceneText = { content: DocNode; version: number };
+
+/** Lo que miden igual la hoja y la escena mostrada: al pasar de una a otra el texto no se mueve. */
+export const sceneBodyClasses = "-mx-3 min-h-24 rounded-control px-3 py-2";
+
+/** Se carga lo que está a menos de esta distancia de verse. */
+const NEAR = "1000px";
+/** Alto aproximado de una escena sin cargar, para que la barra de desplazamiento no salte al llegar el texto. */
+const estimatedHeight = (words: number) => `${Math.max(6, Math.ceil(words / 11) * 1.9)}rem`;
+
+export function SceneSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-3">
+      <span className="sr-only">{label}</span>
+      <Skeleton className="h-5 w-full" />
+      <Skeleton className="h-5 w-11/12" />
+      <Skeleton className="h-5 w-4/5" />
+    </div>
+  );
+}
+
+type Shared = {
+  dict: Dictionary["editor"];
+  explain: (error: ApiError) => string;
+  onText: (sceneId: string, text: SceneText) => void;
+  /** La persona quiere escribir en esa escena. */
+  onEnter: (sceneId: string, at: CaretAt) => void;
+};
+
+type FlowSceneProps = Shared & {
+  scene: SceneMeta;
+  known: SceneText | undefined;
+  open: boolean;
+  /** La hoja (o su aviso) de la escena abierta; null mientras se carga. */
+  children: ReactNode;
+};
+
+function FlowScene({ scene, known, open, children, dict, explain, onText, onEnter }: FlowSceneProps) {
+  const root = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  // Lo que esta pestaña sabe y el servidor quizá todavía no: el texto recién escrito aquí manda.
+  const saver = currentRegistry()?.get(scene.id) ?? null;
+  const save = useSaverState(saver);
+  const live = currentRegistry()?.newerThan(scene.id, known?.version ?? -1) ?? null;
+  // Con la hoja a la vista no hace falta: pedirlo serializa todo el texto.
+  const content = open && children ? null : (live?.content() ?? known?.content ?? null);
+  const stale = !save.dirty && Math.max(known?.version ?? -1, live?.version() ?? -1) < scene.version;
+
+  useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    const observer = new IntersectionObserver((entries) => setNear(entries.at(-1)!.isIntersecting), {
+      root: element.closest("[data-flow-scroll]"),
+      rootMargin: NEAR,
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (open || !near || !stale || error) return;
+    let cancelled = false;
+    void manuscriptApi.getScene(scene.id).then((result) => {
+      if (cancelled) return;
+      if (result.ok) onText(scene.id, { content: result.data.content, version: result.data.version });
+      else setError(result.error);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, near, stale, error, scene.id, onText]);
+
+  const title = scene.title || dict.structure.untitledScene;
+  const headingClasses = "flex min-h-9 max-w-full items-center rounded-control text-left text-sm break-words";
+  const troubled = save.dirty && save.status !== "pending" && save.status !== "saving";
+
+  let shown: ReactNode;
+  if (open && children) shown = children;
+  else if (content) {
+    const blocks = content.content ?? [];
+    const empty = blocks.every((block) => block.type === "paragraph" && !block.content?.length);
+    shown = (
+      // Con el teclado se entra por el título, que es un botón, o con las flechas desde la escena vecina.
+      <div
+        ref={body}
+        className={`${sceneBodyClasses} cursor-text`}
+        onClick={(event) => {
+          if (open || window.getSelection()?.isCollapsed === false) return; // se estaba seleccionando texto para copiarlo
+          const text = body.current?.firstElementChild;
+          onEnter(scene.id, text && !empty ? caretFromPoint(text, event.clientX, event.clientY) : "start");
+        }}
+      >
+        {empty ? <p className="sheet-text text-text-muted">{dict.sheet.placeholder}</p> : <DocPreview blocks={blocks} />}
+      </div>
+    );
+  } else if (error && !open) {
+    shown = (
+      <div className="flex flex-col items-start gap-2">
+        <p className="text-base">{explain(error)}</p>
+        <button type="button" onClick={() => setError(null)} className="min-h-10 rounded-control border border-border bg-sheet px-4">
+          {dict.retry}
+        </button>
+      </div>
+    );
+  } else {
+    shown = (
+      <div style={{ minHeight: estimatedHeight(scene.word_count) }}>
+        {/* Solo la abierta se anuncia: las demás se cargan al acercarse, sin interrumpir. */}
+        {open ? <SceneSkeleton label={dict.sheet.loading} /> : <Skeleton className="h-5 w-11/12" />}
+      </div>
+    );
+  }
+
+  return (
+    <section ref={root} data-flow-scene={scene.id} aria-label={title} className="flex scroll-mt-4 flex-col gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="min-w-0">
+          {open ? (
+            <span className={`${headingClasses} font-semibold`}>{title}</span>
+          ) : (
+            <button
+              type="button"
+              aria-label={fill(dict.sheet.writeIn, { title })}
+              onClick={() => onEnter(scene.id, "start")}
+              className={`${headingClasses} text-text-muted underline-offset-4 hover:text-text hover:underline`}
+            >
+              {title}
+            </button>
+          )}
+        </h3>
+        {!open && troubled && <span className="shrink-0 text-sm font-medium text-error">{dict.status[save.status]}</span>}
+      </div>
+      {shown}
+    </section>
+  );
+}
+
+type SceneFlowProps = Shared & {
+  outline: Outline;
+  openId: string | null;
+  texts: Readonly<Record<string, SceneText>>;
+  children: ReactNode;
+};
+
+// El libro seguido: todas las escenas en orden de lectura. Solo la abierta tiene editor y autoguardado en marcha; las
+// demás son texto, y pasan a ser la abierta al pulsar en ellas.
+export function SceneFlow({ outline, openId, texts, children, ...shared }: SceneFlowProps) {
+  const t = shared.dict.structure;
+  return outline.chapters.map((chapter) => (
+    <section key={chapter.id} aria-label={chapter.title || t.untitledChapter} className="flex flex-col gap-6">
+      <h2 className="text-lg font-semibold break-words">{chapter.title || t.untitledChapter}</h2>
+      {chapter.scenes.length === 0 && <p className="text-base text-text-muted">{t.emptyChapter}</p>}
+      {chapter.scenes.map((scene) => (
+        <FlowScene key={scene.id} {...shared} scene={scene} known={texts[scene.id]} open={scene.id === openId}>
+          {scene.id === openId ? children : null}
+        </FlowScene>
+      ))}
+    </section>
+  ));
+}
