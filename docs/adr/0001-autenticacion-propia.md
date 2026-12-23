@@ -69,7 +69,7 @@ El 2FA (TOTP) es **opcional**: cada usuario decide activarlo.
   "volver a iniciar sesión para tener 5 intentos más"; registros por IP (10/hora). Un intento bloqueado
   se rechaza antes de ejecutar scrypt (429 + `Retry-After`). Las claves se guardan como SHA-256.
   *A verificar en el despliegue:* que Vercel fije `x-real-ip` (solo se confía en ella con `VERCEL=1`).
-  *Pendiente:* borrar ventanas viejas desde la tarea de mantenimiento periódica.
+  Las ventanas viejas las borra el mantenimiento periódico (ADR 0009).
 - **Limitación aceptada:** el registro revela si un email ya existe (409). Sin verificación por email no
   hay forma de evitarlo sin empeorar la experiencia; va en "Limitaciones" del README.
 - **Fuera de alcance por ahora** (va en "Limitaciones" del README): recuperar contraseña y verificar el

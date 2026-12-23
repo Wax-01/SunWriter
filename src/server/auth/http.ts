@@ -4,7 +4,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { clientIp, createHandlerFactory, errorResponse, HttpError, readBody } from "../http/common";
 import {
-  AuthError, type AuthErrorCode, type AuthService, type CurrentSession, type IssuedSession, type PublicUser,
+  AuthError, unauthenticatedError, type AuthErrorCode, type AuthService, type CurrentSession, type IssuedSession,
+  type PublicUser,
 } from "./service";
 
 const email = z.string().trim().toLowerCase().pipe(z.email({ message: "Email inválido" }));
@@ -25,6 +26,7 @@ const STATUS: Record<AuthErrorCode, number> = {
   rate_limited: 429, email_taken: 409, invalid_credentials: 401, unauthenticated: 401, mfa_required: 403,
   invalid_code: 401, code_reused: 401, too_many_attempts: 429,
   mfa_already_active: 409, mfa_not_pending: 409, mfa_not_active: 409,
+  demo_expired: 401, demo_restricted: 403, already_authenticated: 409,
 };
 
 export type HttpOptions = {
@@ -37,14 +39,39 @@ export type HttpOptions = {
 /** __Host-: el navegador exige Secure, Path=/ y sin Domain; impide que un subdominio la sobrescriba. */
 export const sessionCookieName = (secure: boolean) => (secure ? "__Host-sw_session" : "sw_session");
 
-const publicUser = (u: PublicUser) => ({ id: u.id, email: u.email, name: u.name, createdAt: u.createdAt });
+export const publicUser = (u: PublicUser) => (
+  { id: u.id, email: u.email, name: u.name, createdAt: u.createdAt, demoExpiresAt: u.demoExpiresAt }
+);
+
+const cookieBase = (secure: boolean) => ({ httpOnly: true, sameSite: "lax" as const, secure, path: "/" });
+
+export function setSessionCookie(res: NextResponse, s: IssuedSession, secure: boolean): NextResponse {
+  res.cookies.set(sessionCookieName(secure), s.token, {
+    ...cookieBase(secure), expires: s.cookieExpiresAt ?? s.expiresAt,
+  });
+  return res;
+}
+
+/** Respuesta JSON de un error del servicio de auth; null si el error es de otra cosa. */
+export function authErrorResponse(err: unknown): NextResponse | null {
+  if (!(err instanceof AuthError)) return null;
+  const retry = err.code === "rate_limited" ? Number(err.details?.retryAfterSeconds) : NaN;
+  return errorResponse(
+    STATUS[err.code], err.code, err.message, err.details,
+    Number.isFinite(retry) ? { "Retry-After": String(retry) } : undefined,
+  );
+}
 
 /** Para las demás APIs: exige una sesión completa (contraseña y, si aplica, segundo factor). */
 export function createSessionGuard(auth: AuthService, opts: Pick<HttpOptions, "secureCookies">) {
   const cookieName = sessionCookieName(opts.secureCookies);
   return async function requireSession(req: NextRequest): Promise<CurrentSession> {
-    const s = await auth.getSession(req.cookies.get(cookieName)?.value);
-    if (!s) throw new HttpError(401, "unauthenticated", "Inicia sesión para continuar.");
+    const token = req.cookies.get(cookieName)?.value;
+    const s = await auth.getSession(token);
+    if (!s) {
+      const { code, message } = unauthenticatedError(token);
+      throw new HttpError(401, code, message);
+    }
     if (s.stage !== "full") throw new HttpError(403, "mfa_required", "Falta verificar el segundo factor.");
     return s;
   };
@@ -52,28 +79,22 @@ export function createSessionGuard(auth: AuthService, opts: Pick<HttpOptions, "s
 
 export function createAuthHandlers(auth: AuthService, opts: HttpOptions) {
   const cookieName = sessionCookieName(opts.secureCookies);
-  const cookieBase = { httpOnly: true, sameSite: "lax" as const, secure: opts.secureCookies, path: "/" };
 
   const tokenOf = (req: NextRequest) => req.cookies.get(cookieName)?.value;
   const ipOf = (req: NextRequest) => clientIp(req, opts.trustProxyHeaders);
-  const withSession = (res: NextResponse, s: IssuedSession) => {
-    res.cookies.set(cookieName, s.token, { ...cookieBase, expires: s.expiresAt });
-    return res;
-  };
+  const withSession = (res: NextResponse, s: IssuedSession) => setSessionCookie(res, s, opts.secureCookies);
   const clearSession = (res: NextResponse) => {
-    res.cookies.set(cookieName, "", { ...cookieBase, maxAge: 0 });
+    res.cookies.set(cookieName, "", { ...cookieBase(opts.secureCookies), maxAge: 0 });
     return res;
   };
 
   const handler = createHandlerFactory((err) => {
-    if (!(err instanceof AuthError)) return null;
-    const retry = err.code === "rate_limited" ? Number(err.details?.retryAfterSeconds) : NaN;
-    const res = errorResponse(
-      STATUS[err.code], err.code, err.message, err.details,
-      Number.isFinite(retry) ? { "Retry-After": String(retry) } : undefined,
-    );
-    // Si el servicio invalidó la sesión, también se borra la cookie.
-    return err.code === "too_many_attempts" || err.code === "unauthenticated" ? clearSession(res) : res;
+    const res = authErrorResponse(err);
+    if (!res) return null;
+    const { code } = err as AuthError;
+    // Si el servicio invalidó la sesión, también se borra la cookie. Con demo_expired no: la siguiente
+    // petición ya diría unauthenticated.
+    return code === "too_many_attempts" || code === "unauthenticated" ? clearSession(res) : res;
   }, "auth");
 
   return {
@@ -98,8 +119,13 @@ export function createAuthHandlers(auth: AuthService, opts: HttpOptions) {
     }),
 
     me: handler(async (req) => {
-      const s = await auth.getSession(tokenOf(req));
-      if (!s) return clearSession(errorResponse(401, "unauthenticated", "Inicia sesión para continuar."));
+      const token = tokenOf(req);
+      const s = await auth.getSession(token);
+      if (!s) {
+        const { code, message } = unauthenticatedError(token);
+        const res = errorResponse(401, code, message);
+        return code === "demo_expired" ? res : clearSession(res);
+      }
       if (s.stage !== "full") return NextResponse.json({ stage: s.stage });
       return NextResponse.json({ stage: s.stage, user: publicUser(s.user), mfa: await auth.mfaStatus(s.user.id) });
     }, { mutates: false }),

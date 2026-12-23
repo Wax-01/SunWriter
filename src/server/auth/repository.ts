@@ -5,11 +5,15 @@ import type { Sql, TransactionSql } from "postgres";
 
 export type Db = Sql | TransactionSql;
 
-export type UserRow = { id: string; email: string; name: string; password_hash: string; created_at: Date };
+export type UserRow = {
+  id: string; email: string; name: string; password_hash: string; created_at: Date;
+  /** Con fecha, la cuenta es de demo y deja de valer a esa hora; null = cuenta normal. */
+  demo_expires_at: Date | null;
+};
 export type SessionStage = "mfa_pending" | "full";
 export type SessionRow = {
   id: string; user_id: string; stage: SessionStage; mfa_attempts: number; expires_at: Date;
-  email: string; name: string; created_at: Date;
+  email: string; name: string; created_at: Date; demo_expires_at: Date | null;
 };
 export type MfaConfigRow = { user_id: string; totp_secret_sealed: string; status: "PENDING_VERIFICATION" | "ACTIVE" };
 
@@ -20,7 +24,7 @@ export async function insertUser(db: Db, u: { email: string; name: string; passw
     const [row] = await db<UserRow[]>`
       INSERT INTO sunwriter.users (email, name, password_hash)
       VALUES (${u.email}, ${u.name}, ${u.passwordHash})
-      RETURNING id, email, name, password_hash, created_at`;
+      RETURNING id, email, name, password_hash, created_at, demo_expires_at`;
     return row;
   } catch (err) {
     if ((err as { code?: string }).code === UNIQUE_VIOLATION) return null; // email ya registrado
@@ -28,15 +32,42 @@ export async function insertUser(db: Db, u: { email: string; name: string; passw
   }
 }
 
+export async function insertDemoUser(
+  db: Db, u: { email: string; name: string; passwordHash: string; demoExpiresAt: Date },
+): Promise<UserRow> {
+  const [row] = await db<UserRow[]>`
+    INSERT INTO sunwriter.users (email, name, password_hash, demo_expires_at)
+    VALUES (${u.email}, ${u.name}, ${u.passwordHash}, ${u.demoExpiresAt})
+    RETURNING id, email, name, password_hash, created_at, demo_expires_at`;
+  return row;
+}
+
+/** Borra la cuenta y, en cascada, sus sesiones, su 2FA y todo su dominio. */
+export async function deleteUser(db: Db, userId: string): Promise<void> {
+  await db`DELETE FROM sunwriter.users WHERE id = ${userId}`;
+}
+
+/** Como deleteUser, para las demos vencidas. Las cuentas normales tienen NULL y no coinciden. */
+export async function deleteExpiredDemoUsers(db: Db): Promise<number> {
+  const result = await db`DELETE FROM sunwriter.users WHERE demo_expires_at <= now()`;
+  return result.count;
+}
+
+/** Ids de todas las cuentas, para tareas de mantenimiento que recorren usuarios. */
+export async function listUserIds(db: Db): Promise<string[]> {
+  const rows = await db<{ id: string }[]>`SELECT id FROM sunwriter.users`;
+  return rows.map((r) => r.id);
+}
+
 export async function findUserByEmail(db: Db, email: string): Promise<UserRow | null> {
   const [row] = await db<UserRow[]>`
-    SELECT id, email, name, password_hash, created_at FROM sunwriter.users WHERE email = ${email}`;
+    SELECT id, email, name, password_hash, created_at, demo_expires_at FROM sunwriter.users WHERE email = ${email}`;
   return row ?? null;
 }
 
 export async function findUserById(db: Db, id: string): Promise<UserRow | null> {
   const [row] = await db<UserRow[]>`
-    SELECT id, email, name, password_hash, created_at FROM sunwriter.users WHERE id = ${id}`;
+    SELECT id, email, name, password_hash, created_at, demo_expires_at FROM sunwriter.users WHERE id = ${id}`;
   return row ?? null;
 }
 
@@ -57,7 +88,7 @@ export async function insertSession(
 /** Solo sesiones vigentes; incluye los datos del usuario para no hacer otra consulta. */
 export async function findSessionByTokenHash(db: Db, tokenHash: string): Promise<SessionRow | null> {
   const [row] = await db<SessionRow[]>`
-    SELECT s.id, s.user_id, s.stage, s.mfa_attempts, s.expires_at, u.email, u.name, u.created_at
+    SELECT s.id, s.user_id, s.stage, s.mfa_attempts, s.expires_at, u.email, u.name, u.created_at, u.demo_expires_at
     FROM sunwriter.sessions s JOIN sunwriter.users u ON u.id = s.user_id
     WHERE s.token_hash = ${tokenHash} AND s.expires_at > now()`;
   return row ?? null;

@@ -11,6 +11,7 @@
     "test": "vitest run --project unit",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
     "test:integration": "vitest run --project integration",
+    "maintenance": "tsx --env-file-if-exists=.env.local scripts/maintenance.ts",
     "setup:env": "tsx scripts/setup-env.ts",
     "worktree:prepare": "node scripts/prepare-worktree.mjs"
   },

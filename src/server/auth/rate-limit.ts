@@ -42,7 +42,7 @@ export async function hitAll(db: Db, checks: [string, Limit][]): Promise<void> {
   for (const [raw, limit] of checks) await hit(db, raw, limit);
 }
 
-/** Borra ventanas viejas (se llamará desde la tarea periódica de mantenimiento). */
+/** Borra ventanas viejas. La llama el mantenimiento periódico (ADR 0009). */
 export async function deleteOldWindows(db: Db, olderThanSeconds = 24 * 60 * 60): Promise<number> {
   const r = await db`DELETE FROM sunwriter.rate_limits WHERE window_start < now() - make_interval(secs => ${olderThanSeconds})`;
   return r.count;

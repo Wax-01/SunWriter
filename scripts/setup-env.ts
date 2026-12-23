@@ -9,6 +9,7 @@ const generated: Record<string, () => string> = {
   TOTP_KEYS: () => `v1:${randomBytes(32).toString("base64")}`,
   TOTP_KEY_CURRENT: () => "v1",
   BACKUP_CODE_PEPPER: () => randomBytes(32).toString("base64"),
+  CRON_SECRET: () => randomBytes(32).toString("base64url"),
 };
 
 let text = existsSync(TARGET) ? readFileSync(TARGET, "utf8") : readFileSync(".env.example", "utf8");
