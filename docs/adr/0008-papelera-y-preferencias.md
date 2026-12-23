@@ -93,6 +93,7 @@ inexistente, ya borrado (al borrar), no borrado o vencido (al restaurar) respond
   UTC programada (documentación oficial, consultada el 2026-12-18). Un cron futuro puede llamar a la misma función para todos
   los usuarios; como no es `SECURITY DEFINER`, necesitaría un rol que no esté sujeto a RLS (o llamarla por usuario). Queda
   anotado en `docs/PLAN.md`. `pg_cron` de Supabase no se usó: la imagen local `postgres:17-alpine` no lo trae.
+- **Desde el ADR 0009** ese cron existe: recorre los usuarios dentro de `withUser()`.
 
 ### Bloqueos
 - Restaurar un capítulo toma el libro (`FOR NO KEY UPDATE`, para serializar con altas y movimientos), luego el capítulo y sus
@@ -129,4 +130,5 @@ inexistente, ya borrado (al borrar), no borrado o vencido (al restaurar) respond
   obligaba a saltársela para restaurar. Las vistas son un solo punto y la RLS sigue intacta.
 - *¿Por qué `preferences || EXCLUDED.preferences`?* Es atómico: no hay lectura-modificación-escritura en la aplicación, así
   que dos pestañas no se pisan.
-- *¿Qué pasa si nadie vuelve a la app?* Lo vencido sigue en la base, pero invisible; un cron futuro llama a la misma función.
+- *¿Qué pasa si nadie vuelve a la app?* Lo vencido sigue en la base, pero invisible hasta que el mantenimiento periódico
+  (ADR 0009) llama a la misma función.

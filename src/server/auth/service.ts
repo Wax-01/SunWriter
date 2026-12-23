@@ -1,14 +1,15 @@
 // Casos de uso de autenticación: registro, login, step-up con 2FA, aprovisionamiento y cierre de sesión.
 // No conoce HTTP ni cookies (eso está en http.ts): recibe y devuelve tokens.
+import { randomUUID } from "node:crypto";
 import type { Sql } from "postgres";
 import { generateBackupCodes, hashBackupCode } from "./backup-codes";
 import { ensureTransition, MfaStateError, MfaStatus, requiresSecondFactor } from "./mfa-state";
 import { hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from "./password";
-import { firstExceeded, hitAll, type Limit } from "./rate-limit";
+import { firstExceeded, hit, hitAll, peekHits, type Limit } from "./rate-limit";
 import * as repo from "./repository";
 import { backupCodeStrategy, totpStrategy, type SecondFactorMethod } from "./second-factor";
 import { needsReseal, open, seal, type Keyring } from "./secret-box";
-import { hashSessionToken, newSessionToken } from "./session-token";
+import { hashSessionToken, isDemoToken, newSessionToken } from "./session-token";
 import { generateTotpSecret, otpauthUri } from "./totp";
 
 export type AuthDeps = {
@@ -39,6 +40,8 @@ export type AuthLimits = {
   mfaUser: Limit;
   /** Registros por IP (cuenta todos los intentos). */
   registerIp: Limit;
+  /** Cuentas de demo creadas por IP (cuenta todos los intentos). */
+  demoIp: Limit;
 };
 
 const MIN15 = 15 * 60;
@@ -48,12 +51,14 @@ export const DEFAULT_LIMITS: AuthLimits = {
   loginEmail: { max: 100, windowSeconds: MIN15 },
   mfaUser: { max: 10, windowSeconds: MIN15 },
   registerIp: { max: 10, windowSeconds: 60 * 60 },
+  demoIp: { max: 5, windowSeconds: 60 * 60 },
 };
 
 export type AuthErrorCode =
   | "rate_limited"
   | "email_taken" | "invalid_credentials" | "unauthenticated" | "mfa_required" | "invalid_code"
-  | "code_reused" | "too_many_attempts" | "mfa_already_active" | "mfa_not_pending" | "mfa_not_active";
+  | "code_reused" | "too_many_attempts" | "mfa_already_active" | "mfa_not_pending" | "mfa_not_active"
+  | "demo_expired" | "demo_restricted" | "already_authenticated";
 
 export class AuthError extends Error {
   constructor(readonly code: AuthErrorCode, message: string, readonly details?: Record<string, unknown>) {
@@ -61,11 +66,31 @@ export class AuthError extends Error {
   }
 }
 
-export type PublicUser = { id: string; email: string; name: string; createdAt: Date };
-export type IssuedSession = { token: string; stage: repo.SessionStage; expiresAt: Date };
+export type PublicUser = { id: string; email: string; name: string; createdAt: Date; demoExpiresAt: Date | null };
+export type IssuedSession = {
+  token: string;
+  stage: repo.SessionStage;
+  expiresAt: Date;
+  /** Solo si la cookie debe durar más que la sesión (demo: para poder avisar de que venció). */
+  cookieExpiresAt?: Date;
+};
 export type CurrentSession = { sessionId: string; stage: repo.SessionStage; expiresAt: Date; user: PublicUser };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Lo que dura una cuenta de demo, sin extensión. */
+export const DEMO_TTL_MS = DAY_MS;
+/** La cookie de una demo sobrevive a la cuenta este tiempo, para responder demo_expired (ADR 0009). */
+export const DEMO_COOKIE_GRACE_MS = 7 * DAY_MS;
+const DEMO_NAME = "Demo";
+/** No tiene el formato de un hash: verifyPassword lo rechaza siempre. */
+const UNUSABLE_PASSWORD_HASH = "!";
+
+/** El 401 de una petición sin sesión vigente: una demo vencida se distingue por el prefijo de su token. */
+export function unauthenticatedError(token: string | undefined, message = "Inicia sesión para continuar."): AuthError {
+  return isDemoToken(token)
+    ? new AuthError("demo_expired", "La demo venció.")
+    : new AuthError("unauthenticated", message);
+}
 
 export function createAuthService(deps: AuthDeps) {
   const { sql, keyring, backupPepper } = deps;
@@ -96,15 +121,22 @@ export function createAuthService(deps: AuthDeps) {
     if (!s) return null;
     return {
       sessionId: s.id, stage: s.stage, expiresAt: s.expires_at,
-      user: { id: s.user_id, email: s.email, name: s.name, createdAt: s.created_at },
+      user: {
+        id: s.user_id, email: s.email, name: s.name, createdAt: s.created_at, demoExpiresAt: s.demo_expires_at,
+      },
     };
   }
 
   async function requireFullSession(token: string | undefined): Promise<CurrentSession> {
     const s = await getSession(token);
-    if (!s) throw new AuthError("unauthenticated", "Inicia sesión para continuar.");
+    if (!s) throw unauthenticatedError(token);
     if (s.stage !== "full") throw new AuthError("mfa_required", "Falta verificar el segundo factor.");
     return s;
+  }
+
+  /** A una demo no se vuelve a entrar: un 2FA nunca se pediría y no se podría desactivar sin contraseña. */
+  function assertNotDemo(s: CurrentSession) {
+    if (s.user.demoExpiresAt) throw new AuthError("demo_restricted", "Esta función no está disponible en la demo.");
   }
 
   /** Descifra el secreto TOTP; si estaba cifrado con una llave anterior, lo vuelve a cifrar (rotación gradual). */
@@ -123,7 +155,7 @@ export function createAuthService(deps: AuthDeps) {
   });
 
   function toPublic(u: repo.UserRow): PublicUser {
-    return { id: u.id, email: u.email, name: u.name, createdAt: u.created_at };
+    return { id: u.id, email: u.email, name: u.name, createdAt: u.created_at, demoExpiresAt: u.demo_expires_at };
   }
 
   return {
@@ -150,7 +182,10 @@ export function createAuthService(deps: AuthDeps) {
       // Bloqueado: se rechaza antes de ejecutar scrypt (no gasta CPU ni revela nada).
       await assertNotLimited(checks);
       const user = await repo.findUserByEmail(sql, input.email);
-      const ok = user ? await verifyPassword(input.password, user.password_hash) : await verifyAgainstDummy(input.password);
+      // Una demo no tiene contraseña utilizable: se trata como un email inexistente, para tardar lo mismo.
+      const ok = user && user.password_hash !== UNUSABLE_PASSWORD_HASH
+        ? await verifyPassword(input.password, user.password_hash)
+        : await verifyAgainstDummy(input.password);
       // Mismo mensaje y mismo tiempo de respuesta exista o no el email.
       if (!user || !ok) {
         await hitAll(sql, checks); // solo cuentan los fallos
@@ -164,10 +199,44 @@ export function createAuthService(deps: AuthDeps) {
       return { user: toPublic(user), session: await issueSession(sql, user.id, stage) };
     },
 
+    /**
+     * Crea la cuenta de una demo, todavía sin sesión: primero se siembra su contenido. El límite se
+     * comprueba con el contador ya sumado, para que varias peticiones a la vez no lo salten.
+     */
+    async createDemoAccount(ip: string): Promise<PublicUser & { demoExpiresAt: Date }> {
+      const key = `demo:ip:${ip}`;
+      if ((await hit(sql, key, limits.demoIp)) > limits.demoIp.max) {
+        const { retryAfterSeconds } = await peekHits(sql, key, limits.demoIp);
+        throw new AuthError("rate_limited", "Demasiados intentos. Espera unos minutos.", { retryAfterSeconds });
+      }
+      const demoExpiresAt = new Date(now() + DEMO_TTL_MS);
+      const user = await repo.insertDemoUser(sql, {
+        // .invalid está reservado (RFC 2606): la dirección no puede pertenecer a nadie.
+        email: `demo-${randomUUID()}@demo.invalid`, name: DEMO_NAME,
+        passwordHash: UNUSABLE_PASSWORD_HASH, demoExpiresAt,
+      });
+      return { ...toPublic(user), demoExpiresAt };
+    },
+
+    /** Sesión completa que vence exactamente con la cuenta. */
+    async issueDemoSession(userId: string, demoExpiresAt: Date): Promise<IssuedSession> {
+      const { token, tokenHash } = newSessionToken({ demo: true });
+      await repo.insertSession(sql, { userId, tokenHash, stage: "full", expiresAt: demoExpiresAt });
+      return {
+        token, stage: "full", expiresAt: demoExpiresAt,
+        cookieExpiresAt: new Date(demoExpiresAt.getTime() + DEMO_COOKIE_GRACE_MS),
+      };
+    },
+
+    /** Deshace una demo que no se pudo terminar de crear. */
+    async deleteAccount(userId: string): Promise<void> {
+      await repo.deleteUser(sql, userId);
+    },
+
     /** Step-up: canjea una sesión mfa_pending por una completa con un token NUEVO (evita fijación de sesión). */
     async verifySecondFactor(token: string | undefined, method: SecondFactorMethod, code: string): Promise<IssuedSession> {
       const s = token ? await repo.findSessionByTokenHash(sql, hashSessionToken(token)) : null;
-      if (!s) throw new AuthError("unauthenticated", "La sesión expiró. Vuelve a ingresar tu contraseña.");
+      if (!s) throw unauthenticatedError(token, "La sesión expiró. Vuelve a ingresar tu contraseña.");
       if (s.stage !== "mfa_pending") throw new AuthError("mfa_not_pending", "Esta sesión no espera un segundo factor.");
       if (s.mfa_attempts >= maxMfaAttempts) {
         await repo.deleteSession(sql, s.id);
@@ -215,6 +284,7 @@ export function createAuthService(deps: AuthDeps) {
     /** Genera un secreto nuevo (PENDING_VERIFICATION) y devuelve la URI para el QR. */
     async startEnrollment(token: string | undefined) {
       const s = await requireFullSession(token);
+      assertNotDemo(s);
       const cfg = await repo.findMfaConfig(sql, s.user.id);
       try {
         ensureTransition(cfg?.status ?? MfaStatus.NOT_ENROLLED, MfaStatus.PENDING_VERIFICATION);
@@ -232,6 +302,7 @@ export function createAuthService(deps: AuthDeps) {
     /** El primer código válido activa el 2FA. Los códigos de respaldo se muestran una sola vez. */
     async activateEnrollment(token: string | undefined, code: string) {
       const s = await requireFullSession(token);
+      assertNotDemo(s);
       const cfg = await repo.findMfaConfig(sql, s.user.id);
       if (!cfg || cfg.status !== MfaStatus.PENDING_VERIFICATION) {
         throw new AuthError("mfa_not_pending", "Primero genera el código QR.");

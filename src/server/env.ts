@@ -45,3 +45,15 @@ export function getEnv(): Env {
   };
   return cached;
 }
+
+/** Mínimo de CRON_SECRET; `npm run setup:env` genera 43 caracteres. */
+const CRON_SECRET_MIN = 32;
+
+/**
+ * Secreto de la ruta de mantenimiento, o null si falta o es demasiado corto. Va aparte de getEnv() a
+ * propósito: solo lo necesita esa ruta, y el resto de la app debe arrancar sin él.
+ */
+export function getCronSecret(): string | null {
+  const secret = process.env.CRON_SECRET?.trim() ?? "";
+  return secret.length >= CRON_SECRET_MIN ? secret : null;
+}
