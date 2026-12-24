@@ -1,0 +1,140 @@
+// Las fichas que se pueden mencionar en el libro abierto. Vive fuera de React para que las menciones del editor
+// (que no son componentes) y el resto de la pantalla lean lo mismo.
+import type { ApiError } from "@/i18n/auth-errors";
+import type { EntitiesApi, Entity, EntityKind } from "@/lib/entities/client";
+import { outcomeUnknown } from "../api/client";
+
+export type MentionState = {
+  /** `ready` cuando alguna vez se cargó bien la lista: solo entonces se puede saber qué falta. */
+  status: "loading" | "ready" | "error";
+  entities: readonly Entity[];
+  /** Ids (en minúsculas) que el servidor no aceptó al guardar, o que ya no existen. */
+  ignored: ReadonlySet<string>;
+  creating: boolean;
+};
+
+export type CreateResult =
+  | { ok: true; entity: Entity }
+  | { ok: false; error: ApiError }
+  /** Antes no se supo si la ficha se creó: se recargó la lista y hay que mirarla antes de repetir. */
+  | { ok: false; checkFirst: true };
+
+export type MentionStore = ReturnType<typeof createMentionStore>;
+
+export function createMentionStore(api: EntitiesApi, projectId: string) {
+  let state: MentionState = { status: "loading", entities: [], ignored: new Set(), creating: false };
+  let byId = new Map<string, Entity>();
+  let names = new Map<string, string>();
+  let asked = 0;
+  /** Cuántas veces se ha cambiado una ficha suelta: una lista pedida antes ya no sirve. */
+  let touched = 0;
+  let latest: Promise<boolean> = Promise.resolve(true);
+  let failure: ApiError | null = null;
+  let unsure = false;
+  const listeners = new Set<() => void>();
+
+  function update(patch: Partial<MentionState>) {
+    state = { ...state, ...patch };
+    if (patch.entities) {
+      byId = new Map(patch.entities.map((e) => [e.id.toLowerCase(), e]));
+      names = new Map(patch.entities.map((e) => [e.id.toLowerCase(), e.name]));
+    }
+    for (const listener of listeners) listener();
+  }
+
+  /** false: no se pudo cargar. Lo que ya había se conserva. */
+  function reload(): Promise<boolean> {
+    latest = load(++asked);
+    return latest;
+  }
+
+  async function load(turn: number): Promise<boolean> {
+    let before: number;
+    let result: Awaited<ReturnType<EntitiesApi["listAvailable"]>>;
+    // Si mientras llegaba se creó, se leyó o se borró una ficha, la respuesta la desharía: se vuelve a pedir.
+    do {
+      before = touched;
+      result = await api.listAvailable(projectId);
+      if (turn !== asked) return latest; // hay una petición posterior: se espera a la suya, que es la que se aplica
+    } while (result.ok && before !== touched);
+    if (!result.ok) {
+      failure = result.error;
+      if (state.status !== "ready") update({ status: "error" });
+      return false;
+    }
+    const entities = result.data.entities;
+    const present = new Set(entities.map((e) => e.id.toLowerCase()));
+    update({ status: "ready", entities, ignored: new Set([...state.ignored].filter((id) => !present.has(id))) });
+    return true;
+  }
+
+  /** Una ficha recién creada o leída: se añade o se actualiza sin pedir la lista. */
+  function remember(entity: Entity) {
+    touched++;
+    const id = entity.id.toLowerCase();
+    const known = byId.get(id);
+    const next: Entity = { ...entity, source: known?.source ?? (entity.project_id ? "project" : "series") };
+    const ignored = new Set(state.ignored);
+    ignored.delete(id);
+    update({ entities: known ? state.entities.map((e) => (e === known ? next : e)) : [...state.entities, next], ignored });
+  }
+
+  return {
+    getState: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    reload,
+    remember,
+    names: (): ReadonlyMap<string, string> => names,
+    /** Por qué falló la última carga que falló. */
+    lastError: (): ApiError | null => failure,
+
+    /** Cómo se ve una mención: el nombre actual si se conoce (si no, el guardado) y si falta su ficha. */
+    lookup(id: string, savedLabel: string): { name: string; missing: boolean } {
+      const key = id.toLowerCase();
+      return {
+        name: names.get(key) ?? savedLabel,
+        missing: state.ignored.has(key) || (state.status === "ready" && !byId.has(key)),
+      };
+    },
+
+    addIgnored(ids: readonly string[]) {
+      const added = ids.map((id) => id.toLowerCase()).filter((id) => !state.ignored.has(id));
+      if (added.length) update({ ignored: new Set([...state.ignored, ...added]) });
+    },
+
+    /** La ficha ya no existe. */
+    forget(id: string) {
+      touched++;
+      const key = id.toLowerCase();
+      update({ entities: state.entities.filter((e) => e.id.toLowerCase() !== key), ignored: new Set([...state.ignored, key]) });
+    },
+
+    /** Crea en el libro. null si ya hay una creación en marcha. */
+    async create(kind: EntityKind, name: string): Promise<CreateResult | null> {
+      if (state.creating) return null;
+      update({ creating: true });
+      try {
+        if (unsure) {
+          if (!(await reload())) return { ok: false, error: { status: 0, code: "network" } };
+          unsure = false;
+          return { ok: false, checkFirst: true };
+        }
+        const result = await api.create(projectId, kind, name);
+        if (result.ok) {
+          remember(result.data);
+          return { ok: true, entity: result.data };
+        }
+        if (outcomeUnknown(result.error)) {
+          // Pudo llegar: se recarga la lista antes de dejar repetir, para no duplicar la ficha.
+          unsure = !(await reload());
+        }
+        return { ok: false, error: result.error };
+      } finally {
+        update({ creating: false });
+      }
+    },
+  };
+}

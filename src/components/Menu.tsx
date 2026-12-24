@@ -53,7 +53,7 @@ export function Menu({ label, trigger, children, className = "" }: MenuProps) {
         id={id}
         popover="auto"
         onToggle={place}
-        className="fixed inset-auto m-0 min-w-44 max-w-[calc(100vw-1rem)] rounded-sheet border border-border bg-sheet p-1 text-text"
+        className="fixed inset-auto m-0 max-h-[calc(100dvh-1rem)] min-w-44 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-sheet border border-border bg-sheet p-1 text-text"
       >
         {children(close)}
       </div>

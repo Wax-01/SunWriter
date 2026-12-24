@@ -3,38 +3,16 @@
 import { useId } from "react";
 import { fill } from "@/i18n/format";
 import type { Dictionary } from "@/i18n/dictionaries/es";
-import { firstDifference } from "@/lib/editor/conflict";
+import { excerpt, firstDifference, type FirstDifference } from "@/lib/editor/conflict";
+import { withCurrentNames } from "@/lib/editor/mentions";
 import { countWords, docToText, type DocNode } from "@/server/manuscript/content";
 import { Button } from "../Button";
 import { DocPreview } from "./DocPreview";
+import { useMentionNames } from "./mentions";
 
-/** Caracteres iguales a partir de los cuales se salta el comienzo de un párrafo. */
-const LONG_PREFIX = 300;
-const CONTEXT = 80;
-const MAX_BLOCKS = 12;
-
-/** Los bloques desde un poco antes de la primera diferencia. */
-function excerpt(doc: DocNode, block: number, offset: number): { blocks: DocNode[]; skipped: boolean } {
-  const all = doc.content ?? [];
-  if (block < 0) return { blocks: all.slice(0, MAX_BLOCKS), skipped: false };
-  if (offset > LONG_PREFIX) {
-    let skip = offset - CONTEXT;
-    const [first, ...rest] = all.slice(block, block + MAX_BLOCKS);
-    const content = (first?.content ?? []).flatMap((leaf) => {
-      const text = leaf.text ?? "";
-      const cut = Math.min(skip, text.length);
-      skip -= cut;
-      return cut === text.length ? [] : [{ ...leaf, text: text.slice(cut) }];
-    });
-    return { blocks: first ? [{ ...first, content }, ...rest] : [], skipped: true };
-  }
-  const start = Math.max(0, block - 1);
-  return { blocks: all.slice(start, start + MAX_BLOCKS), skipped: start > 0 };
-}
-
-function Side({ title, doc, block, offset, dict }: { title: string; doc: DocNode; block: number; offset: number; dict: Dictionary["editor"] }) {
+function Side({ title, doc, difference, dict }: { title: string; doc: DocNode; difference: FirstDifference; dict: Dictionary["editor"] }) {
   const id = useId();
-  const { blocks, skipped } = excerpt(doc, block, offset);
+  const { blocks, skipped } = excerpt(doc, difference);
   const words = countWords(docToText(doc));
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-1">
@@ -60,9 +38,13 @@ type ConflictPanelProps = {
   onKeepMine: () => void;
 };
 
-export function ConflictPanel({ mine, server, dict, busy, onSaveAsNew, onKeepMine }: ConflictPanelProps) {
+export function ConflictPanel({ mine: ownText, server: serverText, dict, busy, onSaveAsNew, onKeepMine }: ConflictPanelProps) {
   const id = useId();
-  const { block, offset } = firstDifference(mine, server);
+  // Con los nombres actuales en los dos, lo que se compara y se recorta es lo que se ve.
+  const names = useMentionNames();
+  const mine = withCurrentNames(ownText, names);
+  const server = withCurrentNames(serverText, names);
+  const difference = firstDifference(mine, server);
   const t = dict.conflict;
   return (
     <section aria-labelledby={id} className="flex flex-col gap-4 rounded-sheet border border-error bg-error-surface p-4">
@@ -74,8 +56,8 @@ export function ConflictPanel({ mine, server, dict, busy, onSaveAsNew, onKeepMin
       </div>
       {docToText(mine) === docToText(server) && <p className="text-base">{t.onlyFormat}</p>}
       <div className="grid gap-4 lg:grid-cols-2">
-        <Side title={t.mine} doc={mine} block={block} offset={offset} dict={dict} />
-        <Side title={t.server} doc={server} block={block} offset={offset} dict={dict} />
+        <Side title={t.mine} doc={mine} difference={difference} dict={dict} />
+        <Side title={t.server} doc={server} difference={difference} dict={dict} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="flex flex-col items-start gap-1.5">

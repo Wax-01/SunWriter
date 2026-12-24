@@ -34,8 +34,8 @@ describe("diccionarios", () => {
   });
 
   it("en no repite los textos de es (está traducido)", () => {
-    // Excepciones legítimas: el nombre de la app y los nombres de los idiomas.
-    const same = new Set(["common.appName", "meta.title", "nav.languageNames.es", "nav.languageNames.en"]);
+    // Excepciones legítimas: el nombre de la app, los nombres de los idiomas y palabras que se escriben igual.
+    const same = new Set(["common.appName", "meta.title", "nav.languageNames.es", "nav.languageNames.en", "editor.sizes.normal"]);
     for (const e of esLeaves) {
       const other = enLeaves.find((l) => l.path === e.path)!;
       if (!same.has(e.path)) expect(other.value, e.path).not.toBe(e.value);

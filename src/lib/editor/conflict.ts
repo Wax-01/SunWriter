@@ -26,15 +26,34 @@ export function sameDocument(a: DocNode, b: DocNode): boolean {
 function normalize(doc: DocNode): DocNode {
   const blocks = doc.content ?? [];
   const empty = blocks.length === 1 && blocks[0].type === "paragraph" && !blocks[0].content?.length;
-  return { type: "doc", content: empty ? [] : blocks };
+  return { type: "doc", content: empty ? [] : blocks.map(withoutNames) };
+}
+
+/** El nombre de una mención depende de la ficha, no de lo que escribió el autor: no cuenta como diferencia. */
+function withoutNames(node: DocNode): DocNode {
+  if (node.type === "mention" && typeof node.attrs?.id === "string") {
+    return { ...node, attrs: { id: node.attrs.id } };
+  }
+  return node.content ? { ...node, content: node.content.map(withoutNames) } : node;
 }
 
 const KNOWN_MARKS = new Set(["bold", "italic"]);
 const hasAttrs = (attrs: DocNode["attrs"]) => Boolean(attrs && Object.values(attrs).some((v) => v !== null && v !== undefined));
 
+const unknownMarks = (node: DocNode) => (node.marks ?? []).some((m) => !KNOWN_MARKS.has(m.type) || hasAttrs(m.attrs));
+
+/** Una mención entera: con id y nombre, y sin nada más que el editor fuera a perder. */
+function isMention(leaf: DocNode): boolean {
+  if (leaf.type !== "mention" || leaf.text !== undefined || leaf.content?.length) return false;
+  // `mentionSuggestionChar` lo añade la extensión de TipTap y no aporta nada.
+  const { id, label, mentionSuggestionChar, ...rest } = leaf.attrs ?? {};
+  void mentionSuggestionChar;
+  return typeof id === "string" && id !== "" && typeof label === "string" && label !== "" && !hasAttrs(rest);
+}
+
 /**
- * true si el documento trae algo que este editor descartaría al abrirlo (por ejemplo, una mención creada por
- * la API). Entonces se muestra en solo lectura y no se guarda.
+ * true si el documento trae algo que este editor descartaría al abrirlo (un nodo desconocido o una mención mal
+ * formada). Entonces se muestra en solo lectura y no se guarda.
  */
 export function hasUnsupportedContent(doc: DocNode): boolean {
   if (doc.type !== "doc" || hasAttrs(doc.attrs) || doc.text !== undefined || doc.marks?.length) return true;
@@ -42,14 +61,11 @@ export function hasUnsupportedContent(doc: DocNode): boolean {
     if (hasAttrs(block.attrs) || block.marks?.length || block.text !== undefined) return true;
     if (block.type === "horizontalRule") return Boolean(block.content?.length);
     if (block.type !== "paragraph") return true;
-    return (block.content ?? []).some(
-      (leaf) =>
-        leaf.type !== "text" ||
-        !leaf.text ||
-        hasAttrs(leaf.attrs) ||
-        Boolean(leaf.content?.length) ||
-        (leaf.marks ?? []).some((m) => !KNOWN_MARKS.has(m.type) || hasAttrs(m.attrs)),
-    );
+    return (block.content ?? []).some((leaf) => {
+      if (unknownMarks(leaf)) return true;
+      if (leaf.type === "mention") return !isMention(leaf);
+      return leaf.type !== "text" || !leaf.text || hasAttrs(leaf.attrs) || Boolean(leaf.content?.length);
+    });
   });
 }
 
@@ -60,13 +76,17 @@ export type FirstDifference = {
   offset: number;
 };
 
-const blockText = (block: DocNode | undefined) => (block?.content ?? []).map((n) => n.text ?? "").join("");
+/** Lo que se ve de una hoja del párrafo: su texto o, si es una mención, su nombre. */
+const leafText = (leaf: DocNode) => leaf.text ?? (leaf.type === "mention" ? String(leaf.attrs?.label ?? "") : "");
+const blockText = (block: DocNode | undefined) => (block?.content ?? []).map(leafText).join("");
 
 export function firstDifference(a: DocNode, b: DocNode): FirstDifference {
-  const left = normalize(a).content ?? [];
-  const right = normalize(b).content ?? [];
+  const blocksOf = (doc: DocNode) => (normalize(doc).content!.length ? doc.content! : []);
+  const left = blocksOf(a);
+  const right = blocksOf(b);
   for (let i = 0; i < Math.max(left.length, right.length); i++) {
-    if (canonical(left[i]) === canonical(right[i])) continue;
+    const [l, r] = [left[i], right[i]];
+    if (l && r && canonical(withoutNames(l)) === canonical(withoutNames(r))) continue;
     const x = blockText(left[i]);
     const y = blockText(right[i]);
     let offset = 0;
@@ -74,6 +94,35 @@ export function firstDifference(a: DocNode, b: DocNode): FirstDifference {
     return { block: i, offset };
   }
   return { block: -1, offset: 0 };
+}
+
+/** Caracteres iguales a partir de los cuales se salta el comienzo de un párrafo. */
+const LONG_PREFIX = 300;
+const CONTEXT = 80;
+const MAX_BLOCKS = 12;
+
+/** Los bloques desde un poco antes de la primera diferencia. Una mención nunca se parte: queda entera o se salta. */
+export function excerpt(doc: DocNode, { block, offset }: FirstDifference): { blocks: DocNode[]; skipped: boolean } {
+  const all = doc.content ?? [];
+  if (block < 0) return { blocks: all.slice(0, MAX_BLOCKS), skipped: false };
+  if (offset > LONG_PREFIX) {
+    let skip = offset - CONTEXT;
+    const [first, ...rest] = all.slice(block, block + MAX_BLOCKS);
+    const content = (first?.content ?? []).flatMap((leaf) => {
+      const length = leafText(leaf).length;
+      const cut = Math.min(skip, length);
+      skip -= cut;
+      if (cut > 0 && cut === length) return [];
+      if (leaf.text === undefined) {
+        skip = 0;
+        return [leaf];
+      }
+      return [{ ...leaf, text: leaf.text.slice(cut) }];
+    });
+    return { blocks: first ? [{ ...first, content }, ...rest] : [], skipped: true };
+  }
+  const start = Math.max(0, block - 1);
+  return { blocks: all.slice(start, start + MAX_BLOCKS), skipped: start > 0 };
 }
 
 /** Lo ya hecho al guardar como escena nueva: reintentar (también tras recargar) no crea otra. */

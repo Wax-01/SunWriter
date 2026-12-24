@@ -42,7 +42,10 @@ export function SaveStatus({ status, dict }: { status: Status; dict: Dictionary[
       className={`flex shrink-0 items-center gap-1 rounded-control border px-2 py-1 text-sm font-medium ${bad ? "border-error bg-error-surface" : "border-border bg-sheet"}`}
     >
       <Icon aria-hidden="true" size={16} className={bad ? "text-error" : "text-accent"} />
-      <span aria-hidden="true">{dict[status]}</span>
+      {/* En estrecho no cabe: queda el icono, y el texto se sigue anunciando desde la región de abajo. */}
+      <span aria-hidden="true" className="max-sm:hidden">
+        {dict[status]}
+      </span>
       <span role="status" aria-live="polite" className="sr-only">
         {announced}
       </span>

@@ -6,6 +6,7 @@ import { z } from "zod";
 export const MODES = ["light", "dark", "system"] as const;
 export const PALETTES = ["autumn", "neutral"] as const;
 export const SHEET_FONTS = ["serif", "sans"] as const;
+export const SHEET_FONT_SIZES = ["small", "normal", "large", "xlarge"] as const;
 
 export type Preferences = {
   mode: (typeof MODES)[number];
@@ -13,6 +14,12 @@ export type Preferences = {
   sheetFont: (typeof SHEET_FONTS)[number];
   structurePanelCollapsed: boolean;
   entityPanelCollapsed: boolean;
+  /** Las menciones se ven resaltadas en el texto. */
+  highlightMentions: boolean;
+  /** Tamaño de la letra de la hoja. */
+  sheetFontSize: (typeof SHEET_FONT_SIZES)[number];
+  /** En la hoja no se ven los títulos de las escenas. */
+  hideSceneTitles: boolean;
 };
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
@@ -21,6 +28,9 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   sheetFont: "serif",
   structurePanelCollapsed: false,
   entityPanelCollapsed: false,
+  highlightMentions: false,
+  sheetFontSize: "normal",
+  hideSceneTitles: false,
 };
 
 const oneOf = <const T extends readonly [string, ...string[]]>(values: T) =>
@@ -34,6 +44,9 @@ const fields = {
   sheetFont: oneOf(SHEET_FONTS),
   structurePanelCollapsed: flag,
   entityPanelCollapsed: flag,
+  highlightMentions: flag,
+  sheetFontSize: oneOf(SHEET_FONT_SIZES),
+  hideSceneTitles: flag,
 } satisfies { [K in keyof Preferences]: z.ZodType<Preferences[K]> };
 
 /**

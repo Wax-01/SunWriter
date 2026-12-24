@@ -14,6 +14,7 @@ import {
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { ArrowDown, ArrowUp, DotsSixVertical, DotsThree, PencilSimple, Plus, Trash } from "@phosphor-icons/react/ssr";
 import { fill } from "@/i18n/format";
+import { pagesText, totalWords } from "@/lib/editor/pages";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import type { Outline, OutlineChapter, SceneMeta } from "@/lib/manuscript/client";
 import { Button } from "../Button";
@@ -227,6 +228,9 @@ export function Structure({ outline, openId, editingId, draftTitles, liveWords, 
 
   return (
     <nav aria-label={t.title} className="flex flex-col gap-3 p-2">
+      <p className="px-2 text-sm text-text-muted">
+        {fill(dict.pages.total, { pages: pagesText(totalWords(outline.chapters.flatMap((c) => c.scenes), liveWords), dict.pages) })}
+      </p>
       {outline.chapters.length === 0 && <p className="px-2 text-base text-text-muted">{t.emptyBook}</p>}
       <SortableList
         kind="chapter"

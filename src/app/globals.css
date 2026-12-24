@@ -27,6 +27,7 @@
   --disabled-surface: #e6e6e1;
   --disabled-text: #5c5c57;
   --skeleton: #e3e3de;
+  --mention-surface: #e4ecfc; /* fondo de las menciones resaltadas */
   --selection: #bcd0f7;
   --selection-text: #101010;
   --caret: #1a56db;
@@ -58,6 +59,7 @@
   --disabled-surface: #2a2a28;
   --disabled-text: #a0a09c;
   --skeleton: #2e2e2c;
+  --mention-surface: #26324d;
   --selection: #3a548f;
   --selection-text: #ffffff;
   --caret: #9dbaff;
@@ -86,6 +88,7 @@
     --disabled-surface: #2a2a28;
     --disabled-text: #a0a09c;
     --skeleton: #2e2e2c;
+    --mention-surface: #26324d;
     --selection: #3a548f;
     --selection-text: #ffffff;
     --caret: #9dbaff;
@@ -141,6 +144,20 @@
   --sheet-measure: 65ch;
   --panel-width: 18rem;
   --entity-panel-width: 18rem;
+  --sheet-size: 1.125rem;
+}
+
+/* Preferencia `sheetFontSize`, en rem para respetar el zoom y el tamaño de letra del navegador. */
+[data-sheet-size="small"] {
+  --sheet-size: 1rem;
+}
+
+[data-sheet-size="large"] {
+  --sheet-size: 1.3125rem;
+}
+
+[data-sheet-size="xlarge"] {
+  --sheet-size: 1.5rem;
 }
 
 [data-sheet-font="sans"] {
@@ -150,7 +167,7 @@
 @layer components {
   .sheet-text {
     font-family: var(--font-sheet);
-    font-size: 1.125rem;
+    font-size: var(--sheet-size);
     line-height: 1.7;
     overflow-wrap: break-word;
     white-space: pre-wrap;
@@ -178,6 +195,25 @@
 
   .sheet-text hr.ProseMirror-selectednode {
     outline: 2px solid var(--focus);
+  }
+
+  /* Menciones: se ven como texto normal. Subrayado al pasar el ratón, y punteado si falta la ficha. */
+  .sheet-text .mention:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .sheet-text .mention[data-missing] {
+    text-decoration: underline dotted;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.2em;
+  }
+
+  /* Preferencia «Resaltar menciones». */
+  [data-highlight-mentions] .sheet-text .mention {
+    background: var(--mention-surface);
+    border-radius: 0.2em;
+    box-decoration-break: clone;
   }
 
   /* Indicio de dónde escribir en una escena vacía. */

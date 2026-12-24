@@ -1,13 +1,30 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_PREFERENCES, MODES, PALETTES, resolvePreferences, SHEET_FONTS, updatePreferencesSchema,
+  DEFAULT_PREFERENCES, MODES, PALETTES, resolvePreferences, SHEET_FONT_SIZES, SHEET_FONTS, updatePreferencesSchema,
 } from "./schemas";
 
 describe("valores por defecto", () => {
-  it("modo claro, paleta otoñal, letra con serifa y los dos paneles abiertos", () => {
+  it("modo claro, paleta otoñal, letra con serifa, los dos paneles abiertos y las menciones sin resaltar", () => {
     expect(DEFAULT_PREFERENCES).toEqual({
       mode: "light", palette: "autumn", sheetFont: "serif", structurePanelCollapsed: false, entityPanelCollapsed: false,
+      highlightMentions: false, sheetFontSize: "normal", hideSceneTitles: false,
     });
+  });
+
+  it("sheetFontSize admite cuatro tamaños y hideSceneTitles solo booleanos", () => {
+    expect([...SHEET_FONT_SIZES]).toEqual(["small", "normal", "large", "xlarge"]);
+    for (const sheetFontSize of SHEET_FONT_SIZES) expect(updatePreferencesSchema.safeParse({ sheetFontSize }).success).toBe(true);
+    expect(updatePreferencesSchema.safeParse({ sheetFontSize: "huge" }).success).toBe(false);
+    expect(updatePreferencesSchema.safeParse({ hideSceneTitles: true }).success).toBe(true);
+    expect(updatePreferencesSchema.safeParse({ hideSceneTitles: "true" }).success).toBe(false);
+    expect(resolvePreferences({ sheetFontSize: "huge", hideSceneTitles: 1 })).toEqual(DEFAULT_PREFERENCES);
+  });
+
+  it("highlightMentions se acepta en el PATCH solo como booleano", () => {
+    expect(updatePreferencesSchema.safeParse({ highlightMentions: true }).success).toBe(true);
+    expect(updatePreferencesSchema.safeParse({ highlightMentions: "sí" }).success).toBe(false);
+    expect(resolvePreferences({ highlightMentions: true }).highlightMentions).toBe(true);
+    expect(resolvePreferences({ highlightMentions: 1 }).highlightMentions).toBe(false);
   });
 
   it("cada valor por defecto es de su lista", () => {

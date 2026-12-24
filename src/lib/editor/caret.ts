@@ -17,6 +17,13 @@ export function caretPosition(doc: DocLike, at: CaretAt): number | "start" | "en
   return start + 1 + Math.min(Math.max(0, at.offset), size);
 }
 
+/**
+ * De caracteres vistos a posiciones del editor: cada mención ocupa una sola, mida lo que mida su nombre.
+ * `mentions`: el largo del nombre de las menciones que quedan antes del punto.
+ */
+export const positionOffset = (characters: number, mentions: readonly number[]) =>
+  characters - mentions.reduce((total, length) => total + length - 1, 0);
+
 /** El sitio del texto bajo el cursor del ratón. `root` es el elemento cuyos hijos son los bloques. */
 export function caretFromPoint(root: Element, x: number, y: number): CaretAt {
   let node: Node | null = null;
@@ -35,5 +42,15 @@ export function caretFromPoint(root: Element, x: number, y: number): CaretAt {
   const before = document.createRange();
   before.setStart(root.children[block], 0);
   before.setEnd(node, offset);
-  return { block, offset: before.toString().length };
+  // Una mención tocada en parte cuenta entera: el cursor queda detrás de ella.
+  const mentions = [...root.children[block].querySelectorAll("[data-mention]")].filter((m) => before.intersectsNode(m));
+  let characters = before.toString().length;
+  const last = mentions.at(-1);
+  if (last?.contains(node)) {
+    const inside = document.createRange();
+    inside.setStart(last, 0);
+    inside.setEnd(node, offset);
+    characters += (last.textContent?.length ?? 0) - inside.toString().length;
+  }
+  return { block, offset: positionOffset(characters, mentions.map((m) => m.textContent?.length ?? 0)) };
 }

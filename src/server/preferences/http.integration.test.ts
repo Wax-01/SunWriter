@@ -85,6 +85,22 @@ describe("API de preferencias", () => {
     });
   });
 
+  it("highlightMentions se guarda por PATCH y vuelve en la lectura", async () => {
+    const account = await newAccount();
+    const res = await h.update(req("PATCH", { highlightMentions: true }, { cookie: account.cookie }));
+    expect(res.status).toBe(200);
+    expect(await json(await h.get(req("GET", undefined, { cookie: account.cookie })))).toEqual({ ...DEFAULT_PREFERENCES, highlightMentions: true });
+  });
+
+  it("sheetFontSize y hideSceneTitles se guardan por PATCH y vuelven en la lectura", async () => {
+    const account = await newAccount();
+    const res = await h.update(req("PATCH", { sheetFontSize: "xlarge", hideSceneTitles: true }, { cookie: account.cookie }));
+    expect(res.status).toBe(200);
+    expect(await json(await h.get(req("GET", undefined, { cookie: account.cookie })))).toEqual({
+      ...DEFAULT_PREFERENCES, sheetFontSize: "xlarge", hideSceneTitles: true,
+    });
+  });
+
   it("valores o campos desconocidos y cuerpo vacío: 400 invalid_input con un error por campo, y no guarda nada", async () => {
     const before = await json(await h.get(req("GET", undefined, { cookie: alice.cookie })));
     const bad = await h.update(req("PATCH", { palette: "violeta", mode: "dark", foo: 1, structurePanelCollapsed: "sí" }, { cookie: alice.cookie }));

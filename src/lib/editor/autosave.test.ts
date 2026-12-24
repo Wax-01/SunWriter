@@ -6,12 +6,13 @@ import {
   clearDrafts, createSaverRegistry, createSceneSaver, DRAFT_DELAY, RETRY_DELAYS, SAVE_DELAY, SAVE_MAX_WAIT, savePendingForLogout,
   type SaverDeps,
 } from "./autosave";
-import { createMemoryDraftStore, DRAFT_TIMEOUT, draftKey, TIMED_OUT, within, type Draft, type DraftStore } from "./drafts";
+import { createMemoryDraftStore, decideRecovery, DRAFT_TIMEOUT, draftKey, TIMED_OUT, within, type Draft, type DraftStore } from "./drafts";
 
 const doc = (text: string): DocNode => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const ok = <T>(data: T): ApiResult<T> => ({ ok: true, data });
 const fail = <T>(status: number, code: string, extra: object = {}): ApiResult<T> => ({ ok: false, error: { status, code, ...extra } });
-const saved = (version: number) => ok<SavedContent>({ version, wordCount: 1, updatedAt: "2026-12-22T00:00:00.000Z" });
+const saved = (version: number, ignoredMentions: string[] = []) =>
+  ok<SavedContent>({ version, wordCount: 1, updatedAt: "2026-12-22T00:00:00.000Z", ignoredMentions });
 const scene = (content: DocNode, version: number) => ok({ content, version, word_count: 1 } as Scene);
 
 function setup(online = { value: true }) {
@@ -49,7 +50,7 @@ describe("ritmo del autoguardado", () => {
     await wait(1);
     expect(api.saveContent).toHaveBeenCalledExactlyOnceWith("s1", doc("Hola"), 1);
     expect(saver.getState()).toMatchObject({ status: "saved", dirty: false });
-    expect(onSaved).toHaveBeenCalledWith("s1", { version: 2, wordCount: 1 });
+    expect(onSaved).toHaveBeenCalledWith("s1", { version: 2, wordCount: 1, ignoredMentions: [] });
   });
 
   it("si no se para de escribir, guarda como mucho cada 10 s", async () => {
@@ -84,6 +85,35 @@ describe("ritmo del autoguardado", () => {
     expect(api.saveContent).toHaveBeenCalledTimes(1);
     await wait(SAVE_MAX_WAIT);
     expect(api.saveContent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("menciones", () => {
+  const mentioning = (label: string): DocNode => ({
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "mention", attrs: { id: "x", label } }] }],
+  });
+
+  it("entrega las que el servidor ignoró", async () => {
+    const { api, saver, type, onSaved } = setup();
+    api.saveContent.mockResolvedValueOnce(saved(2, ["abc"]));
+    type("Hola");
+    await saver.flush();
+    expect(onSaved).toHaveBeenCalledWith("s1", { version: 2, wordCount: 1, ignoredMentions: ["abc"] });
+  });
+
+  it("si el servidor solo difiere en el nombre de una mención, no hay conflicto", async () => {
+    const { api, saver } = setup();
+    api.saveContent.mockResolvedValueOnce(fail(409, "version_conflict"));
+    api.getScene.mockResolvedValueOnce(scene(mentioning("Ana María"), 2));
+    saver.change(() => mentioning("Ana"));
+    await saver.flush();
+    expect(saver.getState()).toMatchObject({ status: "saved", dirty: false, conflict: null });
+  });
+
+  it("una copia local que solo cambia el nombre no se recupera ni choca: ya está en el servidor", () => {
+    const draft: Draft = { key: "k", userId: "u1", sceneId: "s1", tabId: "t0", baseVersion: 1, content: mentioning("Ana"), updatedAt: 1 };
+    expect(decideRecovery([draft], { content: mentioning("Ana María"), version: 3 })).toEqual({ action: "none", obsolete: [draft] });
   });
 });
 
@@ -175,7 +205,7 @@ describe("fallos", () => {
   });
 
   it("409 porque se perdió la respuesta de este guardado: adopta la versión y sigue", async () => {
-    const { api, saver, type, stored } = setup();
+    const { api, saver, type, stored, onSaved } = setup();
     api.saveContent.mockResolvedValue(fail(409, "version_conflict"));
     api.getScene.mockResolvedValue(scene(doc("Hola"), 2));
     type("Hola");
@@ -183,6 +213,8 @@ describe("fallos", () => {
     expect(saver.getState()).toMatchObject({ status: "saved", dirty: false, conflict: null });
     expect(saver.version()).toBe(2);
     expect(await stored()).toEqual([]);
+    // Al leer la escena no constan las menciones ignoradas: quien escucha tiene que mirar la lista.
+    expect(onSaved).toHaveBeenCalledWith("s1", { version: 2, wordCount: 1, ignoredMentions: undefined });
   });
 
   it("409 porque se perdió la respuesta de un envío anterior: reenvía lo nuevo sobre esa versión", async () => {

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, DotsThreeVertical, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
+import { ArrowLeft, DotsThreeVertical, Highlighter, IdentificationCard, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill } from "@/i18n/format";
@@ -15,8 +15,13 @@ import { hasUnsupportedContent, prepareOverwrite, saveAsNewScene } from "@/lib/e
 import { decideRecovery, liveTabs, TIMED_OUT, within } from "@/lib/editor/drafts";
 import type { CaretAt } from "@/lib/editor/caret";
 import { mayTakeFocus } from "@/lib/editor/focus";
-import { NO_FAILED_RENAMES, withFailure, withoutFailure } from "@/lib/editor/renames";
-import { flatScenes, initialSceneId, neighborAfterDelete, patchScene } from "@/lib/editor/outline";
+import {
+  NO_FAILED_RENAMES, NO_PENDING_TITLES, settled, withFailure, withoutFailure, withPending, withTitles,
+} from "@/lib/editor/renames";
+import { createMentionStore } from "@/lib/editor/mention-store";
+import { mentionedIds } from "@/lib/editor/mentions";
+import { addScene, flatScenes, initialSceneId, neighborAfterDelete, patchScene } from "@/lib/editor/outline";
+import { entitiesApi } from "@/lib/entities/client";
 import { moveTo, neighborsForMove } from "@/lib/editor/reorder";
 import { manuscriptApi, type DocNode, type Outline, type Preferences } from "@/lib/manuscript/client";
 import { countWords, docToText } from "@/server/manuscript/content";
@@ -28,7 +33,9 @@ import { Toast } from "../Toast";
 import { LogoutButton } from "../auth/LogoutButton";
 import { ConflictPanel } from "./ConflictPanel";
 import { DocPreview } from "./DocPreview";
-import { SceneFlow, SceneSkeleton, type SceneText } from "./SceneFlow";
+import { EntityPanel } from "./EntityPanel";
+import { MentionProvider, useMentionState } from "./mentions";
+import { paperClasses, SceneFlow, SceneSkeleton, type SceneText } from "./SceneFlow";
 import { SaveStatus, useSaverState } from "./SaveStatus";
 import { getDraftStore, getRegistry, getTabId, isSignedOutElsewhere, leaveKeepingDrafts, onSceneSaved, onSignedOutChange } from "./session";
 import { Sheet } from "./Sheet";
@@ -74,6 +81,8 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
   const [editingId, setEditingId] = useState<string | null>(null);
   const [view, setView] = useState<"structure" | "trash">("structure");
   const [font, setFont] = useState(initialPreferences.sheetFont);
+  const [fontSize, setFontSize] = useState(initialPreferences.sheetFontSize);
+  const [hideTitles, setHideTitles] = useState(initialPreferences.hideSceneTitles);
   const [collapsed, setCollapsed] = useState(initialPreferences.structurePanelCollapsed);
   /** Solo en pantallas estrechas: el panel empieza cerrado y no se guarda en la cuenta. */
   const [overlay, setOverlay] = useState(false);
@@ -83,14 +92,31 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
   const [resolving, setResolving] = useState(false);
   /** Títulos que no se pudieron guardar: lo escrito sigue a mano hasta que se guarden o se descarten. */
   const [failedRenames, setFailedRenames] = useState(NO_FAILED_RENAMES);
+  /** Títulos escritos que aún no confirmó el servidor: se enseñan ya, encima de la estructura. */
+  const [pendingTitles, setPendingTitles] = useState(NO_PENDING_TITLES);
   /** Escenas con el borrado en camino: no se puede escribir en ellas, porque ese texto se perdería. */
   const [locked, setLocked] = useState<ReadonlySet<string>>(new Set());
   /** Lo leído de cada escena, para mostrarlas seguidas. */
   const [texts, setTexts] = useState<Readonly<Record<string, SceneText>>>({});
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
   const signedOut = useSyncExternalStore(onSignedOutChange, isSignedOutElsewhere, () => false);
+  const [mentionStore] = useState(() => createMentionStore(entitiesApi, projectId));
+  const mentionState = useMentionState(mentionStore);
+  /** Las menciones de la escena abierta. */
+  const [mentions, setMentions] = useState<{ sceneId: string; ids: string[] } | null>(null);
+  /** La ficha elegida; `turn` cambia cada vez que se vuelve a pedir. */
+  const [entity, setEntity] = useState<{ id: string | null; turn: number }>({ id: null, turn: 0 });
+  const [entityCollapsed, setEntityCollapsed] = useState(initialPreferences.entityPanelCollapsed);
+  /** Como `overlay`, para el panel de la ficha. */
+  const [entityOverlay, setEntityOverlay] = useState(false);
+  const [highlight, setHighlight] = useState(initialPreferences.highlightMentions);
+  const entityToggle = useRef<HTMLButtonElement>(null);
+  const entityPanel = useRef<HTMLDivElement>(null);
+  /** Adónde vuelve el foco al cerrar el panel de la ficha superpuesto. */
+  const returnFocus = useRef<HTMLElement | null>(null);
 
   const fontName = useId();
+  const sizeName = useId();
   const loadKey = useRef(0);
   const changes = useRef<Promise<unknown>>(Promise.resolve());
   /** Creaciones de las que no se sabe si llegaron, y si falta ver la estructura tras un cambio así. */
@@ -99,11 +125,11 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
   const deleting = useRef(new Set<string>());
   /** Los títulos fallidos al día: «Reintentar» lee el suyo cuando le toca, no cuando se pulsó. */
   const failedRenamesNow = useRef(NO_FAILED_RENAMES);
+  const pendingTitlesNow = useRef(NO_PENDING_TITLES);
+  const renameTurn = useRef(0);
   /** Se entró en una escena desde el texto: dónde dejar el cursor cuando su hoja esté lista. */
   const entry = useRef<{ sceneId: string; at: CaretAt } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  /** La estructura tal como la confirmó el servidor, sin los cambios que se enseñan por adelantado. */
-  const confirmed = useRef(initialOutline);
   /** Cambios hechos en la hoja, para saber si se siguió escribiendo mientras llegaba una respuesta. */
   const typed = useRef(0);
   const openIdNow = useRef(openId);
@@ -126,7 +152,6 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
     const result = await manuscriptApi.getOutline(projectId);
     if (result.ok) {
       setOutline(result.data);
-      confirmed.current = result.data;
       staleOutline.current = false;
     } else if (result.error.status === 404) window.location.reload(); // el libro ya no existe
     else setNotice(explain(result.error));
@@ -213,6 +238,7 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
       });
       rememberText(openId, { content, version: scene.version() });
       setWords({ sceneId: openId, count: countWords(docToText(content)) });
+      setMentions({ sceneId: openId, ids: mentionedIds(content) });
     };
 
     async function open(sceneId: string) {
@@ -281,13 +307,24 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
 
   useEffect(
     () =>
-      onSceneSaved((sceneId, saved) =>
+      onSceneSaved((sceneId, saved) => {
+        // Sin la lista de ignoradas (un guardado propio confirmado al leer la escena) se piden las fichas.
+        if (saved.ignoredMentions) mentionStore.addIgnored(saved.ignoredMentions);
+        else void mentionStore.reload();
         setOutline((o) =>
           patchScene(o, sceneId, { version: saved.version, word_count: saved.wordCount, updated_at: new Date().toISOString() }),
-        ),
-      ),
-    [],
+        );
+      }),
+    [mentionStore],
   );
+
+  // Las fichas se piden al abrir el libro y al volver a la pestaña: pudieron cambiar en otra parte.
+  useEffect(() => {
+    void mentionStore.reload();
+    const onVisible = () => document.visibilityState === "visible" && void mentionStore.reload();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [mentionStore]);
 
   // Next conserva oculta la página al salir: al volver se pide la estructura de nuevo, y no quedan diálogos abiertos.
   const shownBefore = useRef(false);
@@ -300,6 +337,7 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
       setConfirm(null);
       setUndo(null);
       setOverlay(false);
+      setEntityOverlay(false);
       setNotice(null);
     },
     [],
@@ -311,17 +349,25 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
     mobileToggle.current?.focus();
   }, []);
 
+  const closeEntityOverlay = useCallback(() => {
+    setEntityOverlay(false);
+    const back = returnFocus.current;
+    if (back?.isConnected && back !== document.body) back.focus();
+    else entityToggle.current?.focus();
+  }, []);
+
   useEffect(() => {
-    if (!overlay) return;
+    if (!overlay && !entityOverlay) return;
     function onKeyDown(event: KeyboardEvent) {
       // Un menú o un diálogo abiertos se quedan con su Escape.
       if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(":popover-open, dialog[open]")) return;
-      // El botón de estrecho no se ve en escritorio: ahí Escape no hace nada.
-      if (mobileToggle.current?.offsetParent) closeOverlay();
+      // Los botones de estrecho no se ven donde el panel es fijo: ahí Escape no hace nada.
+      if (entityOverlay && entityToggle.current?.offsetParent) closeEntityOverlay();
+      else if (overlay && mobileToggle.current?.offsetParent) closeOverlay();
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [overlay, closeOverlay]);
+  }, [overlay, closeOverlay, entityOverlay, closeEntityOverlay]);
 
   async function savePreference(patch: Partial<Preferences>) {
     const result = await manuscriptApi.updatePreferences(patch);
@@ -334,16 +380,58 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
     void savePreference({ structurePanelCollapsed: !collapsed });
   }
 
+  /** Los dos paneles superpuestos nunca están abiertos a la vez. */
+  function showOverlay(open: boolean) {
+    setOverlay(open);
+    if (open) setEntityOverlay(false);
+  }
+
   function toggleOverlay() {
     setView("structure");
-    setOverlay(!overlay);
+    showOverlay(!overlay);
     if (!overlay) requestAnimationFrame(() => panel.current?.focus());
   }
 
+  function showEntityOverlay() {
+    // Con la ficha ya abierta el foco está dentro de ella: se conserva el sitio de donde se vino.
+    const focused = document.activeElement as HTMLElement | null;
+    // Lo de la estructura superpuesta se oculta ahora mismo: no sirve para volver, se usa el botón de la ficha.
+    if (!entityPanel.current?.contains(focused)) returnFocus.current = overlay && panel.current?.contains(focused) ? null : focused;
+    setOverlay(false);
+    setEntityOverlay(true);
+    requestAnimationFrame(() => entityPanel.current?.focus());
+  }
+
+  function toggleEntityPanel() {
+    setEntityCollapsed(!entityCollapsed);
+    if (entityCollapsed) setEntity((e) => ({ ...e, turn: e.turn + 1 }));
+    void savePreference({ entityPanelCollapsed: !entityCollapsed });
+  }
+
+  function toggleEntityOverlay() {
+    if (entityOverlay) return closeEntityOverlay();
+    setEntity((e) => ({ ...e, turn: e.turn + 1 }));
+    showEntityOverlay();
+  }
+
+  // Activar una mención. Se lee lo último por una referencia: el editor guarda la función con la que se montó.
+  const activateNow = useRef<(id: string) => void>(() => {});
+  useLayoutEffect(() => {
+    activateNow.current = (id) => {
+      setEntity((e) => ({ id, turn: e.turn + 1 }));
+      // Donde tapa el texto, el foco pasa al panel; donde es fijo, sigue en el texto.
+      if (entityToggle.current?.offsetParent) showEntityOverlay();
+      else if (entityCollapsed) toggleEntityPanel();
+    };
+  });
+  const activate = useCallback((id: string) => activateNow.current(id), []);
+
   // --- Estructura ------------------------------------------------------------------------
-  const sceneTitle = (id: string) => flatScenes(outline).find((s) => s.id === id)?.title || t.structure.untitledScene;
+  /** Lo que se ve: la estructura con los títulos en camino. */
+  const shownOutline = withTitles(outline, pendingTitles);
+  const sceneTitle = (id: string) => flatScenes(shownOutline).find((s) => s.id === id)?.title || t.structure.untitledScene;
   const targetTitle = ({ kind, id }: Target) =>
-    kind === "scene" ? sceneTitle(id) : outline.chapters.find((c) => c.id === id)?.title || t.structure.untitledChapter;
+    kind === "scene" ? sceneTitle(id) : shownOutline.chapters.find((c) => c.id === id)?.title || t.structure.untitledChapter;
   const scenesOf = ({ kind, id }: Target) =>
     kind === "scene" ? [id] : (outline.chapters.find((c) => c.id === id)?.scenes.map((s) => s.id) ?? []);
 
@@ -383,11 +471,14 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
       failed(result.error, true);
       return reloadOutline();
     }
+    // Lo que devolvió la creación basta para enseñarla ya; la estructura se confirma después, sin salir de la fila.
+    setOutline((o) => addScene(o, result.data));
+    if (stayedPut(asked)) {
+      const free = focusIsFree(asked.from); // antes de cambiar de escena, que quita la hoja
+      select(result.data.id);
+      if (free) setEditingId((current) => current ?? result.data.id);
+    } else setNotice(t.structure.sceneAdded);
     await reloadOutline();
-    if (!stayedPut(asked)) return setNotice(t.structure.sceneAdded);
-    const free = focusIsFree(asked.from); // antes de cambiar de escena, que quita la hoja
-    select(result.data.id);
-    if (free) setEditingId((current) => current ?? result.data.id);
   }
 
   const forgetRename = (id: string) => {
@@ -395,27 +486,33 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
     setFailedRenames(failedRenamesNow.current);
   };
 
-  async function rename(kind: Kind, id: string, title: string) {
-    const known = confirmed.current;
-    const previous =
-      kind === "scene" ? flatScenes(known).find((s) => s.id === id)?.title : known.chapters.find((c) => c.id === id)?.title;
-    const retitle = (value: string) =>
-      setOutline((o) =>
-        kind === "scene"
-          ? patchScene(o, id, { title: value })
-          : { ...o, chapters: o.chapters.map((c) => (c.id === id ? { ...c, title: value } : c)) },
-      );
-    retitle(title);
+  const keepPending = (next: typeof NO_PENDING_TITLES) => {
+    pendingTitlesNow.current = next;
+    setPendingTitles(next);
+  };
+
+  /** El título se ve ya, aunque el envío tenga que esperar su turno. Devuelve cuál es. */
+  function showTitle(kind: Kind, id: string, title: string) {
+    const turn = ++renameTurn.current;
+    keepPending(withPending(pendingTitlesNow.current, id, { kind, title, turn }));
+    return turn;
+  }
+
+  async function rename(kind: Kind, id: string, title: string, turn: number) {
+    const retitle = (o: Outline) =>
+      kind === "scene"
+        ? patchScene(o, id, { title })
+        : { ...o, chapters: o.chapters.map((c) => (c.id === id ? { ...c, title } : c)) };
     const result = await (kind === "scene" ? manuscriptApi.renameScene(id, title) : manuscriptApi.renameChapter(id, title));
     if (result.ok) {
-      confirmed.current =
-        kind === "scene"
-          ? patchScene(confirmed.current, id, { title })
-          : { ...confirmed.current, chapters: confirmed.current.chapters.map((c) => (c.id === id ? { ...c, title } : c)) };
+      setOutline(retitle);
       forgetRename(id);
-    } else {
-      if (outcomeUnknown(result.error)) staleOutline.current = true;
-      retitle(previous ?? ""); // no se enseña como guardado lo que no consta
+    } else if (outcomeUnknown(result.error)) staleOutline.current = true;
+    // Con un título posterior de la misma fila en camino, manda ese: ni se avisa ni se reabre con el viejo.
+    const superseded = pendingTitlesNow.current.get(id)?.turn !== turn;
+    // Si falló deja de verse: no se enseña como guardado lo que no consta.
+    keepPending(settled(pendingTitlesNow.current, id, turn));
+    if (!result.ok && !superseded) {
       // El campo se reabre una vez, si la persona sigue en la fila y no escribe otro título; el aviso se queda siempre.
       if (!failedRenamesNow.current.has(id) && focusIsFree(rowElement("data-row-head", id))) {
         setEditingId((current) => current ?? id);
@@ -504,7 +601,7 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
       // La papelera toma el foco al abrirse: solo si la persona no se fue a otra cosa.
       if (stayedPut(asked) && focusIsFree()) {
         setView("trash");
-        setOverlay(true);
+        showOverlay(true);
       }
       return;
     }
@@ -596,6 +693,14 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
     : save.status === "rejected" ? t.problem.tooLarge
     : null;
 
+  const missing =
+    ready && mentions?.sceneId === ready.sceneId ? mentions.ids.filter((id) => mentionStore.lookup(id, "").missing).length : 0;
+  // `mentionState` cambia con la lista: así la cuenta se rehace.
+  const missingText =
+    mentionState.status === "loading" || missing === 0 ? null
+    : missing === 1 ? t.mentions.missingOne
+    : fill(t.mentions.missingOther, { n: missing });
+
   const sheet = current && (
     <div className="flex flex-col gap-4">
       {current.kind === "waiting" && (
@@ -653,7 +758,11 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
                 onLeave={leaveSheet}
                 dict={t.sheet}
                 onWords={(n) => setWords({ sceneId: ready.sceneId, count: n })}
+                onMentions={(ids) => setMentions({ sceneId: ready.sceneId, ids })}
                 onType={() => typed.current++}
+                mentionsDict={t.mentions}
+                errors={dict.errors}
+                onNotice={setNotice}
               />
             )
           )}
@@ -663,8 +772,9 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
   );
 
   return (
-    <div data-sheet-font={font} className="flex h-dvh flex-col">
-      <header className="flex items-center gap-1 border-b border-divider px-2 py-1.5 sm:gap-2">
+    <MentionProvider value={{ store: mentionStore, activate, unavailable: t.mentions.unavailable }}>
+    <div data-sheet-font={font} data-sheet-size={fontSize} data-highlight-mentions={highlight || undefined} className="flex h-dvh flex-col">
+      <header className="flex items-center border-b border-divider px-1 py-1.5 sm:gap-2 sm:px-2">
         <button
           ref={mobileToggle}
           type="button"
@@ -695,7 +805,7 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
             // En estrecho la papelera puede estar elegida pero cerrada: entonces se vuelve a abrir.
             const visible = view === "trash" && (overlay || !mobileToggle.current?.offsetParent);
             setView(visible ? "structure" : "trash");
-            setOverlay(!visible);
+            showOverlay(!visible);
           }}
           aria-pressed={view === "trash"}
           className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet aria-pressed:bg-sheet sm:px-2"
@@ -712,6 +822,38 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
             <SaveStatus status={save.status} dict={t.status} />
           </>
         )}
+        <button
+          type="button"
+          onClick={() => {
+            setHighlight(!highlight);
+            void savePreference({ highlightMentions: !highlight });
+          }}
+          aria-pressed={highlight}
+          aria-label={t.mentions.highlight}
+          title={t.mentions.highlight}
+          className={`${iconButton} aria-pressed:bg-divider`}
+        >
+          <Highlighter aria-hidden="true" size={20} />
+        </button>
+        <button
+          ref={entityToggle}
+          type="button"
+          onClick={toggleEntityOverlay}
+          aria-expanded={entityOverlay}
+          aria-label={entityOverlay ? t.entityPanel.hide : t.entityPanel.show}
+          className={`${iconButton} xl:hidden`}
+        >
+          <IdentificationCard aria-hidden="true" size={20} />
+        </button>
+        <button
+          type="button"
+          onClick={toggleEntityPanel}
+          aria-expanded={!entityCollapsed}
+          aria-label={entityCollapsed ? t.entityPanel.show : t.entityPanel.hide}
+          className={`${iconButton} max-xl:hidden`}
+        >
+          <IdentificationCard aria-hidden="true" size={20} />
+        </button>
         <Menu label={t.menu} trigger={<DotsThreeVertical aria-hidden="true" size={20} weight="bold" />}>
           {() => (
             <div className="flex flex-col gap-3 p-2">
@@ -734,6 +876,34 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
                   </label>
                 ))}
               </fieldset>
+              <fieldset className="flex flex-col gap-1">
+                <legend className="text-sm font-medium">{t.sizeLabel}</legend>
+                {(["small", "normal", "large", "xlarge"] as const).map((value) => (
+                  <label key={value} className="flex min-h-9 items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name={sizeName}
+                      checked={fontSize === value}
+                      onChange={() => {
+                        setFontSize(value);
+                        void savePreference({ sheetFontSize: value });
+                      }}
+                    />
+                    {t.sizes[value]}
+                  </label>
+                ))}
+              </fieldset>
+              <label className="flex min-h-9 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={hideTitles}
+                  onChange={() => {
+                    setHideTitles(!hideTitles);
+                    void savePreference({ hideSceneTitles: !hideTitles });
+                  }}
+                />
+                {t.hideSceneTitles}
+              </label>
               <LogoutButton lang={lang} userId={userId} dict={dict.projects} errors={dict.errors} />
             </div>
           )}
@@ -766,7 +936,7 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
             />
           ) : (
             <Structure
-              outline={outline}
+              outline={shownOutline}
               openId={openId}
               editingId={editingId}
               liveWords={words}
@@ -778,10 +948,14 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
                   document.getElementById("main")?.focus();
                 }
               }}
-              draftTitles={failedRenames}
+              // Con otro título en camino, el campo se abre con ese y no con el que falló antes.
+              draftTitles={new Map([...failedRenames].filter(([id]) => !pendingTitles.has(id)))}
               onEdit={setEditingId}
               onCancelRename={forgetRename}
-              onRename={(kind, id, title) => inOrder(() => rename(kind, id, title))}
+              onRename={(kind, id, title) => {
+                const turn = showTitle(kind, id, title);
+                inOrder(() => rename(kind, id, title, turn));
+              }}
               onCreateChapter={() => {
                 const asked = askedNow();
                 create(() => createChapter(asked));
@@ -818,7 +992,9 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
                       // Si el campo acaba de enviar otro título, va antes en la fila: aquí se lee lo que quede.
                       inOrder(async () => {
                         const latest = failedRenamesNow.current.get(failure.id);
-                        if (latest) await rename(latest.kind, latest.id, latest.title);
+                        // Si hay uno más nuevo en camino, reintentar el viejo lo pisaría.
+                        if (!latest || pendingTitlesNow.current.has(latest.id)) return;
+                        await rename(latest.kind, latest.id, latest.title, showTitle(latest.kind, latest.id, latest.title));
                       });
                     }}
                     className="min-h-9 rounded-control border border-border bg-sheet px-3"
@@ -866,22 +1042,38 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
                 )}
               </div>
             )}
-            <div className="xl:pr-(--entity-panel-width)">
-              <div ref={setToolbar} className="mx-auto min-h-9 w-full max-w-[calc(var(--sheet-measure)*1.25)]" />
-            </div>
+            <div ref={setToolbar} className="mx-auto min-h-9 w-full max-w-[calc(var(--sheet-measure)*1.25)]" />
+            <p role="status" className="mx-auto w-full max-w-[calc(var(--sheet-measure)*1.25)] text-sm text-text-muted">
+              {missingText}
+            </p>
           </div>
-          {/* A la derecha, sitio reservado para el panel de la ficha. */}
-          <div ref={scroller} data-flow-scroll className="min-h-0 flex-1 overflow-y-auto bg-desk px-2 py-3 sm:px-4 sm:py-6 xl:pr-(--entity-panel-width)">
-            <div className="mx-auto flex w-full max-w-[calc(var(--sheet-measure)*1.25)] flex-col gap-12 rounded-sheet border border-divider bg-sheet px-5 pt-6 pb-[40dvh] sm:px-12 sm:pt-10">
-              {!openId && <p className="text-base text-text-muted">{hasScenes ? t.sheet.pickScene : t.sheet.noScenes}</p>}
+          <div ref={scroller} data-flow-scroll className="min-h-0 flex-1 overflow-y-auto bg-desk px-2 py-3 sm:px-4 sm:py-6">
+            {/* El espacio libre del final va una sola vez, al acabar el libro. */}
+            <div className="mx-auto flex w-full max-w-[calc(var(--sheet-measure)*1.25)] flex-col gap-6 pb-[40dvh]">
+              {!openId && <p className={`${paperClasses} text-base text-text-muted`}>{hasScenes ? t.sheet.pickScene : t.sheet.noScenes}</p>}
               {/* La abierta no está en la estructura (se borró en otro lugar, o la dirección es de otro libro). */}
-              {openId && !openInOutline && (sheet ?? <SceneSkeleton label={t.sheet.loading} />)}
-              <SceneFlow outline={outline} openId={openId} texts={texts} dict={t} explain={explain} onText={rememberText} onEnter={enter}>
+              {openId && !openInOutline && <div className={paperClasses}>{sheet ?? <SceneSkeleton label={t.sheet.loading} />}</div>}
+              <SceneFlow outline={shownOutline} openId={openId} texts={texts} hideTitles={hideTitles} liveWords={words} dict={t} explain={explain} onText={rememberText} onEnter={enter}>
                 {sheet}
               </SceneFlow>
             </div>
           </div>
         </main>
+
+        <div
+          ref={entityPanel}
+          role="complementary"
+          aria-label={t.entityPanel.title}
+          tabIndex={-1}
+          // Como el de la estructura: superpuesto, se cierra si el foco sale de él.
+          onBlur={(event) => {
+            const next = event.relatedTarget;
+            if (next && !event.currentTarget.contains(next) && next !== entityToggle.current) setEntityOverlay(false);
+          }}
+          className={`${entityOverlay ? "flex" : "hidden"} ${entityCollapsed ? "xl:hidden" : "xl:flex"} absolute inset-y-0 right-0 z-20 w-(--entity-panel-width) max-w-[85vw] flex-col overflow-y-auto border-l border-divider bg-surface xl:static xl:z-auto xl:max-w-none xl:shrink-0`}
+        >
+          <EntityPanel entityId={entity.id} turn={entity.turn} dict={t} errors={dict.errors} onClose={closeEntityOverlay} />
+        </div>
       </div>
 
       <ConfirmDialog
@@ -915,5 +1107,6 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
         />
       )}
     </div>
+    </MentionProvider>
   );
 }
