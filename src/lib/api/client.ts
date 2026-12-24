@@ -21,6 +21,12 @@ export function parseRetryAfter(value: string | null): number | undefined {
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
+/** En el segundo paso del ingreso, `details` es un objeto con los intentos que quedan. */
+function readAttemptsLeft(details: unknown): number | undefined {
+  const value = (details as { attemptsLeft?: unknown } | null | undefined)?.attemptsLeft;
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
 /** Lee `{ error: { code, message, details? } }`. Si la respuesta no tiene esa forma, el código es `unknown`. */
 export async function readApiError(res: Response): Promise<ApiError> {
   const base: ApiError = { status: res.status, code: "unknown", retryAfterSeconds: parseRetryAfter(res.headers.get("Retry-After")) };
@@ -43,6 +49,7 @@ export async function readApiError(res: Response): Promise<ApiError> {
           return typeof field === "string" ? [{ field, message: typeof m === "string" ? m : "" }] : [];
         })
       : undefined,
+    attemptsLeft: readAttemptsLeft(details),
   };
 }
 

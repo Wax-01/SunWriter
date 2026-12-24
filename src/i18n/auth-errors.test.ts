@@ -51,6 +51,24 @@ describe.each([
     expect(t.fieldErrors).toEqual({});
   });
 
+  it("tiene texto para cada código de la demo y del 2FA", () => {
+    for (const code of [
+      "demo_expired", "demo_restricted", "already_authenticated", "mfa_required", "invalid_code", "code_reused",
+      "too_many_attempts", "mfa_already_active", "mfa_not_pending", "mfa_not_active",
+    ]) {
+      expect(translateApiError(errors, err({ code, message: "RESPALDO" })).message, code).toBe(errors.api[code as keyof typeof errors.api]);
+    }
+  });
+
+  it("dice cuántos intentos quedan", () => {
+    expect(translateApiError(errors, err({ code: "invalid_code", attemptsLeft: 3 })).message).toBe(
+      `${errors.api.invalid_code} ${fill(errors.attempts.other, { n: 3 })}`,
+    );
+    expect(translateApiError(errors, err({ code: "code_reused", attemptsLeft: 1 })).message).toBe(
+      `${errors.api.code_reused} ${errors.attempts.one}`,
+    );
+  });
+
   it("un código desconocido cae en message y, sin message, en el texto genérico", () => {
     expect(translateApiError(errors, err({ code: "algo_nuevo", message: "Texto del servidor" })).message).toBe("Texto del servidor");
     expect(translateApiError(errors, err({ code: "algo_nuevo" })).message).toBe(errors.api.unknown);

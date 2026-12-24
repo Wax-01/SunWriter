@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { fill } from "@/i18n/format";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import type { ApiError } from "@/i18n/auth-errors";
@@ -10,7 +10,7 @@ import { manuscriptApi, type DocNode, type Outline, type SceneMeta } from "@/lib
 import { Skeleton } from "../Skeleton";
 import { DocPreview } from "./DocPreview";
 import { useSaverState } from "./SaveStatus";
-import { currentRegistry } from "./session";
+import { currentRegistry, isSignedOutElsewhere, onSignedOutChange } from "./session";
 
 /** El texto de una escena tal como se leyó, y de qué versión es. */
 export type SceneText = { content: DocNode; version: number };
@@ -98,6 +98,7 @@ function FlowScene({ scene, known, open, hideTitle, children, dict, explain, onT
   // perderlo, el texto no se mueve ni queda tapado.
   const headingClasses = `flex max-w-full items-center rounded-control text-left text-sm ${hideTitle ? "h-6 bg-sheet" : "min-h-9 break-words"}`;
   const heading = <span className={hideTitle ? "truncate" : undefined}>{title}</span>;
+  const signedOut = useSyncExternalStore(onSignedOutChange, isSignedOutElsewhere, () => false);
   const troubled = save.dirty && save.status !== "pending" && save.status !== "saving";
 
   let shown: ReactNode;
@@ -156,7 +157,7 @@ function FlowScene({ scene, known, open, hideTitle, children, dict, explain, onT
             </button>
           )}
         </h3>
-        {!open && troubled && <span className="shrink-0 text-sm font-medium text-error">{dict.status[save.status]}</span>}
+        {!open && troubled && <span className="shrink-0 text-sm font-medium text-error">{dict.status[signedOut && save.status === "gone" ? "unauthenticated" : save.status]}</span>}
       </div>
       {shown}
     </section>

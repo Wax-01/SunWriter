@@ -74,3 +74,23 @@ describe("apiDownload", () => {
     expect(await apiDownload("/x")).toEqual(network);
   });
 });
+
+describe("apiRequest con los errores del segundo paso y de la demo", () => {
+  const fail = (body: unknown) => vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 401 })));
+
+  it("conserva attemptsLeft cuando details es un objeto", async () => {
+    fail({ error: { code: "invalid_code", message: "m", details: { attemptsLeft: 4 } } });
+    expect(await apiRequest("POST", "/x")).toMatchObject({ ok: false, error: { code: "invalid_code", attemptsLeft: 4 } });
+  });
+
+  it("ignora un attemptsLeft que no es un número", async () => {
+    fail({ error: { code: "invalid_code", details: { attemptsLeft: "4" } } });
+    const result = await apiRequest("POST", "/x");
+    expect(!result.ok && result.error.attemptsLeft).toBeUndefined();
+  });
+
+  it("entrega demo_expired como código", async () => {
+    fail({ error: { code: "demo_expired", message: "La demo venció." } });
+    expect(await apiRequest("PUT", "/x", {})).toMatchObject({ ok: false, error: { status: 401, code: "demo_expired" } });
+  });
+});

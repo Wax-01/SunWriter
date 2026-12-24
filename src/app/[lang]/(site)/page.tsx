@@ -1,11 +1,12 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { ButtonLink } from "@/components/Button";
+import { DemoButton } from "@/components/demo/DemoButton";
 import { Skeleton } from "@/components/Skeleton";
 import { getDictionary, getLocale } from "@/i18n/get-dictionary";
 import { getCurrentSession } from "@/lib/auth/session";
 
-// Landing mínima: el nombre y los enlaces a ingresar y crear cuenta. Con sesión completa lleva a los proyectos.
+// Landing mínima: el nombre, los enlaces a ingresar y crear cuenta y la entrada a la demo. Con sesión completa lleva a los proyectos.
 export default async function HomePage() {
   const dict = await getDictionary();
   return (
@@ -37,6 +38,7 @@ async function Landing() {
           {dict.landing.register}
         </ButtonLink>
       </div>
+      <DemoButton lang={lang} dict={dict.demo} errors={dict.errors} label={dict.demo.start} />
     </div>
   );
 }

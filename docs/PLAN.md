@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-24 (SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
+> Última actualización: 2026-12-24 (SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
 > PDF; SW-8: editor de escenas; SW-10: demo temporal y mantenimiento periódico)
 
 ## Estado de las decisiones
@@ -30,7 +30,7 @@
 | Editor de escenas (UI) | Escenas seguidas en un solo desplazamiento, con una hoja por capítulo; se edita una a la vez (ADR 0010); estructura del libro y menciones con `@` en la v1. Brief en `.impeccable/surfaces/editor-de-escenas.md` | Decidido |
 | Preferencias del usuario | Modo, paleta, letra y tamaño de letra de la hoja, títulos de escenas ocultos, resaltado de menciones y paneles plegados se guardan **en la cuenta**: tabla `user_preferences` (`jsonb` validado con zod), `GET`/`PATCH /api/me/preferences` y `getCurrentPreferences()` para leerlas en el servidor sin parpadeo. Idioma: en una cookie (SW-6). Backend hecho en SW-7 (ADR 0008); UI de la letra de la hoja y del panel de estructura en SW-8. El modo sigue en la cookie y no se sincroniza | Decidido |
 | Borrar capítulos y escenas | **Papelera de 7 días**: borrado suave (`deleted_at`), restaurar, listar la papelera por libro y limpieza perezosa por usuario. Lo vivo se lee por las vistas `live_chapters` / `live_scenes`. Backend hecho en SW-7 (ADR 0008) y UI en SW-8 (ADR 0010). A quien no vuelve lo limpia el mantenimiento periódico (ADR 0009) | Decidido |
-| Demo para reclutadores | Cuenta propia por visitante con contenido de ejemplo, 24 horas, sin 2FA y sin topes de contenido; 5 por hora y por IP (ADR 0009, SW-10). Backend hecho; falta la UI | Decidido |
+| Demo para reclutadores | Cuenta propia por visitante con contenido de ejemplo, 24 horas, sin 2FA y sin topes de contenido; 5 por hora y por IP (ADR 0009, SW-10). UI: botón en la portada, aviso de cuenta temporal y demo vencida (ADR 0015, SW-16) | Decidido |
 | Mantenimiento periódico | `GET /api/cron/maintenance` cada hora con Vercel Schedules y `CRON_SECRET`; en local, `npm run maintenance` (ADR 0009, SW-10) | Decidido |
 | Escaleta | Se definirá tras entrevistar a una escritora | **Pendiente** |
 
@@ -112,8 +112,10 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 - Mantenimiento (ADR 0009): al desplegar, poner `CRON_SECRET` en Vercel y comprobar que el schedule dispara (está en
   beta) y que el borrado en cascada funciona en Supabase. Si crecen las cuentas, limpiar la papelera con un rol de
   mantenimiento en vez de recorrerlas una a una.
-- Demo (ADR 0009): falta la UI (botón, aviso de cuenta temporal y textos de `demo_expired`, `demo_restricted` y
-  `already_authenticated`). La demo no tiene 2FA ni topes de contenido.
+- Demo (ADR 0009 y 0015): no tiene 2FA ni topes de contenido. El botón "Probar la demo" está en la portada; hay que
+  moverlo a la landing cuando exista.
+- Cuenta (ADR 0015): las estadísticas de hábitos de escritura; regenerar los códigos de respaldo (no hay ruta); y
+  limitar los intentos de contraseña en `POST /api/auth/2fa/disable`, que hoy no tiene límite (requiere backend).
 - Exportación (ADR 0011, SW-14): la interfaz no tiene todavía dirección visual, y no ve el texto sin guardar de otras
   pestañas. Al desplegar, comprobar en Vercel que la fuente viaja con las funciones, que `after()` termina los
   trabajos y que el schedule de la cola dispara. El PDF no muestra caracteres que Liberation Serif no tenga (emojis,
@@ -209,13 +211,13 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
 
 0. **Bases** *(hecho; falta probar Compose con Docker encendido)*: `git init`, `.gitignore`/`.env.example`, gitleaks en CI sobre todo el historial (decisión: sin hook local), Docker Compose (Postgres + app), CI mínimo.
 1. **Datos y seguridad** *(hecho, incluido el límite de intentos: ADR 0001 y 0002)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
-   - *Interfaz de cuenta (SW-6, ADR 0007): registro, ingreso y cierre de sesión hechos. Falta la interfaz del 2FA, que va en un ticket aparte.*
+   - *Interfaz de cuenta (SW-6, ADR 0007): registro, ingreso y cierre de sesión hechos. Página de cuenta e ingreso en dos pasos hechos en SW-16 (ADR 0015).*
 2. **Manuscrito** *(backend: ADR 0003 y 0008; biblioteca mínima, estructura, editor TipTap, autoguardado y papelera: ADR 0010, SW-8. Falta la interfaz del historial)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial; papelera de 7 días; preferencias de la cuenta.
 3. **Sagas, fichas y menciones** *(backend hecho, incluida la búsqueda por texto: ADR 0004, 0005, 0006 y 0012; UI de las menciones hecha: ADR 0010, SW-9; UI de fichas y plantillas: ADR 0013, SW-13; UI de la búsqueda: ADR 0014, SW-15; faltan las pantallas de sagas)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
 5. **Exportación** *(hecho: ADR 0011, SW-11 y SW-14)*: cola, conversores DOCX/PDF, estado y descarga.
 6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), demo con usuario temporal.
-   - *Backend de la demo y del mantenimiento periódico hecho (SW-10, ADR 0009). Falta la UI de la demo y configurar el despliegue.*
+   - *Backend de la demo y del mantenimiento periódico hecho (SW-10, ADR 0009). UI de la demo hecha (SW-16, ADR 0015). Falta configurar el despliegue.*
 7. **Portafolio:** README (+ resumen en inglés), `docs/enunciado.md`, ADRs en `docs/adr/`, guion del video.
 
 ## Guía para la entrevista con la escritora

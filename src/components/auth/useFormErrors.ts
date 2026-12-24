@@ -9,11 +9,9 @@ export type FormErrorState = {
   fieldErrors: Partial<Record<AuthField, string>>;
   /** Texto general (error del servidor) o null. */
   message: string | null;
-  /** Aviso informativo (no es un error), por ejemplo el de `mfa_pending`. */
-  notice: boolean;
 };
 
-const empty: FormErrorState = { attempt: 0, fieldErrors: {}, message: null, notice: false };
+const empty: FormErrorState = { attempt: 0, fieldErrors: {}, message: null };
 
 /**
  * Estado de errores de un formulario y manejo del foco: tras un envío con errores, el foco va al primer

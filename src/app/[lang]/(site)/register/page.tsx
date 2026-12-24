@@ -19,11 +19,12 @@ export default async function RegisterPage() {
   );
 }
 
-// Comprobación real de la sesión: con sesión completa no se muestra el registro.
+// Comprobación real de la sesión: con sesión completa no se muestra el registro, salvo que sea de demo.
 async function RegisterGate() {
   const lang = await getLocale();
   const dict = await getDictionary();
   const session = await getCurrentSession();
-  if (session?.stage === "full") redirect(`/${lang}/projects`);
-  return <RegisterForm lang={lang} dict={dict.auth} errors={dict.errors} />;
+  const demoUserId = session?.stage === "full" && session.user.demoExpiresAt ? session.user.id : null;
+  if (session?.stage === "full" && !demoUserId) redirect(`/${lang}/projects`);
+  return <RegisterForm lang={lang} dict={dict.auth} errors={dict.errors} demoUserId={demoUserId} />;
 }

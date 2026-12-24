@@ -3,6 +3,7 @@ import "server-only";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { getDictionary, getLocale } from "@/i18n/get-dictionary";
+import { loginPath } from "@/lib/auth/next-path";
 import { getCurrentSession } from "@/lib/auth/session";
 import { manuscriptService } from "@/lib/manuscript/server";
 import { getSql } from "@/server/db/client";
@@ -16,18 +17,18 @@ function entityService(): EntityService {
   return service;
 }
 
-/** Sin sesión completa se va al ingreso. */
-export async function requirePage() {
+/** Sin sesión completa se va al ingreso. `path` es la página pedida, sin el idioma, para volver a ella. */
+export async function requirePage(path: string) {
   const lang = await getLocale();
   const dict = await getDictionary();
   const session = await getCurrentSession();
-  if (!session || session.stage !== "full") redirect(`/${lang}/login`);
+  if (!session || session.stage !== "full") redirect(loginPath(lang, `/${lang}${path}`));
   return { lang, dict, userId: session.user.id };
 }
 
 /** El libro de la ruta. Lo ajeno, inexistente o mal escrito es «no encontrado», sin distinguirlos. */
-export async function requireBook(projectId: string) {
-  const page = await requirePage();
+export async function requireBook(projectId: string, path = `/projects/${projectId}/entities`) {
+  const page = await requirePage(path);
   if (!z.uuid().safeParse(projectId).success) notFound();
   try {
     const { project } = await manuscriptService().getOutline(page.userId, projectId);
@@ -40,7 +41,7 @@ export async function requireBook(projectId: string) {
 
 /** Una ficha del libro o de su saga; cualquier otra es «no encontrado» en la ruta de este libro. */
 export async function requireCard(projectId: string, entityId: string) {
-  const book = await requireBook(projectId);
+  const book = await requireBook(projectId, `/projects/${projectId}/entities/${entityId}`);
   if (!z.uuid().safeParse(entityId).success) notFound();
   try {
     const entity = await entityService().getEntity(book.userId, entityId);

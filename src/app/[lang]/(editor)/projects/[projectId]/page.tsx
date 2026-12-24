@@ -5,6 +5,7 @@ import { z } from "zod";
 import { EditorApp } from "@/components/editor/EditorApp";
 import { Skeleton } from "@/components/Skeleton";
 import { getDictionary, getLocale } from "@/i18n/get-dictionary";
+import { loginPath } from "@/lib/auth/next-path";
 import { getCurrentSession } from "@/lib/auth/session";
 import type { Outline } from "@/lib/manuscript/client";
 import { manuscriptService } from "@/lib/manuscript/server";
@@ -15,7 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).editor.pageTitle };
 }
 
-export default async function EditorPage({ params }: PageProps<"/[lang]/projects/[projectId]">) {
+export default async function EditorPage({ params, searchParams }: PageProps<"/[lang]/projects/[projectId]">) {
   const dict = await getDictionary();
   return (
     <Suspense
@@ -36,18 +37,23 @@ export default async function EditorPage({ params }: PageProps<"/[lang]/projects
         </div>
       }
     >
-      <EditorGate params={params} />
+      <EditorGate params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
 // Comprobación real de la sesión y de que el libro es de quien lo pide: lo ajeno, inexistente o mal escrito es
 // «no encontrado», sin distinguirlos.
-async function EditorGate({ params }: { params: Promise<{ projectId: string }> }) {
+async function EditorGate({ params, searchParams }: PageProps<"/[lang]/projects/[projectId]">) {
   const lang = await getLocale();
   const dict = await getDictionary();
   const session = await getCurrentSession();
-  if (!session || session.stage !== "full") redirect(`/${lang}/login`);
+  if (!session || session.stage !== "full") {
+    const { projectId } = await params;
+    const { scene } = await searchParams;
+    const query = typeof scene === "string" ? `?scene=${scene}` : "";
+    redirect(loginPath(lang, `/${lang}/projects/${projectId}${query}`));
+  }
   const { projectId } = await params;
   if (!z.uuid().safeParse(projectId).success) notFound();
 
@@ -67,7 +73,8 @@ async function EditorGate({ params }: { params: Promise<{ projectId: string }> }
       lang={lang}
       userId={session.user.id}
       userName={session.user.name}
-      dict={{ editor: dict.editor, entities: dict.entities, errors: dict.errors, leave: dict.leave, nav: dict.nav, projects: dict.projects, newTab: dict.library.newTab }}
+      demoExpiresAt={session.user.demoExpiresAt?.toISOString() ?? null}
+      dict={{ editor: dict.editor, entities: dict.entities, errors: dict.errors, leave: dict.leave, nav: dict.nav, projects: dict.projects, demo: dict.demo, newTab: dict.library.newTab }}
       initialOutline={outline}
       initialPreferences={preferences}
     />

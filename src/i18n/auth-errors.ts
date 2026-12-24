@@ -14,6 +14,8 @@ export type ApiError = {
   message?: string;
   details?: { field: string; message: string }[];
   retryAfterSeconds?: number;
+  /** Intentos de segundo factor que quedan. */
+  attemptsLeft?: number;
 };
 
 export type TranslatedError = {
@@ -47,7 +49,10 @@ export function translateApiError(errors: Dictionary["errors"], err: ApiError): 
   }
 
   if (Object.hasOwn(errors.api, err.code)) {
-    return { message: errors.api[err.code as keyof Dictionary["errors"]["api"]], fieldErrors };
+    const message = errors.api[err.code as keyof Dictionary["errors"]["api"]];
+    if (err.attemptsLeft === undefined) return { message, fieldErrors };
+    const left = err.attemptsLeft === 1 ? errors.attempts.one : fill(errors.attempts.other, { n: err.attemptsLeft });
+    return { message: `${message} ${left}`, fieldErrors };
   }
   return { message: err.message || errors.api.unknown, fieldErrors };
 }
