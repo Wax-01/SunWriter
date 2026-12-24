@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-24 (SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
+> Última actualización: 2026-12-24 (SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
 > PDF; SW-8: editor de escenas; SW-10: demo temporal y mantenimiento periódico)
 
 ## Estado de las decisiones
@@ -20,7 +20,7 @@
 | Archivos exportados | `bytea` temporal en Postgres con `expires_at` | Decidido |
 | Editor | TipTap, solo párrafo, negrita, cursiva, separador y menciones (ADR 0010, SW-8 y SW-9) | Decidido |
 | Menciones | Nodo de mención de TipTap, invisible fuera del editor; al guardar se sincroniza `scene_entities` y las inválidas se ignoran e informan en `ignoredMentions` (ADR 0006, SW-5). UI: buscador de `@`, crear ficha, nombre actual y panel de la ficha (ADR 0010, SW-9) | Decidido |
-| Fichas | Campos básicos + `extra jsonb` + plantilla por autor; API de personajes y lugares (ADR 0004) | Decidido (lugar provisional) |
+| Fichas | Campos básicos + `extra jsonb` + plantilla por autor; API de personajes y lugares (ADR 0004). UI: lista, alta, ficha, apariciones, borrado y plantillas; biblioteca desplegable con capítulos y fichas (ADR 0013, SW-13) | Decidido (lugar provisional) |
 | Sagas | Carpetas que agrupan proyectos (libros) en orden y comparten fichas (ADR 0005) | Decidido (detalle abajo) |
 | Orden en el manuscrito | Mover capítulos y escenas exige vecinos contiguos, como en sagas; si no, `409 stale_move` (ADR 0003, SW-4) | Decidido |
 | Idioma de la interfaz | Español e inglés desde el inicio; prefijo en la ruta (`/es`, `/en`), diccionarios propios y cookie de idioma (ADR 0007, SW-6) | Decidido |
@@ -70,7 +70,7 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 
 ## Fichas y plantillas por autor
 
-*Backend hecho en SW-3 (ADR 0004). Falta la UI.*
+*Backend hecho en SW-3 (ADR 0004). UI hecha en SW-13 (ADR 0013).*
 
 - **Personaje:** nombre, edad, apariencia, personalidad y origen. La edad es **texto** (máx. 100), para admitir "unos 300 años" o "desconocida".
 - **Lugar** (provisional): nombre, descripción y campos extra. La API es genérica por tipo desde ya, para no rehacerla cuando se definan los lugares.
@@ -125,8 +125,9 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
   `search_timeout` y `rate_limited`). Al desplegar, comprobar en Supabase la migración 0009 y sus permisos.
 - Editor (SW-8): faltan pruebas de componentes y de extremo a extremo (Playwright, ticket aparte) y sincronizar el tema
   con la cuenta.
-- Menciones (SW-9): quedan fuera editar fichas desde el editor, crear fichas en la saga y «¿En qué escenas aparece?». Sin
-  probar en Android, con Pinyin en Mac ni en Firefox (ADR 0010, límites conocidos).
+- Menciones (SW-9): sin probar en Android, con Pinyin en Mac ni en Firefox (ADR 0010, límites conocidos).
+- Fichas (SW-13): faltan «mover a la saga», la UI de sagas y la dirección visual. El botón «atrás» no avisa de los cambios
+  sin guardar (ADR 0013, límites conocidos).
 
 ## Notas del entorno de desarrollo
 
@@ -210,7 +211,7 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
 1. **Datos y seguridad** *(hecho, incluido el límite de intentos: ADR 0001 y 0002)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
    - *Interfaz de cuenta (SW-6, ADR 0007): registro, ingreso y cierre de sesión hechos. Falta la interfaz del 2FA, que va en un ticket aparte.*
 2. **Manuscrito** *(backend: ADR 0003 y 0008; biblioteca mínima, estructura, editor TipTap, autoguardado y papelera: ADR 0010, SW-8. Falta la interfaz del historial)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial; papelera de 7 días; preferencias de la cuenta.
-3. **Sagas, fichas y menciones** *(backend hecho, incluida la búsqueda por texto: ADR 0004, 0005, 0006 y 0012; UI de las menciones hecha: ADR 0010, SW-9; faltan las pantallas de búsqueda, sagas, fichas y plantillas)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
+3. **Sagas, fichas y menciones** *(backend hecho, incluida la búsqueda por texto: ADR 0004, 0005, 0006 y 0012; UI de las menciones hecha: ADR 0010, SW-9; UI de fichas y plantillas: ADR 0013, SW-13; faltan las pantallas de búsqueda y de sagas)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
 5. **Exportación** *(hecho: ADR 0011, SW-11 y SW-14)*: cola, conversores DOCX/PDF, estado y descarga.
 6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), demo con usuario temporal.

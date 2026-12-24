@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X } from "@phosphor-icons/react/ssr";
+import { ArrowSquareOut, X } from "@phosphor-icons/react/ssr";
+import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { translateEntityError } from "@/i18n/entity-errors";
 import type { ApiError } from "@/i18n/auth-errors";
@@ -18,6 +19,10 @@ type Loaded = { id: string } & (
 );
 
 type Props = {
+  lang: Locale;
+  projectId: string;
+  /** Lo que se lee tras «Editar» (abre otra pestaña). */
+  newTab: string;
   entityId: string | null;
   /** Cambia cada vez que la ficha se vuelve a mostrar: se pide de nuevo. */
   turn: number;
@@ -27,7 +32,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function EntityPanel({ entityId, turn, dict, errors, onClose }: Props) {
+export function EntityPanel({ lang, projectId, newTab, entityId, turn, dict, errors, onClose }: Props) {
   const { store } = useMentions();
   const { entities } = useMentionState(store);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -141,6 +146,17 @@ export function EntityPanel({ entityId, turn, dict, errors, onClose }: Props) {
               {current.entity.kind === "character" ? dict.mentions.character : dict.mentions.place}
               {current.entity.series_id && ` · ${dict.mentions.fromSeries}`}
             </p>
+            {/* En otra pestaña: la escena sigue como estaba. Al volver, el panel se pide de nuevo. */}
+            <a
+              href={`/${lang}/projects/${projectId}/entities/${current.entity.id}`}
+              target="_blank"
+              rel="noopener"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-control font-medium text-accent underline underline-offset-4"
+            >
+              {t.edit}
+              <ArrowSquareOut aria-hidden="true" size={16} />
+              <span className="sr-only">{newTab}</span>
+            </a>
           </div>
           {current.fields.length === 0 ? (
             <p className="text-sm text-text-muted">{t.noData}</p>

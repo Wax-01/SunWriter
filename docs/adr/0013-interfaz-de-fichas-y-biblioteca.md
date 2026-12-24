@@ -1,0 +1,46 @@
+# ADR 0013 — Interfaz de las fichas, las plantillas y la biblioteca desplegable
+
+- **Estado:** aceptada (2026-12-24)
+- **Código:** `src/app/[lang]/(site)/projects/`, `(site)/templates/`, `src/components/entities/`,
+  `src/components/library/`, `src/lib/entities/`, `src/lib/library/`.
+- **Contexto:** el backend ya existía (ADR 0004, 0005 y 0006). Sin cambios en el backend ni migraciones.
+
+## Rutas
+
+- `/[lang]/projects/[projectId]/entities` (lista, con el filtro en `?kind=`), `/new` (alta) y `/[entityId]` (ficha). La
+  pantalla es por libro: las fichas de la saga se ven y se editan desde cualquiera de sus libros, con un aviso.
+- Una ficha que no es del libro ni de su saga es «no encontrado» en la ruta de ese libro, igual que un libro ajeno.
+- `/[lang]/templates/[kind]`: la plantilla es del autor, no de un libro. Es ruta protegida.
+
+## Guardado y conflictos
+
+- Guardado con botón. Se envían solo los campos cambiados, con `baseVersion`; en `extra`, solo las keys tocadas.
+- Ante un 409 se lee la ficha guardada, lo escrito sigue en el formulario y se comparan los campos que difieren:
+  «Guardar lo mío» o «Usar lo guardado» (con confirmación). Como solo viaja lo cambiado, lo demás se respeta.
+- Sin respuesta (corte de red), se vuelve a leer: si ya tiene lo escrito se da por guardado; si no, se elige como en un
+  conflicto, avisando de que no se sabe si se guardó.
+- La ficha y la plantilla se vuelven a pedir al volver a la pestaña. Lo escrito se conserva.
+- Los valores de campos quitados de la plantilla se ven aparte, de solo lectura, para copiar o borrar (el borrado se
+  envía al guardar y antes se puede deshacer). No se muestra su nombre antiguo: la API no lo guarda.
+- Si el campo desaparece mientras se escribía en él, ese texto no se puede guardar: se enseña como «sin guardar», junto
+  al valor guardado, y «Guardar» avisa de que sigue pendiente. No entra en la comparación de un conflicto ni lo descarta
+  «Usar lo guardado». Solo se pierde si se borra y se guarda o se sale de la página.
+- En la plantilla, ante un 409 los cambios propios se vuelven a aplicar sobre la versión guardada y se revisan antes de
+  guardar. Los cambios sobre un campo que el otro quitó se pierden y se avisa de cuáles.
+
+## Biblioteca
+
+- Cada libro se despliega con un botón aparte del enlace que lo abre. Capítulos y fichas se piden al desplegar, por
+  separado: si una lista falla, la otra se ve.
+- Los capítulos salen de la estructura del libro, que no trae el texto.
+- Los accesos a fichas abren otra pestaña y lo dicen en su nombre accesible; los capítulos, la misma.
+- «Nuevo capítulo» son dos peticiones (capítulo y escena). Si falla la escena, el capítulo se queda con «Crear la
+  escena». Si no se sabe si algo se creó, se vuelve a leer la lista antes de permitir repetir. Una ruta que cree los dos
+  a la vez se descartó por ahora.
+
+## Límites conocidos
+
+- El aviso de cambios sin guardar cubre cerrar, recargar y los enlaces de la app. El botón «atrás» del navegador no se
+  puede frenar de forma fiable en Next: la página suele conservar lo escrito al volver, pero no siempre.
+- El aviso de envío demasiado grande (64 KB) pide guardar por partes: no se parte el envío solo.
+- No se puede mover una ficha a la saga ni convertir sus menciones en texto al borrarla.

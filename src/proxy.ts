@@ -6,7 +6,7 @@ import { sessionCookieNameFor } from "@/lib/auth/cookie";
 import { hasLocale, localeCookieName, matchLocale, type Locale } from "@/i18n/config";
 
 /** Rutas (sin el prefijo de idioma) que exigen sesión. */
-const protectedPaths = ["/projects"];
+const protectedPaths = ["/projects", "/templates"];
 
 const isProtected = (path: string) => protectedPaths.some((p) => path === p || path.startsWith(`${p}/`));
 
