@@ -44,6 +44,7 @@ export type Trash = {
 };
 
 export const manuscriptApi = {
+  listProjects: () => apiRequest<{ projects: Project[] }>("GET", "/api/projects"),
   createProject: (title: string) => apiRequest<Project>("POST", "/api/projects", { title }),
   getOutline: (projectId: string) => apiRequest<Outline>("GET", `/api/projects/${projectId}`),
   listTrash: (projectId: string) => apiRequest<Trash>("GET", `/api/projects/${projectId}/trash`),

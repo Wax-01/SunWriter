@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loginRequest, logoutRequest, parseRetryAfter, readApiError, registerRequest } from "./client";
+import {
+  activateRequest, demoRequest, disableRequest, enrollRequest, loginRequest, logoutRequest, meRequest, parseRetryAfter,
+  readApiError, registerRequest, verifyRequest,
+} from "./client";
 
 const json = (body: unknown, init?: ResponseInit) =>
   new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" }, ...init });
@@ -97,5 +100,24 @@ describe("llamadas a /api/auth", () => {
   it("una respuesta OK que no es JSON es un error unknown", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("ok", { status: 200 })));
     expect(await logoutRequest()).toMatchObject({ ok: false, error: { code: "unknown" } });
+  });
+});
+
+describe("llamadas de la demo y del 2FA", () => {
+  it.each([
+    ["demo", () => demoRequest("en"), "POST", "/api/auth/demo", { locale: "en" }],
+    ["me", () => meRequest(), "GET", "/api/auth/me", undefined],
+    ["verificar", () => verifyRequest("backup", "ABCD-2345"), "POST", "/api/auth/2fa/verify", { method: "backup", code: "ABCD-2345" }],
+    ["preparar", () => enrollRequest(), "POST", "/api/auth/2fa/enroll", undefined],
+    ["activar", () => activateRequest("123456"), "POST", "/api/auth/2fa/activate", { code: "123456" }],
+    ["desactivar", () => disableRequest("secreta"), "POST", "/api/auth/2fa/disable", { password: "secreta" }],
+  ])("%s usa su método, ruta y cuerpo", async (_name, call, method, path, body) => {
+    const fetchMock = vi.fn().mockResolvedValue(json({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    await call();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(path);
+    expect(init.method).toBe(method);
+    expect(init.body === undefined ? undefined : JSON.parse(init.body)).toEqual(body);
   });
 });

@@ -6,8 +6,17 @@ import { sessionCookieName } from "@/server/auth/http";
 import { authService } from "@/server/auth/routes";
 import { getEnv } from "@/server/env";
 import type { CurrentSession } from "@/server/auth/service";
+import { isDemoToken } from "@/server/auth/session-token";
+
+const sessionToken = async () => (await cookies()).get(sessionCookieName(getEnv().secureCookies))?.value;
 
 export async function getCurrentSession(): Promise<CurrentSession | null> {
-  const token = (await cookies()).get(sessionCookieName(getEnv().secureCookies))?.value;
-  return authService().getSession(token);
+  return authService().getSession(await sessionToken());
+}
+
+/** Como `getCurrentSession`, distinguiendo «no hay sesión» de «la demo venció». */
+export async function getSessionState(): Promise<{ session: CurrentSession | null; demoExpired: boolean }> {
+  const token = await sessionToken();
+  const session = await authService().getSession(token);
+  return { session, demoExpired: !session && isDemoToken(token) };
 }

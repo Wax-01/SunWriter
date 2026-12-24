@@ -21,7 +21,7 @@ export default async function NewEntityPage({ params }: PageProps<"/[lang]/proje
 
 async function NewEntity({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
-  const { lang, dict, project } = await requireBook(projectId);
+  const { lang, dict, project } = await requireBook(projectId, `/projects/${projectId}/entities/new`);
   const t = dict.entities;
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-6 px-4 py-10">

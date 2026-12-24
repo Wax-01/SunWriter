@@ -21,8 +21,8 @@ export default async function TemplatePage({ params }: PageProps<"/[lang]/templa
 }
 
 async function TemplateGate({ params }: { params: Promise<{ kind: string }> }) {
-  const { lang, dict } = await requirePage();
   const { kind } = await params;
+  const { lang, dict } = await requirePage(`/templates/${kind}`);
   if (kind !== "character" && kind !== "place") notFound();
   const t = dict.templates;
   const link = "inline-flex min-h-10 items-center rounded-control px-3 hover:bg-sheet active:bg-divider aria-[current=page]:bg-divider aria-[current=page]:font-semibold aria-[current=page]:underline aria-[current=page]:underline-offset-4";

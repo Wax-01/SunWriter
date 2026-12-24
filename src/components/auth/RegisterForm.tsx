@@ -9,6 +9,7 @@ import type { Dictionary } from "@/i18n/dictionaries/es";
 import { registerRequest } from "@/lib/auth/client";
 import { validateRegister } from "@/lib/auth/validation";
 import { Button } from "../Button";
+import { leaveDemo } from "../demo/leave";
 import { FormMessage } from "../FormMessage";
 import { FormShell } from "../FormShell";
 import { PasswordField } from "../PasswordField";
@@ -17,7 +18,15 @@ import { useFormErrors } from "./useFormErrors";
 
 const order: readonly AuthField[] = ["name", "email", "password"];
 
-export function RegisterForm({ lang, dict, errors }: { lang: Locale; dict: Dictionary["auth"]; errors: Dictionary["errors"] }) {
+type RegisterFormProps = {
+  lang: Locale;
+  dict: Dictionary["auth"];
+  errors: Dictionary["errors"];
+  /** La demo desde la que se registra, para borrar sus copias de este navegador. */
+  demoUserId: string | null;
+};
+
+export function RegisterForm({ lang, dict, errors, demoUserId }: RegisterFormProps) {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   // La navegación va en una transición: al terminar, el estado "enviando" se apaga solo. Con Cache Components Next
@@ -43,7 +52,7 @@ export function RegisterForm({ lang, dict, errors }: { lang: Locale; dict: Dicti
       const fieldErrors = Object.fromEntries(
         Object.entries(invalid).map(([field, key]) => [field, errors.validation[key]]),
       );
-      fail({ fieldErrors, message: null, notice: false });
+      fail({ fieldErrors, message: null });
       return;
     }
 
@@ -53,6 +62,8 @@ export function RegisterForm({ lang, dict, errors }: { lang: Locale; dict: Dicti
       // Se vacía el formulario (no deben quedar datos ni la contraseña en una página conservada) y se navega.
       formRef.current?.reset();
       reset();
+      // Desde una demo se recarga la página entera; el botón sigue en «enviando» hasta entonces.
+      if (demoUserId) return leaveDemo(demoUserId, `/${lang}/projects`);
       setSubmitting(false);
       startNavigation(() => router.replace(`/${lang}/projects`));
       return;
@@ -61,10 +72,10 @@ export function RegisterForm({ lang, dict, errors }: { lang: Locale; dict: Dicti
     const translated = translateApiError(errors, result.error);
     if (result.error.code === "email_taken") {
       // El correo repetido es un error del campo: se marca, se asocia y recibe el foco.
-      fail({ fieldErrors: { ...translated.fieldErrors, email: translated.message }, message: null, notice: false });
+      fail({ fieldErrors: { ...translated.fieldErrors, email: translated.message }, message: null });
       return;
     }
-    fail({ fieldErrors: translated.fieldErrors, message: translated.message, notice: false });
+    fail({ fieldErrors: translated.fieldErrors, message: translated.message });
   }
 
   const listed = order.filter((f) => state.fieldErrors[f]);

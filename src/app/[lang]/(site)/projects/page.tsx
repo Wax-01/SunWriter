@@ -1,11 +1,14 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogoutButton } from "@/components/auth/LogoutButton";
+import { DemoNotice } from "@/components/demo/DemoNotice";
 import { NewProjectForm } from "@/components/library/NewProjectForm";
 import { ProjectRow } from "@/components/library/ProjectRow";
 import { Skeleton } from "@/components/Skeleton";
 import { getDictionary, getLocale } from "@/i18n/get-dictionary";
+import { loginPath } from "@/lib/auth/next-path";
 import { getCurrentSession } from "@/lib/auth/session";
 import { manuscriptService } from "@/lib/manuscript/server";
 
@@ -37,12 +40,21 @@ async function Library() {
   const lang = await getLocale();
   const dict = await getDictionary();
   const session = await getCurrentSession();
-  if (!session || session.stage !== "full") redirect(`/${lang}/login`);
+  if (!session || session.stage !== "full") redirect(loginPath(lang, `/${lang}/projects`));
   const projects = await manuscriptService().listProjects(session.user.id);
   const t = dict.projects;
+  const demoExpiresAt = session.user.demoExpiresAt;
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-4 py-10">
-      <h1 className="text-xl font-semibold">{t.title}</h1>
+      {demoExpiresAt && (
+        <DemoNotice lang={lang} userId={session.user.id} expiresAt={demoExpiresAt.toISOString()} dict={dict.demo} />
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">{t.title}</h1>
+        <Link href={`/${lang}/account`} className="inline-flex min-h-10 items-center rounded-control text-accent underline underline-offset-4">
+          {t.account}
+        </Link>
+      </div>
       {projects.length === 0 ? (
         <div className="flex flex-col gap-2">
           <h2 className="text-lg font-semibold">{t.emptyTitle}</h2>
@@ -70,7 +82,7 @@ async function Library() {
         <NewProjectForm lang={lang} dict={t} errors={dict.errors} />
       </section>
       <div className="self-start">
-        <LogoutButton lang={lang} userId={session.user.id} dict={t} errors={dict.errors} />
+        <LogoutButton lang={lang} userId={session.user.id} isDemo={demoExpiresAt !== null} dict={t} errors={dict.errors} />
       </div>
     </div>
   );

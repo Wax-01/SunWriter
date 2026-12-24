@@ -3,12 +3,8 @@
 // La comprobación real se hace en el servidor, en cada página (src/lib/auth/session.ts).
 import { NextResponse, type NextRequest } from "next/server";
 import { sessionCookieNameFor } from "@/lib/auth/cookie";
+import { isProtected, safeNextPath } from "@/lib/auth/next-path";
 import { hasLocale, localeCookieName, matchLocale, type Locale } from "@/i18n/config";
-
-/** Rutas (sin el prefijo de idioma) que exigen sesión. */
-const protectedPaths = ["/projects", "/templates"];
-
-const isProtected = (path: string) => protectedPaths.some((p) => path === p || path.startsWith(`${p}/`));
 
 function preferredLocale(request: NextRequest): Locale {
   const fromCookie = request.cookies.get(localeCookieName)?.value;
@@ -33,6 +29,9 @@ export function proxy(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = `/${first}/login`;
     url.search = "";
+    // Se recuerda la página pedida para volver a ella tras ingresar.
+    const next = safeNextPath(`${pathname}${request.nextUrl.search}`);
+    if (next) url.searchParams.set("next", next);
     return NextResponse.redirect(url);
   }
 

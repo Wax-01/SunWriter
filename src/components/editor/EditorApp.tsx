@@ -31,6 +31,8 @@ import { LanguageSwitcher } from "../LanguageSwitcher";
 import { Menu, menuItemClasses } from "../Menu";
 import { ThemeSwitcher } from "../ThemeSwitcher";
 import { Toast } from "../Toast";
+import { DemoNotice } from "@/components/demo/DemoNotice";
+import { loginPath } from "@/lib/auth/next-path";
 import { LogoutButton } from "../auth/LogoutButton";
 import { SearchPanel } from "../search/SearchPanel";
 import type { OpenResult } from "../search/SearchResults";
@@ -63,19 +65,21 @@ type Asked = { typed: number; openId: string | null; from: Element | null };
 const rowElement = (attribute: "data-row" | "data-row-head", id: string) => document.querySelector(`[${attribute}="${id}"]`);
 const focusIsFree = (from?: { contains(node: Node | null): boolean } | null) => mayTakeFocus<Node>(document.activeElement, document.body, from);
 
-export type EditorDict = Pick<Dictionary, "editor" | "entities" | "errors" | "leave" | "nav" | "projects"> & { newTab: string };
+export type EditorDict = Pick<Dictionary, "editor" | "entities" | "errors" | "leave" | "nav" | "projects" | "demo"> & { newTab: string };
 
 type EditorAppProps = {
   lang: Locale;
   userId: string;
   /** El nombre de la cuenta: el autor que puede ir en la portada de lo exportado. */
   userName: string;
+  /** Con fecha, la cuenta es de demo y vence entonces. */
+  demoExpiresAt: string | null;
   dict: EditorDict;
   initialOutline: Outline;
   initialPreferences: Preferences;
 };
 
-export function EditorApp({ lang, userId, userName, dict, initialOutline, initialPreferences }: EditorAppProps) {
+export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initialOutline, initialPreferences }: EditorAppProps) {
   const t = dict.editor;
   const projectId = initialOutline.project.id;
   const searchParams = useSearchParams();
@@ -862,10 +866,13 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
     return true;
   }
   const iconButton = "inline-flex size-9 shrink-0 items-center justify-center rounded-control hover:bg-sheet active:bg-divider";
+  const demoExpired = save.status === "unauthenticated" && save.error?.code === "demo_expired";
+  /** El ingreso, recordando este libro y la escena abierta. */
+  const loginHref = loginPath(lang, `/${lang}/projects/${projectId}${openId ? `?scene=${openId}` : ""}`);
   const problem =
     save.status === "offline" && save.dirty ? t.problem.offline
     : save.status === "error" && save.error ? fill(t.problem.error, { message: explain(save.error) })
-    : save.status === "unauthenticated" ? t.problem.unauthenticated
+    : save.status === "unauthenticated" ? (demoExpired ? t.problem.demoExpired : t.problem.unauthenticated)
     : save.status === "gone" ? t.problem.gone
     : save.status === "rejected" ? t.problem.tooLarge
     : null;
@@ -1014,7 +1021,8 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
               <span aria-hidden="true" className="sm:hidden">{count}</span>
               <span className="sr-only sm:not-sr-only">{countText}</span>
             </span>
-            <SaveStatus status={save.status} dict={t.status} />
+            {/* Sin la sesión, el guardado recibe «no encontrado»: la escena no está borrada. */}
+            <SaveStatus status={signedOut && save.status === "gone" ? "unauthenticated" : save.status} dict={t.status} />
           </>
         )}
         <ExportControl
@@ -1147,12 +1155,18 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
                 />
                 {t.hideSceneTitles}
               </label>
-              <LogoutButton lang={lang} userId={userId} dict={dict.projects} errors={dict.errors} />
+              <LogoutButton lang={lang} userId={userId} isDemo={demoExpiresAt !== null} dict={dict.projects} errors={dict.errors} />
             </div>
           )}
         </Menu>
         </span>
       </header>
+
+      {demoExpiresAt && (
+        <div className="shrink-0 border-b border-divider px-2 py-1">
+          <DemoNotice lang={lang} userId={userId} expiresAt={demoExpiresAt} dict={dict.demo} />
+        </div>
+      )}
 
       <div className="relative flex min-h-0 flex-1">
         <div
@@ -1256,10 +1270,17 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
               ))}
               {signedOut && (
                 <div className="flex flex-col items-start gap-2 rounded-control border border-error bg-error-surface p-3 text-base">
-                  <p>{t.problem.signedOut}</p>
-                  <a href={`/${lang}/login`} target="_blank" rel="noopener" className="font-medium text-accent underline underline-offset-4">
-                    {t.problem.loginNewTab}
-                  </a>
+                  {/* A una demo no se vuelve a entrar. */}
+                  {demoExpiresAt ? (
+                    <p>{t.problem.signedOutDemo}</p>
+                  ) : (
+                    <>
+                      <p>{t.problem.signedOut}</p>
+                      <a href={`/${lang}/login`} target="_blank" rel="noopener" className="font-medium text-accent underline underline-offset-4">
+                        {t.problem.loginNewTab}
+                      </a>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -1278,14 +1299,14 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
                 )}
                 {save.status === "unauthenticated" && (
                   <a
-                    href={`/${lang}/login`}
+                    href={loginHref}
                     onClick={(event) => {
                       event.preventDefault();
-                      void leaveKeepingDrafts(`/${lang}/login`);
+                      void leaveKeepingDrafts(loginHref);
                     }}
                     className="min-h-10 py-2 font-medium text-accent underline underline-offset-4"
                   >
-                    {t.problem.login}
+                    {demoExpired ? t.problem.demoExpiredAction : t.problem.login}
                   </a>
                 )}
               </div>

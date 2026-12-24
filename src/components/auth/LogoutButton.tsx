@@ -4,6 +4,7 @@ import { useState } from "react";
 import { announceSignOut, closeSession, currentRegistry, getDraftStore, getTabId } from "@/components/editor/session";
 import { translateApiError } from "@/i18n/auth-errors";
 import { fill } from "@/i18n/format";
+import { forgetDemo } from "@/lib/demo/pending";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { logoutRequest } from "@/lib/auth/client";
@@ -14,15 +15,17 @@ import { Button } from "../Button";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { FormMessage } from "../FormMessage";
 
-type LogoutButtonProps = { lang: Locale; userId: string; dict: Dictionary["projects"]; errors: Dictionary["errors"] };
+type LogoutButtonProps = { lang: Locale; userId: string; isDemo: boolean; dict: Dictionary["projects"]; errors: Dictionary["errors"] };
 
 // Antes de salir se guarda lo pendiente; si algo no se pudo, la persona elige. Al salir se borran las copias locales.
-export function LogoutButton({ lang, userId, dict, errors }: LogoutButtonProps) {
+export function LogoutButton({ lang, userId, isDemo, dict, errors }: LogoutButtonProps) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   /** Lo que impide salir sin preguntar. */
   const [warning, setWarning] = useState<{ unsaved: number; unread: boolean } | null>(null);
   const [notCleared, setNotCleared] = useState(false);
+  /** A una demo no se vuelve a entrar: antes de todo se confirma. */
+  const [askingDemo, setAskingDemo] = useState(false);
 
   // Recarga completa: borra todo el estado del navegador (también la página de este usuario, que Next conservaría
   // oculta). El botón sigue en "cerrando" hasta que carga el ingreso.
@@ -30,7 +33,10 @@ export function LogoutButton({ lang, userId, dict, errors }: LogoutButtonProps) 
   const leave = () => window.location.assign(`/${lang}/login`);
 
   async function clear() {
-    if (await clearDrafts(getDraftStore(), userId)) return leave();
+    if (await clearDrafts(getDraftStore(), userId)) {
+      forgetDemo(() => window.localStorage, userId);
+      return leave();
+    }
     setPending(false);
     setNotCleared(true);
   }
@@ -47,7 +53,7 @@ export function LogoutButton({ lang, userId, dict, errors }: LogoutButtonProps) 
     setMessage(translateApiError(errors, result.error).message);
   }
 
-  async function onClick() {
+  async function start() {
     setPending(true);
     setMessage(null);
     const live = await within(liveTabs()).catch((): typeof TIMED_OUT => TIMED_OUT);
@@ -69,10 +75,23 @@ export function LogoutButton({ lang, userId, dict, errors }: LogoutButtonProps) 
 
   return (
     <div className="flex flex-col gap-3">
-      <Button variant="secondary" onClick={onClick} loading={pending} loadingLabel={dict.loggingOut}>
+      <Button variant="secondary" onClick={() => (isDemo ? setAskingDemo(true) : void start())} loading={pending} loadingLabel={dict.loggingOut}>
         {dict.logout}
       </Button>
       <FormMessage>{message && <p>{message}</p>}</FormMessage>
+      <ConfirmDialog
+        open={askingDemo}
+        title={dict.demoLogoutTitle}
+        confirmLabel={dict.demoLogoutConfirm}
+        cancelLabel={dict.stay}
+        onCancel={() => setAskingDemo(false)}
+        onConfirm={() => {
+          setAskingDemo(false);
+          void start();
+        }}
+      >
+        <p>{dict.demoLogoutBody}</p>
+      </ConfirmDialog>
       <ConfirmDialog
         open={warning !== null}
         title={warning?.unread ? dict.unreadTitle : dict.unsavedTitle}
