@@ -19,6 +19,8 @@ import { fill } from "@/i18n/format";
 import type { SceneSaver } from "@/lib/editor/autosave";
 import { caretPosition, type CaretAt } from "@/lib/editor/caret";
 import { takeSheetFocus } from "@/lib/editor/sheet-focus";
+import { locateMatch } from "@/lib/search/locate";
+import { takeTarget } from "@/lib/search/target";
 import { mentionedIds, mentionNode, searchEntities, withCurrentNames } from "@/lib/editor/mentions";
 import type { Entity } from "@/lib/entities/client";
 import { countWords, docToText, type DocNode } from "@/server/manuscript/content";
@@ -26,6 +28,7 @@ import { createMentionExtension, createPickerBridge, type PickerRequest } from "
 import { MentionPicker, optionId, type PickerOption } from "./MentionPicker";
 import { useMentions, useMentionState } from "./mentions";
 import { sceneBodyClasses } from "./SceneFlow";
+import { clearMatch, SearchHighlight, showMatch } from "./search-highlight";
 
 /** El separador se escribe con `***`, sin necesidad de un espacio detrás. */
 const SceneBreak = HorizontalRule.extend({
@@ -59,10 +62,14 @@ type SheetProps = {
   mentionsDict: Dictionary["editor"]["mentions"];
   errors: Dictionary["errors"];
   onNotice: (message: string) => void;
+  /** Cambia cada vez que se pide saltar a un resultado de la búsqueda. */
+  jumpTurn: number;
+  /** La búsqueda está abierta: si no, no se resalta nada. */
+  searching: boolean;
 };
 
 // Una escena en TipTap: párrafos, negrita, cursiva, separador y menciones. Se monta de nuevo por cada escena que se abre.
-export function Sheet({ content: opened, saver, editable, label, toolbar, dict, takeEntry, placedSceneId, onLeave, onWords, onMentions, onType, mentionsDict, errors, onNotice }: SheetProps) {
+export function Sheet({ content: opened, saver, editable, label, toolbar, dict, takeEntry, placedSceneId, onLeave, onWords, onMentions, onType, mentionsDict, errors, onNotice, jumpTurn, searching }: SheetProps) {
   const counting = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { store, activate } = useMentions();
   const mentionState = useMentionState(store);
@@ -106,6 +113,7 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
       SceneBreak,
       mention.extension,
       UndoRedo,
+      SearchHighlight,
       Placeholder.configure({ placeholder: dict.placeholder, showOnlyWhenEditable: false }),
     ],
     content: content.content?.length ? content : { type: "doc", content: [{ type: "paragraph" }] },
@@ -292,6 +300,25 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
   useEffect(() => {
     if (editor && placedSceneId && takeSheetFocus(placedSceneId)) editor.commands.focus("start");
   }, [editor, placedSceneId]);
+
+  // Saltar a un resultado. Con las fichas en camino se espera: el fragmento lleva sus nombres actuales.
+  useEffect(() => {
+    if (!editor || !placedSceneId || mentionState.status === "loading") return;
+    // Un turno después: la hoja ya está en la página.
+    const frame = requestAnimationFrame(() => {
+      const target = takeTarget(placedSceneId);
+      if (!target) return;
+      const range = locateMatch(withCurrentNames(editor.state.doc.toJSON() as DocNode, store.names()), target);
+      if (range) return showMatch(editor, range);
+      clearMatch(editor); // el texto cambió: se abre sin resaltar
+      editor.view.dom.closest("[data-flow-scene]")?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editor, placedSceneId, jumpTurn, mentionState.status, store]);
+
+  useEffect(() => {
+    if (editor && !searching) clearMatch(editor);
+  }, [editor, searching]);
 
   useEffect(() => () => clearTimeout(counting.current), []);
 

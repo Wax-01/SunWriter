@@ -21,9 +21,10 @@
 ```json
 { "books": [ { "id", "title", "chapters": [ { "id", "title", "scenes": [
     { "id", "title", "matchCount", "fragments": [ { "text", "matches": [ { "start", "end" } ] } ] } ] } ] } ],
-  "nextCursor": "… o null" }
+  "nextCursor": "… o null", "totalScenes": "número, o null con cursor" }
 ```
 
+- `totalScenes`: escenas encontradas en todas las páginas, solo en la primera (ADR 0014).
 - Escenas vivas en orden de lectura. Un capítulo puede repartirse entre dos páginas.
 - Cada escena trae el total de coincidencias y hasta 3 fragmentos de unos 160 caracteres, sin salir del párrafo.
   `start` y `end` son índices de `String.slice` dentro de `text`, no posiciones del documento de TipTap.

@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { ArrowLeft, DotsThreeVertical, Export, Highlighter, IdentificationCard, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, DotsThreeVertical, Export, Highlighter, IdentificationCard, MagnifyingGlass, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill } from "@/i18n/format";
@@ -24,6 +24,7 @@ import { addScene, flatScenes, initialSceneId, neighborAfterDelete, patchScene }
 import { entitiesApi } from "@/lib/entities/client";
 import { moveTo, neighborsForMove } from "@/lib/editor/reorder";
 import { manuscriptApi, type DocNode, type Outline, type Preferences } from "@/lib/manuscript/client";
+import { keepTargetFor, requestTarget } from "@/lib/search/target";
 import { countWords, docToText } from "@/server/manuscript/content";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { LanguageSwitcher } from "../LanguageSwitcher";
@@ -31,6 +32,9 @@ import { Menu, menuItemClasses } from "../Menu";
 import { ThemeSwitcher } from "../ThemeSwitcher";
 import { Toast } from "../Toast";
 import { LogoutButton } from "../auth/LogoutButton";
+import { SearchPanel } from "../search/SearchPanel";
+import type { OpenResult } from "../search/SearchResults";
+import { useSearch } from "../search/useSearch";
 import { ConflictPanel } from "./ConflictPanel";
 import { DocPreview } from "./DocPreview";
 import { EntityPanel } from "./EntityPanel";
@@ -59,7 +63,7 @@ type Asked = { typed: number; openId: string | null; from: Element | null };
 const rowElement = (attribute: "data-row" | "data-row-head", id: string) => document.querySelector(`[${attribute}="${id}"]`);
 const focusIsFree = (from?: { contains(node: Node | null): boolean } | null) => mayTakeFocus<Node>(document.activeElement, document.body, from);
 
-export type EditorDict = Pick<Dictionary, "editor" | "errors" | "nav" | "projects"> & { newTab: string };
+export type EditorDict = Pick<Dictionary, "editor" | "entities" | "errors" | "leave" | "nav" | "projects"> & { newTab: string };
 
 type EditorAppProps = {
   lang: Locale;
@@ -82,7 +86,10 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
   const [reloadCount, setReloadCount] = useState(0);
   const [words, setWords] = useState<{ sceneId: string; count: number } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [view, setView] = useState<"structure" | "trash">("structure");
+  const [view, setView] = useState<"structure" | "trash" | "search">("structure");
+  const searching = view === "search";
+  /** Cambia con cada salto a un resultado: la hoja ya abierta lo vuelve a mirar. */
+  const [jumpTurn, setJumpTurn] = useState(0);
   const [font, setFont] = useState(initialPreferences.sheetFont);
   const [fontSize, setFontSize] = useState(initialPreferences.sheetFontSize);
   const [hideTitles, setHideTitles] = useState(initialPreferences.hideSceneTitles);
@@ -118,6 +125,11 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
   /** Adónde vuelve el foco al cerrar el panel de la ficha superpuesto. */
   const returnFocus = useRef<HTMLElement | null>(null);
 
+  const router = useRouter();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  /** Adónde vuelve el foco al cerrar la búsqueda. */
+  const searchReturn = useRef<HTMLElement | { row: string } | null>(null);
   const fontName = useId();
   const sizeName = useId();
   const loadKey = useRef(0);
@@ -389,6 +401,113 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [overlay, closeOverlay, entityOverlay, closeEntityOverlay]);
+
+  // --- Búsqueda --------------------------------------------------------------------------
+  const search = useSearch({
+    projectId,
+    seriesId: initialOutline.project.series_id,
+    savePending: async () => {
+      if (saver?.getState().dirty) await saver.upToNow()();
+    },
+  });
+
+  function openSearch() {
+    const focused = document.activeElement as HTMLElement | null;
+    // Desde la estructura se recuerda la fila: sus botones desaparecen al pintarse la búsqueda.
+    const row = panel.current?.contains(focused) ? focused?.closest("[data-row]")?.getAttribute("data-row") : null;
+    searchReturn.current = !panel.current?.contains(focused) ? focused : row ? { row } : null;
+    setView("search");
+    showOverlay(true);
+    requestAnimationFrame(() => searchInput.current?.focus());
+  }
+
+  function closeSearch() {
+    requestTarget(null);
+    setView("structure");
+    const back = searchReturn.current;
+    const row = back && "row" in back ? back.row : null;
+    // En estrecho, volver a una fila necesita el panel a la vista.
+    if (!row) setOverlay(false);
+    // Si la persona está escribiendo (saltó a un resultado), el foco se queda donde está.
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && !panel.current?.contains(focused) && focused !== searchButton.current) return;
+    requestAnimationFrame(() => {
+      const element = back && "row" in back ? rowElement("data-row-head", back.row)?.querySelector<HTMLElement>("[data-row-main]") : back;
+      if (element?.isConnected && element !== document.body && element.checkVisibility()) element.focus();
+      else searchButton.current?.focus();
+    });
+  }
+
+  /** «Volver a la estructura»: el panel sigue abierto y se queda con el foco, porque el botón desaparece. */
+  function backFromSearch() {
+    requestTarget(null);
+    setView("structure");
+    panel.current?.focus();
+  }
+
+  /** En estrecho la búsqueda puede estar elegida pero cerrada. */
+  const searchVisible = () => searching && (overlay || !mobileToggle.current?.offsetParent);
+
+  // El atajo y Escape. Se lee lo último por una referencia: el escuchador se pone una vez.
+  const searchKeys = useRef<(event: KeyboardEvent) => void>(() => {});
+  useLayoutEffect(() => {
+    searchKeys.current = (event) => {
+      if (event.isComposing || document.querySelector("dialog[open]")) return;
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        if (searchVisible()) searchInput.current?.focus();
+        else openSearch();
+        return;
+      }
+      // Un menú abierto, el buscador de `@` y la ficha superpuesta se quedan con su Escape.
+      if (event.key !== "Escape" || !searching || document.querySelector(":popover-open, .sheet-text[aria-controls]")) return;
+      if (entityOverlay && entityToggle.current?.offsetParent) return;
+      event.preventDefault();
+      closeSearch();
+    };
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => searchKeys.current(event);
+    // En la fase de captura: en el texto, el editor consume Escape antes de que llegue al documento.
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+
+  useEffect(() => keepTargetFor(openId), [openId]);
+
+  /** Abre una escena de este libro o de otro de la saga; con `target`, en su coincidencia. */
+  const openResult: OpenResult = async (bookId, sceneId, target) => {
+    if (bookId !== projectId) {
+      // La copia local antes de salir; el guardado sigue en marcha fuera de la pantalla.
+      await saver?.flushDraft();
+      void saver?.flush();
+      requestTarget(target);
+      return router.push(`/${lang}/projects/${bookId}?scene=${sceneId}`);
+    }
+    if (locked.has(sceneId)) return;
+    requestTarget(target);
+    setJumpTurn((n) => n + 1);
+    // La abierta no cambia de dirección: se lleva a la vista aquí. Con coincidencia, la hoja la centra después.
+    if (sceneId === openId) document.querySelector(`[data-flow-scene="${CSS.escape(sceneId)}"]`)?.scrollIntoView({ block: "start" });
+    else {
+      entry.current = null;
+      select(sceneId);
+    }
+    if (overlay && mobileToggle.current?.offsetParent) {
+      setOverlay(false);
+      document.getElementById("main")?.focus();
+    }
+  };
+
+  /** Desde las apariciones de una ficha: sin nada que resaltar. */
+  function openScene(bookId: string, sceneId: string) {
+    // Donde la ficha tapa el texto, se cierra para dejar ver la escena.
+    if (entityOverlay && entityToggle.current?.offsetParent) {
+      setEntityOverlay(false);
+      document.getElementById("main")?.focus();
+    }
+    void openResult(bookId, sceneId, null);
+  }
 
   async function savePreference(patch: Partial<Preferences>) {
     const result = await manuscriptApi.updatePreferences(patch);
@@ -823,6 +942,8 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
                 onWords={(n) => setWords({ sceneId: ready.sceneId, count: n })}
                 onMentions={(ids) => setMentions({ sceneId: ready.sceneId, ids })}
                 onType={() => typed.current++}
+                jumpTurn={jumpTurn}
+                searching={searching}
                 mentionsDict={t.mentions}
                 errors={dict.errors}
                 onNotice={setNotice}
@@ -863,6 +984,17 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
         </Link>
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{outline.project.title}</h1>
         <button
+          ref={searchButton}
+          type="button"
+          onClick={() => (searchVisible() ? closeSearch() : openSearch())}
+          aria-pressed={searching}
+          aria-keyshortcuts="Control+Shift+F Meta+Shift+F"
+          className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet aria-pressed:bg-sheet sm:px-2"
+        >
+          <MagnifyingGlass aria-hidden="true" size={18} />
+          <span className="sr-only sm:not-sr-only">{t.search.button}</span>
+        </button>
+        <button
           type="button"
           onClick={() => {
             // En estrecho la papelera puede estar elegida pero cerrada: entonces se vuelve a abrir.
@@ -871,7 +1003,7 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
             showOverlay(!visible);
           }}
           aria-pressed={view === "trash"}
-          className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet aria-pressed:bg-sheet sm:px-2"
+          className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet aria-pressed:bg-sheet max-md:hidden sm:px-2"
         >
           <Trash aria-hidden="true" size={18} />
           <span className="sr-only sm:not-sr-only">{t.trash}</span>
@@ -956,6 +1088,18 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
                 <Export aria-hidden="true" size={18} />
                 {exportActive ? t.export.buttonBusy : t.export.button}
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  setView("trash");
+                  showOverlay(true);
+                }}
+                className={`${menuItemClasses} md:hidden`}
+              >
+                <Trash aria-hidden="true" size={18} />
+                {t.trash}
+              </button>
               <LanguageSwitcher current={lang} dict={dict.nav} />
               <ThemeSwitcher dict={dict.nav} />
               <fieldset className="flex flex-col gap-1">
@@ -1017,11 +1161,14 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
           // En estrecho el panel tapa el texto: si el foco sale de él, se cierra (el foco nunca queda debajo).
           onBlur={(event) => {
             const next = event.relatedTarget;
-            if (next && !event.currentTarget.contains(next) && next !== mobileToggle.current) setOverlay(false);
+            // Los botones que abren y cierran el panel deciden ellos.
+            if (next && !event.currentTarget.contains(next) && next !== mobileToggle.current && next !== searchButton.current) setOverlay(false);
           }}
-          className={`${overlay ? "flex" : "hidden"} ${collapsed && view !== "trash" ? "md:hidden" : "md:flex"} absolute inset-y-0 left-0 z-20 w-(--panel-width) max-w-[85vw] flex-col overflow-y-auto border-r border-divider bg-surface md:static md:z-auto md:max-w-none md:shrink-0`}
+          className={`${overlay ? "flex" : "hidden"} ${collapsed && view === "structure" ? "md:hidden" : "md:flex"} absolute inset-y-0 left-0 z-20 w-(--panel-width) max-w-[85vw] flex-col overflow-y-auto border-r border-divider bg-surface md:static md:z-auto md:max-w-none md:shrink-0`}
         >
-          {view === "trash" ? (
+          {view === "search" ? (
+            <SearchPanel search={search} dict={t} errors={dict.errors} inputRef={searchInput} onBack={backFromSearch} onOpen={openResult} />
+          ) : view === "trash" ? (
             <TrashPanel
               projectId={projectId}
               lang={lang}
@@ -1173,7 +1320,7 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
           }}
           className={`${entityOverlay ? "flex" : "hidden"} ${entityCollapsed ? "xl:hidden" : "xl:flex"} absolute inset-y-0 right-0 z-20 w-(--entity-panel-width) max-w-[85vw] flex-col overflow-y-auto border-l border-divider bg-surface xl:static xl:z-auto xl:max-w-none xl:shrink-0`}
         >
-          <EntityPanel lang={lang} projectId={projectId} newTab={dict.newTab} entityId={entity.id} turn={entity.turn} dict={t} errors={dict.errors} onClose={closeEntityOverlay} />
+          <EntityPanel lang={lang} projectId={projectId} newTab={dict.newTab} entityId={entity.id} turn={entity.turn} dict={t} errors={dict.errors} onClose={closeEntityOverlay} entitiesDict={dict.entities} onOpenScene={openScene} />
         </div>
       </div>
 

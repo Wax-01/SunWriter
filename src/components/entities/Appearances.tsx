@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ApiError } from "@/i18n/auth-errors";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { translateEntityError } from "@/i18n/entity-errors";
+import { foundByLabel } from "@/i18n/found-by";
 import { entityEditApi, type Appearances as Data } from "@/lib/entities/client";
 import { Button } from "../Button";
 import { GuardedLink } from "../leave-guard";
@@ -38,20 +39,20 @@ export function useAppearances(entityId: string) {
 
 export const sceneCount = (books: Data["books"]) => books.reduce((n, book) => n + book.scenes.length, 0);
 
-type Props = {
-  lang: Locale;
+type ListProps = {
   state: AppearancesState;
   onRetry: () => void;
   dict: Dictionary["entities"];
-  structure: Dictionary["editor"]["structure"];
-  leave: Dictionary["leave"];
   errors: Dictionary["errors"];
+  structure: Dictionary["editor"]["structure"];
+  /** El enlace a una escena: en la pantalla de la ficha y en el editor se abre de forma distinta. */
+  link: (bookId: string, sceneId: string, className: string, children: ReactNode) => ReactNode;
 };
 
-export function Appearances({ lang, state, onRetry, dict, structure, leave, errors }: Props) {
+/** La carga, el error y las escenas. La usan la pantalla de la ficha y el panel del editor. */
+export function AppearanceList({ state, onRetry, dict, errors, structure, link }: ListProps) {
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-lg font-semibold">{dict.appearancesTitle}</h2>
+    <>
       {state.phase === "loading" && (
         <div role="status" aria-busy="true">
           <span className="sr-only">{dict.appearancesLoading}</span>
@@ -74,19 +75,39 @@ export function Appearances({ lang, state, onRetry, dict, structure, leave, erro
             <ul className="flex flex-col">
               {book.scenes.map((scene) => (
                 <li key={scene.id}>
-                  <GuardedLink
-                    href={`/${lang}/projects/${book.id}?scene=${scene.id}`}
-                    leave={leave}
-                    className="flex min-h-9 flex-wrap items-center gap-x-2 rounded-control px-2 hover:bg-sheet active:bg-divider"
-                  >
-                    <span className="break-words underline underline-offset-4">{scene.title || structure.untitledScene}</span>
-                    <span className="text-sm break-words text-text-muted">{scene.chapter.title || structure.untitledChapter}</span>
-                  </GuardedLink>
+                  {link(
+                    book.id,
+                    scene.id,
+                    "flex min-h-9 flex-wrap items-center gap-x-2 rounded-control px-2 hover:bg-sheet active:bg-divider",
+                    <>
+                      <span className="break-words underline underline-offset-4">{scene.title || structure.untitledScene}</span>
+                      <span className="text-sm break-words text-text-muted">{scene.chapter.title || structure.untitledChapter}</span>
+                      <span className="text-sm text-text-muted">{foundByLabel(scene.foundBy, dict)}</span>
+                    </>,
+                  )}
                 </li>
               ))}
             </ul>
           </div>
         ))}
+    </>
+  );
+}
+
+type Props = Omit<ListProps, "link"> & { lang: Locale; leave: Dictionary["leave"] };
+
+export function Appearances({ lang, leave, ...list }: Props) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-lg font-semibold">{list.dict.appearancesTitle}</h2>
+      <AppearanceList
+        {...list}
+        link={(bookId, sceneId, className, children) => (
+          <GuardedLink href={`/${lang}/projects/${bookId}?scene=${sceneId}`} leave={leave} className={className}>
+            {children}
+          </GuardedLink>
+        )}
+      />
     </section>
   );
 }
