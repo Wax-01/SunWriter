@@ -264,6 +264,8 @@ export async function markSceneDeleted(tx: Tx, id: string): Promise<Date | null>
  * transacción). Las que ya estaban borradas no se tocan. Devuelve los ids en orden de lectura.
  */
 export async function markChapterScenesDeleted(tx: Tx, chapterId: string): Promise<string[]> {
+  // Primero se bloquean por id, el mismo orden que al renombrar una ficha: si no, se interbloquean (ADR 0012).
+  await tx`SELECT 1 FROM sunwriter.live_scenes WHERE chapter_id = ${chapterId} ORDER BY id FOR NO KEY UPDATE`;
   const rows = await tx<{ id: string; position: string }[]>`
     UPDATE sunwriter.live_scenes SET deleted_at = now(), deleted_with_chapter = true
     WHERE chapter_id = ${chapterId} RETURNING id, position`;
@@ -369,6 +371,10 @@ export async function restoreChapterRow(tx: Tx, id: string, position: string, wi
 export async function restoreChapterScenes(
   tx: Tx, chapterId: string,
 ): Promise<{ id: string; project_id: string; position: string; content: DocNode }[]> {
+  // Por id antes de actualizar, como al borrar el capítulo.
+  await tx`
+    SELECT 1 FROM sunwriter.scenes WHERE chapter_id = ${chapterId} AND deleted_with_chapter
+    ORDER BY id FOR NO KEY UPDATE`;
   const rows = await tx<{ id: string; project_id: string; position: string; content: DocNode }[]>`
     UPDATE sunwriter.scenes SET deleted_at = NULL, deleted_with_chapter = false
     WHERE chapter_id = ${chapterId} AND deleted_with_chapter

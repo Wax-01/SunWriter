@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-23 (SW-11: exportación a DOCX y PDF; SW-8: editor de escenas; SW-10: demo temporal y
+> Última actualización: 2026-12-23 (SW-12: búsqueda por texto; SW-11: exportación a DOCX y PDF; SW-8: editor de escenas; SW-10: demo temporal y
 > mantenimiento periódico)
 
 ## Estado de las decisiones
@@ -25,6 +25,7 @@
 | Orden en el manuscrito | Mover capítulos y escenas exige vecinos contiguos, como en sagas; si no, `409 stale_move` (ADR 0003, SW-4) | Decidido |
 | Idioma de la interfaz | Español e inglés desde el inicio; prefijo en la ruta (`/es`, `/en`), diccionarios propios y cookie de idioma (ADR 0007, SW-6) | Decidido |
 | Interfaz: rutas, tema y tokens | Rutas protegidas en dos capas (proxy optimista + comprobación en el servidor); tema sistema/claro/oscuro con `data-theme` y cookie; tokens semánticos provisionales (ADR 0007, SW-6) | Decidido |
+| Búsqueda por texto | En el libro y en la saga, sin tildes ni mayúsculas, "contiene" y sin erratas; columna generada con `unaccent`, sin índice de trigramas (ADR 0012, SW-12). Backend hecho; falta la UI | Decidido |
 | Accesibilidad | Objetivo WCAG 2.2 AA (contraste, teclado, lectores de pantalla) | Decidido |
 | Editor de escenas (UI) | Escenas seguidas en una sola hoja, se edita una a la vez (ADR 0010); estructura del libro y menciones con `@` en la v1. Brief en `.impeccable/surfaces/editor-de-escenas.md` | Decidido |
 | Preferencias del usuario | Modo, paleta, letra de la hoja y paneles plegados se guardan **en la cuenta**: tabla `user_preferences` (`jsonb` validado con zod), `GET`/`PATCH /api/me/preferences` y `getCurrentPreferences()` para leerlas en el servidor sin parpadeo. Idioma: en una cookie (SW-6). Backend hecho en SW-7 (ADR 0008); UI de la letra de la hoja y del panel de estructura en SW-8. El modo sigue en la cookie y no se sincroniza | Decidido |
@@ -62,8 +63,9 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
   1. Al guardar o restaurar una escena se extraen los `id` mencionados y se sincroniza `scene_entities` en la misma transacción. Una mención a una ficha que no existe, es ajena o está fuera del libro y su saga **no rompe el guardado**: se ignora y se informa en `ignoredMentions`.
   2. `GET /api/entities/[entityId]/scenes` devuelve las escenas en orden de lectura, agrupadas por libro (una ficha de saga, un grupo por libro en el orden de la saga; se omiten los libros sin apariciones).
   3. Al meter o sacar un libro de una saga se re-sincronizan todas sus escenas desde su contenido.
-  4. También habrá una **búsqueda por texto** del nombre (columna `content_text` derivada, con `unaccent` + `pg_trgm`) para encontrar apariciones sin mención. *Pendiente.*
-- **Renombrar y `content_text`:** `content_text` guarda el `label` del momento de escribir y queda desactualizado tras renombrar la ficha; se resolverá con la búsqueda por texto.
+  4. La misma ruta incluye las apariciones del nombre completo **escrito a mano**, como palabra entera, y cada escena indica cómo se encontró (`foundBy`) (ADR 0012, SW-12).
+- **Renombrar y `content_text`:** al renombrar una ficha se reescribe el texto plano de sus escenas sin cambiar `version`, `updated_at` ni el documento; al guardar se usa siempre el nombre actual (ADR 0012, SW-12).
+- **Búsqueda por texto** *(backend hecho en SW-12, ADR 0012; falta la UI)*: `GET /api/projects/[projectId]/search` y `GET /api/series/[seriesId]/search`, solo en el texto de las escenas vivas. Buscar en títulos, sinopsis y fichas queda fuera.
 - Pendientes: alias o apodos para la búsqueda, convertir las menciones en texto plano (al borrar una ficha o sacar un libro de su saga) y rellenar `scene_entities` de escenas anteriores a SW-5 (no hay datos reales todavía).
 
 ## Fichas y plantillas por autor
@@ -120,6 +122,8 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 - Papelera: falta probar las rutas nuevas con `next dev` levantado (las pruebas llaman a los handlers directamente), y
   confirmar que Supabase usa Postgres 15 o superior (las vistas usan `security_invoker`).
 
+- Búsqueda (ADR 0012): falta la UI (buscador, resaltado y textos de `search_query_too_short`, `search_query_too_long`,
+  `search_timeout` y `rate_limited`). Al desplegar, comprobar en Supabase la migración 0009 y sus permisos.
 - Editor (SW-8): faltan pruebas de componentes y de extremo a extremo (Playwright, ticket aparte) y sincronizar el tema
   con la cuenta.
 
@@ -164,7 +168,7 @@ projects         (id, owner_id, series_id null, series_position, title, …)
                  -- posición si y solo si hay saga; UNIQUE (series_id, series_position)
 chapters         (id, project_id, owner_id, title, position)
 scenes           (id, chapter_id, project_id, owner_id, title, synopsis,
-                  content jsonb, content_text, position, version, updated_at)
+                  content jsonb, content_text, search_text (generada), position, version, updated_at)
 scene_versions   (id, scene_id, owner_id, content jsonb, created_at)
 entities         (id, owner_id, project_id null, series_id null,   -- uno de los dos
                   kind 'character'|'place', name, description,
@@ -202,7 +206,7 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
 1. **Datos y seguridad** *(hecho, incluido el límite de intentos: ADR 0001 y 0002)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
    - *Interfaz de cuenta (SW-6, ADR 0007): registro, ingreso y cierre de sesión hechos. Falta la interfaz del 2FA, que va en un ticket aparte.*
 2. **Manuscrito** *(backend: ADR 0003 y 0008; biblioteca mínima, estructura, editor TipTap, autoguardado y papelera: ADR 0010, SW-8. Falta la interfaz del historial)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial; papelera de 7 días; preferencias de la cuenta.
-3. **Sagas, fichas y menciones** *(backend de sagas, fichas y menciones hecho: ADR 0004, 0005 y 0006; faltan la búsqueda por texto y la UI)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
+3. **Sagas, fichas y menciones** *(backend hecho, incluida la búsqueda por texto: ADR 0004, 0005, 0006 y 0012; falta la UI)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
 5. **Exportación** *(backend hecho: ADR 0011, SW-11; falta la UI)*: cola, conversores DOCX/PDF, estado y descarga.
 6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), demo con usuario temporal.
@@ -234,7 +238,7 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
 - [ ] Alias o apodos en las fichas (para la búsqueda).
 - [x] Menciones inválidas al guardar: se ignoran e informan en `ignoredMentions` (SW-5).
 - [ ] Convertir las menciones en texto plano al borrar una ficha o sacar un libro de su saga.
-- [ ] `label` desactualizado en `content_text` al renombrar una ficha (ticket de búsqueda).
+- [x] `label` desactualizado en `content_text` al renombrar una ficha: se reescribe al renombrar (ADR 0012, SW-12).
 - [x] Tipos de campo en las plantillas: `text` y `long_text` (SW-3).
 - [x] Fichas compartibles en sagas (carpetas de proyectos).
 - [ ] Sagas: ¿un nivel o carpetas anidadas? ¿Qué pasa con las fichas al mover proyectos entre sagas?

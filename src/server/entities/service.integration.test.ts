@@ -276,9 +276,9 @@ describe("aislamiento entre autores", () => {
       expect(res.books).toHaveLength(1);
       expect(res.books[0]).toMatchObject({ id: book, title: "Novela" });
       expect(res.books[0].scenes).toEqual([
-        { id: extra.id, title: "s-dos-b", synopsis: "", chapter: { id: two.chapter.id, title: "Dos" } },
-        { id: two.scene.id, title: "s-dos", synopsis: "", chapter: { id: two.chapter.id, title: "Dos" } },
-        { id: one.scene.id, title: "s-uno", synopsis: "", chapter: { id: one.chapter.id, title: "Uno" } },
+        { id: extra.id, title: "s-dos-b", synopsis: "", chapter: { id: two.chapter.id, title: "Dos" }, foundBy: ["mention"] },
+        { id: two.scene.id, title: "s-dos", synopsis: "", chapter: { id: two.chapter.id, title: "Dos" }, foundBy: ["mention"] },
+        { id: one.scene.id, title: "s-uno", synopsis: "", chapter: { id: one.chapter.id, title: "Uno" }, foundBy: ["mention"] },
       ]);
     });
 

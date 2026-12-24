@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  countWords, docToText, extractMentionIds, InvalidDocumentError, MAX_DEPTH, validateDoc, type DocNode,
+  countWords, docToText, extractMentionIds, InvalidDocumentError, MAX_DEPTH, mentionNames, validateDoc, type DocNode,
 } from "./content";
 
 const p = (...content: DocNode[]): DocNode => ({ type: "paragraph", content });
@@ -53,6 +53,16 @@ describe("docToText y countWords", () => {
       content: [p(t("Entonces "), { type: "mention", attrs: { id: "x", label: "Ana" } }, t(" abrió la puerta."))],
     };
     expect(docToText(doc)).toBe("Entonces Ana abrió la puerta.");
+  });
+
+  it("con resolución de nombres manda el actual; una ficha desconocida conserva su label", () => {
+    const m = (id: unknown, label: string): DocNode => ({ type: "mention", attrs: { id, label } });
+    const doc: DocNode = {
+      type: "doc",
+      content: [p(m("ABC", "Ana"), t(" y "), m("otra", "Eva"), t(" y "), m(5, "Luz"))],
+    };
+    expect(docToText(doc, mentionNames(new Map([["abc", "Berta"]])))).toBe("Berta y Eva y Luz");
+    expect(docToText(doc)).toBe("Ana y Eva y Luz");
   });
 
   it("cuenta palabras con tildes y signos de puntuación del español", () => {
