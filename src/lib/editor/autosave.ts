@@ -237,6 +237,11 @@ export function createSceneSaver(deps: SaverDeps, sceneId: string, version: numb
     }
   }
 
+  async function flush(): Promise<void> {
+    if (inFlight) await inFlight;
+    await send();
+  }
+
   return {
     sceneId,
     getState: () => state,
@@ -265,9 +270,18 @@ export function createSceneSaver(deps: SaverDeps, sceneId: string, version: numb
     },
 
     /** Guarda ya lo pendiente, sin esperar la pausa (cambio de escena, pestaña oculta). */
-    async flush(): Promise<void> {
-      if (inFlight) await inFlight;
-      await send();
+    flush,
+
+    /**
+     * Anota lo escrito hasta ahora; la función que devuelve lo guarda. false: no se pudo. Lo que se escriba después
+     * no cuenta: ni se espera a que se guarde ni hace que falle.
+     */
+    upToNow(): () => Promise<boolean> {
+      const wanted = revision;
+      return async () => {
+        if (savedRevision < wanted) await flush();
+        return savedRevision >= wanted;
+      };
     },
 
     /** Escribe ya la copia local. false: no se pudo, o no dio tiempo. */

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, DotsThreeVertical, Highlighter, IdentificationCard, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
+import { ArrowLeft, DotsThreeVertical, Export, Highlighter, IdentificationCard, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill } from "@/i18n/format";
@@ -27,17 +27,18 @@ import { manuscriptApi, type DocNode, type Outline, type Preferences } from "@/l
 import { countWords, docToText } from "@/server/manuscript/content";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { LanguageSwitcher } from "../LanguageSwitcher";
-import { Menu } from "../Menu";
+import { Menu, menuItemClasses } from "../Menu";
 import { ThemeSwitcher } from "../ThemeSwitcher";
 import { Toast } from "../Toast";
 import { LogoutButton } from "../auth/LogoutButton";
 import { ConflictPanel } from "./ConflictPanel";
 import { DocPreview } from "./DocPreview";
 import { EntityPanel } from "./EntityPanel";
+import { ExportControl, type ExportHandle } from "./ExportControl";
 import { MentionProvider, useMentionState } from "./mentions";
 import { paperClasses, SceneFlow, SceneSkeleton, type SceneText } from "./SceneFlow";
 import { SaveStatus, useSaverState } from "./SaveStatus";
-import { getDraftStore, getRegistry, getTabId, isSignedOutElsewhere, leaveKeepingDrafts, onSceneSaved, onSignedOutChange } from "./session";
+import { currentRegistry, getDraftStore, getRegistry, getTabId, isSignedOutElsewhere, leaveKeepingDrafts, onSceneSaved, onSignedOutChange } from "./session";
 import { Sheet } from "./Sheet";
 import { Structure, type Kind } from "./Structure";
 import { TrashPanel } from "./TrashPanel";
@@ -63,12 +64,14 @@ export type EditorDict = Pick<Dictionary, "editor" | "errors" | "nav" | "project
 type EditorAppProps = {
   lang: Locale;
   userId: string;
+  /** El nombre de la cuenta: el autor que puede ir en la portada de lo exportado. */
+  userName: string;
   dict: EditorDict;
   initialOutline: Outline;
   initialPreferences: Preferences;
 };
 
-export function EditorApp({ lang, userId, dict, initialOutline, initialPreferences }: EditorAppProps) {
+export function EditorApp({ lang, userId, userName, dict, initialOutline, initialPreferences }: EditorAppProps) {
   const t = dict.editor;
   const projectId = initialOutline.project.id;
   const searchParams = useSearchParams();
@@ -135,6 +138,11 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
   const openIdNow = useRef(openId);
   const mobileToggle = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const exporting = useRef<ExportHandle>(null);
+  const menuBox = useRef<HTMLSpanElement>(null);
+  const [exportActive, setExportActive] = useState(false);
+  /** Cambios de estructura que no se pudieron hacer, para no exportar sin avisar. */
+  const changeFailures = useRef(0);
 
   // Lo que se cargó de otra escena no se muestra: mientras llega la abierta se ve el esqueleto.
   const current = loaded && loaded.sceneId === openId ? loaded : null;
@@ -160,6 +168,7 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
 
   /** Un cambio sin respuesta clara pudo ocurrir: antes de repetir nada hay que ver la estructura de verdad. */
   function failed(error: ApiError, creating = false) {
+    changeFailures.current++;
     if (outcomeUnknown(error)) {
       if (creating) unknownCount.current++; // solo repetir una creación duplicaría algo
       staleOutline.current = true;
@@ -172,6 +181,18 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
   const inOrder = useCallback((change: () => Promise<unknown>) => {
     setNotice(null); // el aviso anterior ya no viene al caso
     changes.current = changes.current.then(change).catch(() => {});
+  }, []);
+
+  /** Una restauración, en la fila de los cambios de estructura: exportar la espera. false: no se pudo. */
+  const queueRestore = useCallback((restore: () => Promise<boolean>) => {
+    const done = changes.current.then(restore).then(
+      (restored) => {
+        if (!restored) changeFailures.current++;
+      },
+      () => void changeFailures.current++,
+    );
+    changes.current = done;
+    return done;
   }, []);
 
   // --- URL -------------------------------------------------------------------------------
@@ -605,7 +626,10 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
       }
       return;
     }
-    if (!result.ok) return setNotice(explain(result.error));
+    if (!result.ok) {
+      changeFailures.current++;
+      return setNotice(explain(result.error));
+    }
     await reloadOutline();
     // Sin la escena borrada a la vista, la hoja muestra la vecina: se compara con la que había al pedirlo.
     if (target.reopen && stayedPut(asked)) select(target.reopen);
@@ -616,40 +640,53 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
     let result = await manuscriptApi.restoreScene(scene.sceneId);
     if (!result.ok && result.error.code === "chapter_deleted" && chapterId) {
       const chapter = await manuscriptApi.restoreChapter(chapterId);
-      if (!chapter.ok) return setNotice(explain(chapter.error));
+      if (!chapter.ok) {
+        changeFailures.current++;
+        return setNotice(explain(chapter.error));
+      }
       result = chapter.data.sceneIds.includes(scene.sceneId)
         ? { ok: true, data: { id: scene.sceneId, chapterId } }
         : await manuscriptApi.restoreScene(scene.sceneId);
     }
-    if (!result.ok) return setNotice(explain(result.error));
+    if (!result.ok) {
+      changeFailures.current++;
+      return setNotice(explain(result.error));
+    }
     await reloadOutline();
     await scene.retry();
   }
 
   async function saveMineAsNew() {
-    if (!ready) return;
+    if (!ready) return setResolving(false);
     const { sceneId, saver: original } = ready;
     const mine = original.content();
     const chapter = outline.chapters.find((c) => c.scenes.some((s) => s.id === sceneId));
     const chapterId = chapter?.id ?? ready.chapterId;
-    if (!mine) return;
+    if (!mine) return setResolving(false);
     const index = chapter?.scenes.findIndex((s) => s.id === sceneId) ?? -1;
     const progress = original.copyProgress();
     setResolving(true);
-    const result = await saveAsNewScene(
-      manuscriptApi,
-      {
-        chapterId,
-        title: fill(t.conflict.copyTitle, { title: sceneTitle(sceneId) }).slice(0, 200),
-        content: mine,
-        originalId: sceneId,
-        nextId: chapter?.scenes.slice(index + 1).find((s) => s.id !== progress.sceneId)?.id ?? null,
-      },
-      progress,
-      original.saveCopyProgress,
-    );
-    setResolving(false);
-    if (!result.ok) return setNotice(explain(result.error));
+    let result;
+    try {
+      result = await saveAsNewScene(
+        manuscriptApi,
+        {
+          chapterId,
+          title: fill(t.conflict.copyTitle, { title: sceneTitle(sceneId) }).slice(0, 200),
+          content: mine,
+          originalId: sceneId,
+          nextId: chapter?.scenes.slice(index + 1).find((s) => s.id !== progress.sceneId)?.id ?? null,
+        },
+        progress,
+        original.saveCopyProgress,
+      );
+    } finally {
+      setResolving(false); // también si lanza: los botones del conflicto no se quedan bloqueados
+    }
+    if (!result.ok) {
+      changeFailures.current++;
+      return setNotice(explain(result.error));
+    }
     await getRegistry(userId).discard(sceneId); // el texto ya está a salvo en la escena nueva
     forgetTexts([sceneId]); // la original vuelve a mostrar el texto del servidor
     setLoaded((l) => (l?.sceneId === sceneId ? null : l));
@@ -670,6 +707,27 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
     } else setNotice(explain(prepared.error));
     setResolving(false);
   }
+
+  // --- Exportar --------------------------------------------------------------------------
+  /** Guarda lo pendiente de esta pestaña antes de exportar. false: algo quedó sin guardar. */
+  async function savePending() {
+    // Cuenta lo hecho hasta ahora: se puede cerrar el diálogo y seguir escribiendo mientras esto termina.
+    const failures = changeFailures.current;
+    const ids = new Set(flatScenes(outline).map((s) => s.id));
+    const registry = currentRegistry();
+    const written = (registry?.all() ?? [])
+      .filter((s) => ids.has(s.sceneId))
+      .map((saver) => ({ saver, save: saver.upToNow() }));
+    await changes.current; // los cambios de estructura en camino
+    const structureSaved = failedRenamesNow.current.size === 0 && changeFailures.current === failures;
+    // El que se descartó entretanto ya está a salvo en otro sitio, o su escena se borró.
+    const saved = await Promise.all(written.map(({ saver, save }) => registry?.get(saver.sceneId) !== saver || save()));
+    return structureSaved && saved.every(Boolean);
+  }
+
+  const menuButton = useCallback(() => menuBox.current?.querySelector("button") ?? null, []);
+  /** Ninguna escena tiene palabras: lo exportado saldrá sin texto. */
+  const emptyBook = flatScenes(outline).every((s) => (s.id === words?.sceneId ? words.count : s.word_count) === 0);
 
   // --- Vista -----------------------------------------------------------------------------
   const count = words && words.sceneId === openId ? words.count : 0;
@@ -734,7 +792,10 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
                 server={save.conflict.content}
                 dict={t}
                 busy={resolving}
-                onSaveAsNew={() => void saveMineAsNew()}
+                onSaveAsNew={() => {
+                  setResolving(true); // ya: puede tener que esperar su turno
+                  inOrder(saveMineAsNew);
+                }}
                 onKeepMine={() => void keepMine()}
               />
             </div>
@@ -822,6 +883,20 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
             <SaveStatus status={save.status} dict={t.status} />
           </>
         )}
+        <ExportControl
+          ref={exporting}
+          projectId={projectId}
+          lang={lang}
+          dict={t.export}
+          errors={dict.errors}
+          languageNames={dict.nav.languageNames}
+          authorName={userName}
+          emptyBook={emptyBook}
+          savePending={savePending}
+          toastBlocked={undo !== null}
+          fallbackFocus={menuButton}
+          onActiveChange={setExportActive}
+        />
         <button
           type="button"
           onClick={() => {
@@ -854,9 +929,31 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
         >
           <IdentificationCard aria-hidden="true" size={20} />
         </button>
-        <Menu label={t.menu} trigger={<DotsThreeVertical aria-hidden="true" size={20} weight="bold" />}>
-          {() => (
+        <span ref={menuBox} className="contents">
+        <Menu
+          label={exportActive ? t.export.menuBusy : t.menu}
+          trigger={
+            <span className="relative">
+              <DotsThreeVertical aria-hidden="true" size={20} weight="bold" />
+              {/* En estrecho «Exportar» está dentro del menú: el punto dice que hay una en curso. */}
+              {exportActive && <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent md:hidden" />}
+            </span>
+          }
+        >
+          {(close) => (
             <div className="flex flex-col gap-3 p-2">
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  exporting.current?.open(menuButton());
+                }}
+                aria-haspopup="dialog"
+                className={`${menuItemClasses} md:hidden`}
+              >
+                <Export aria-hidden="true" size={18} />
+                {exportActive ? t.export.buttonBusy : t.export.button}
+              </button>
               <LanguageSwitcher current={lang} dict={dict.nav} />
               <ThemeSwitcher dict={dict.nav} />
               <fieldset className="flex flex-col gap-1">
@@ -908,6 +1005,7 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
             </div>
           )}
         </Menu>
+        </span>
       </header>
 
       <div className="relative flex min-h-0 flex-1">
@@ -928,6 +1026,7 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
               dict={t}
               errors={dict.errors}
               onBack={() => setView("structure")}
+              queueRestore={queueRestore}
               onRestored={() => {
                 void reloadOutline();
                 // Solo si la abierta era la que faltaba: recargar una hoja en uso movería el cursor.
@@ -1024,7 +1123,7 @@ export function EditorApp({ lang, userId, dict, initialOutline, initialPreferenc
                   </button>
                 )}
                 {save.status === "gone" && (
-                  <button type="button" onClick={() => void restoreGone(ready.saver, ready.chapterId)} className="min-h-10 rounded-control border border-border bg-sheet px-4">
+                  <button type="button" onClick={() => inOrder(() => restoreGone(ready.saver, ready.chapterId))} className="min-h-10 rounded-control border border-border bg-sheet px-4">
                     {t.problem.restoreScene}
                   </button>
                 )}

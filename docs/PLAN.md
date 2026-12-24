@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-23 (SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
+> Última actualización: 2026-12-24 (SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
 > PDF; SW-8: editor de escenas; SW-10: demo temporal y mantenimiento periódico)
 
 ## Estado de las decisiones
@@ -114,9 +114,8 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
   mantenimiento en vez de recorrerlas una a una.
 - Demo (ADR 0009): falta la UI (botón, aviso de cuenta temporal y textos de `demo_expired`, `demo_restricted` y
   `already_authenticated`). La demo no tiene 2FA ni topes de contenido.
-- Exportación (ADR 0011): falta la UI (botón, estado, descarga y textos de `export_not_ready`, `export_failed`,
-  `export_expired`, `file_too_large`, `paragraph_too_large`, `too_many_elements`, `conversion_failed` e
-  `interrupted`). Al desplegar, comprobar en Vercel que la fuente viaja con las funciones, que `after()` termina los
+- Exportación (ADR 0011, SW-14): la interfaz no tiene todavía dirección visual, y no ve el texto sin guardar de otras
+  pestañas. Al desplegar, comprobar en Vercel que la fuente viaja con las funciones, que `after()` termina los
   trabajos y que el schedule de la cola dispara. El PDF no muestra caracteres que Liberation Serif no tenga (emojis,
   chino).
 - Papelera: falta probar las rutas nuevas con `next dev` levantado (las pruebas llaman a los handlers directamente), y
@@ -184,7 +183,10 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
 
 ## Exportación
 
-*Backend hecho en SW-11 (ADR 0011). Falta la UI.*
+*Hecho: backend en SW-11 e interfaz en SW-14 (ADR 0011).*
+
+- **Interfaz:** «Exportar» en el editor; guarda lo pendiente antes de pedirla, sigue el estado sin bloquear la escritura
+  y descarga desde la página. La última de cada formato se recupera al recargar.
 
 - **Libro entero** en DOCX o PDF, sin sinopsis ni títulos de escena. Portada con el título; el autor solo si se pide.
 - **API:** `POST` y `GET /api/projects/[projectId]/exports`, `GET /api/exports/[exportId]` y `…/file`. El `POST`
@@ -210,7 +212,7 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
 2. **Manuscrito** *(backend: ADR 0003 y 0008; biblioteca mínima, estructura, editor TipTap, autoguardado y papelera: ADR 0010, SW-8. Falta la interfaz del historial)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial; papelera de 7 días; preferencias de la cuenta.
 3. **Sagas, fichas y menciones** *(backend hecho, incluida la búsqueda por texto: ADR 0004, 0005, 0006 y 0012; UI de las menciones hecha: ADR 0010, SW-9; faltan las pantallas de búsqueda, sagas, fichas y plantillas)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
-5. **Exportación** *(backend hecho: ADR 0011, SW-11; falta la UI)*: cola, conversores DOCX/PDF, estado y descarga.
+5. **Exportación** *(hecho: ADR 0011, SW-11 y SW-14)*: cola, conversores DOCX/PDF, estado y descarga.
 6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), demo con usuario temporal.
    - *Backend de la demo y del mantenimiento periódico hecho (SW-10, ADR 0009). Falta la UI de la demo y configurar el despliegue.*
 7. **Portafolio:** README (+ resumen en inglés), `docs/enunciado.md`, ADRs en `docs/adr/`, guion del video.

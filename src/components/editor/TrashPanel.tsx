@@ -18,9 +18,11 @@ type TrashPanelProps = {
   onBack: () => void;
   /** Algo volvió: hay que recargar la estructura. */
   onRestored: () => void;
+  /** Pone la restauración en la fila de los cambios de estructura. false: no se pudo. */
+  queueRestore: (restore: () => Promise<boolean>) => Promise<void>;
 };
 
-export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored }: TrashPanelProps) {
+export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, queueRestore }: TrashPanelProps) {
   const [trash, setTrash] = useState<Trash | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** Escena cuyo capítulo también está borrado y se ofreció restaurar. */
@@ -51,7 +53,8 @@ export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored }
     setBusy(id);
     setMessage(null);
     setBlocked(null);
-    const result = await run();
+    let result!: Awaited<ReturnType<typeof run>>;
+    await queueRestore(async () => (result = await run()).ok);
     setBusy(null);
     if (!result.ok) {
       setMessage(translateManuscriptError(errors, result.error));
@@ -65,10 +68,15 @@ export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored }
   async function restoreWithChapter({ sceneId, chapterId }: { sceneId: string; chapterId: string }) {
     setBusy(sceneId);
     setMessage(null);
-    const chapter = await manuscriptApi.restoreChapter(chapterId);
-    if (chapter.ok) {
+    let chapter!: Awaited<ReturnType<typeof manuscriptApi.restoreChapter>>;
+    // Las dos en el mismo turno de la fila: exportar no puede colarse en medio.
+    await queueRestore(async () => {
+      chapter = await manuscriptApi.restoreChapter(chapterId);
       // La que se borró con el capítulo ya volvió; la borrada aparte necesita su propia restauración.
-      if (!chapter.data.sceneIds.includes(sceneId)) await manuscriptApi.restoreScene(sceneId);
+      if (!chapter.ok || chapter.data.sceneIds.includes(sceneId)) return chapter.ok;
+      return (await manuscriptApi.restoreScene(sceneId)).ok;
+    });
+    if (chapter.ok) {
       setBlocked(null);
       onRestored();
     } else {

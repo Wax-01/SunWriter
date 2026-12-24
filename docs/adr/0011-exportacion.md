@@ -5,7 +5,7 @@
   `src/app/api/exports/`, `src/app/api/jobs/process/`, `scripts/process-exports.ts`, `assets/fonts/liberation-serif/`,
   `next.config.ts`, `vercel.json`.
 - **Contexto:** una escritora necesita entregar su libro como archivo. Convertirlo puede tardar, así que se pide, se
-  procesa en segundo plano y se descarga. Solo backend: la UI llega en otro ticket.
+  procesa en segundo plano y se descarga. El backend llegó con SW-11 y la interfaz con SW-14.
 
 ## API
 
@@ -173,6 +173,35 @@ medido fueron 769 MB (DOCX) y 82,4 s (PDF).
   Un intento fallido también espera a la siguiente pasada, o a que se vuelva a pedir.
 - El tope de tamaño actúa después de convertir: un libro enorme gasta el tiempo antes de fallar.
 - No se probó en Vercel: la salida `standalone` local incluye la fuente y genera los dos archivos.
+
+## Interfaz (SW-14)
+
+Código: `src/lib/exports/`, `src/components/editor/Export*.tsx`, `src/i18n/export-errors.ts`, `apiDownload`. Sin cambios
+en el backend.
+
+- **Solo en el editor.** «Exportar» está en la barra; en pantallas estrechas, dentro de «Opciones». El diálogo es un
+  `<dialog>` modal. Como bloquea la página, con él cerrado el botón indica que hay una en curso y al terminar sale un
+  aviso que no quita el foco del texto (espera si está el de «Deshacer»).
+- **Guardar antes.** Se exporta lo que hay en el servidor y el editor guarda con pausa, así que antes de pedirla se
+  guarda lo pendiente de esa pestaña (texto, títulos y cambios de estructura). Si no se puede, la persona elige entre
+  cancelar y exportar sin esos cambios. Cerrar el diálogo no cancela nada: se cierra para seguir escribiendo, y lo que
+  se escriba después de pedirla no se espera. Si algo sale mal con él cerrado, un aviso lo dice sin abrirlo.
+- **Idioma elegible** (por defecto el de la interfaz) y **autor desmarcado**, con el nombre de la cuenta a la vista.
+- **Seguimiento:** cada 3 s durante 2 minutos; luego avisa de que tarda y consulta cada 15 s hasta los 30 minutos,
+  donde se detiene con «Comprobar ahora». Con la pestaña oculta no consulta. Los plazos cuentan desde que la página la
+  sigue, no desde la hora del servidor. Un fallo de red al consultar no es una exportación fallida.
+- **Se muestra la última de cada formato**, y la anterior descargable si la última falló. Al recargar salen de la lista
+  del libro; solo se avisa de las que se vieron en curso o se pidieron en esa página.
+- **Pedir sin repetir:** con las mismas opciones en curso no se pide otra. Si la respuesta del `POST` se pierde, antes
+  de repetir se mira la lista: la creada se sigue si está en curso; si ya terminó, se pide otra, porque el texto pudo
+  cambiar. Sin la lista no se pide.
+- **Descarga con `fetch`:** así un 410 o un 404 (la limpieza ya la borró) se explican en la página, sin abrir otra.
+- **Tope diario:** se dice la hora local desde la que se puede volver a exportar, no los minutos.
+- **Libro vacío:** se avisa y se deja. **PDF:** aviso fijo sobre emojis y alfabetos; detectarlos pediría lógica nueva.
+- **Demo:** exporta con los mismos topes.
+
+Límites: no se detecta el texto sin guardar de **otras pestañas**. Si ya hay una igual **en curso**, se sigue esa
+aunque después se haya guardado texto (el servidor hace lo mismo).
 
 ## Preguntas probables en una entrevista
 
