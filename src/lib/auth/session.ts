@@ -11,7 +11,10 @@ import { isDemoToken } from "@/server/auth/session-token";
 const sessionToken = async () => (await cookies()).get(sessionCookieName(getEnv().secureCookies))?.value;
 
 export async function getCurrentSession(): Promise<CurrentSession | null> {
-  return authService().getSession(await sessionToken());
+  // La cookie se lee antes de llamar a authService(): al prerenderizar, cookies() suspende y así no se
+  // lee el entorno, que durante el build puede no existir (CI).
+  const token = await sessionToken();
+  return authService().getSession(token);
 }
 
 /** Como `getCurrentSession`, distinguiendo «no hay sesión» de «la demo venció». */
