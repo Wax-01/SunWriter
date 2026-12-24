@@ -46,3 +46,6 @@ next-env.d.ts
 
 # Referencias visuales de terceros: solo locales, nunca al repositorio
 Referencia/
+
+# Ideas sueltas: solo locales
+docs/IDEAS.md

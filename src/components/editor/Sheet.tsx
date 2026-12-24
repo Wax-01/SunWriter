@@ -18,6 +18,7 @@ import { translateEntityError } from "@/i18n/entity-errors";
 import { fill } from "@/i18n/format";
 import type { SceneSaver } from "@/lib/editor/autosave";
 import { caretPosition, type CaretAt } from "@/lib/editor/caret";
+import { takeSheetFocus } from "@/lib/editor/sheet-focus";
 import { mentionedIds, mentionNode, searchEntities, withCurrentNames } from "@/lib/editor/mentions";
 import type { Entity } from "@/lib/entities/client";
 import { countWords, docToText, type DocNode } from "@/server/manuscript/content";
@@ -46,6 +47,8 @@ type SheetProps = {
   dict: Dictionary["editor"]["sheet"];
   /** Si la persona entró aquí desde el texto, dónde dejar el cursor. Se consume al leerlo. */
   takeEntry: () => CaretAt | null;
+  /** La escena, cuando la hoja ya está en su sitio de la estructura; hasta entonces, null. */
+  placedSceneId: string | null;
   /** Una flecha en el borde del texto pasa a la escena vecina. false si no hay. */
   onLeave: (direction: "previous" | "next") => boolean;
   onWords: (words: number) => void;
@@ -59,7 +62,7 @@ type SheetProps = {
 };
 
 // Una escena en TipTap: párrafos, negrita, cursiva, separador y menciones. Se monta de nuevo por cada escena que se abre.
-export function Sheet({ content: opened, saver, editable, label, toolbar, dict, takeEntry, onLeave, onWords, onMentions, onType, mentionsDict, errors, onNotice }: SheetProps) {
+export function Sheet({ content: opened, saver, editable, label, toolbar, dict, takeEntry, placedSceneId, onLeave, onWords, onMentions, onType, mentionsDict, errors, onNotice }: SheetProps) {
   const counting = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { store, activate } = useMentions();
   const mentionState = useMentionState(store);
@@ -284,6 +287,11 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
     const at = editor && takeEntry();
     if (at) editor.commands.focus(caretPosition(editor.state.doc, at));
   }, [editor, takeEntry]);
+
+  // Pedido desde otra página («Nuevo capítulo»): se consume una vez.
+  useEffect(() => {
+    if (editor && placedSceneId && takeSheetFocus(placedSceneId)) editor.commands.focus("start");
+  }, [editor, placedSceneId]);
 
   useEffect(() => () => clearTimeout(counting.current), []);
 

@@ -59,7 +59,7 @@ type Asked = { typed: number; openId: string | null; from: Element | null };
 const rowElement = (attribute: "data-row" | "data-row-head", id: string) => document.querySelector(`[${attribute}="${id}"]`);
 const focusIsFree = (from?: { contains(node: Node | null): boolean } | null) => mayTakeFocus<Node>(document.activeElement, document.body, from);
 
-export type EditorDict = Pick<Dictionary, "editor" | "errors" | "nav" | "projects">;
+export type EditorDict = Pick<Dictionary, "editor" | "errors" | "nav" | "projects"> & { newTab: string };
 
 type EditorAppProps = {
   lang: Locale;
@@ -816,6 +816,8 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
                 label={fill(t.sheet.label, { title: sceneTitle(ready.sceneId) })}
                 toolbar={toolbar}
                 takeEntry={takeEntry}
+                // Fuera de la estructura la hoja está suelta y se volverá a montar: se espera a que esté en su sitio.
+                placedSceneId={openInOutline ? ready.sceneId : null}
                 onLeave={leaveSheet}
                 dict={t.sheet}
                 onWords={(n) => setWords({ sceneId: ready.sceneId, count: n })}
@@ -1171,7 +1173,7 @@ export function EditorApp({ lang, userId, userName, dict, initialOutline, initia
           }}
           className={`${entityOverlay ? "flex" : "hidden"} ${entityCollapsed ? "xl:hidden" : "xl:flex"} absolute inset-y-0 right-0 z-20 w-(--entity-panel-width) max-w-[85vw] flex-col overflow-y-auto border-l border-divider bg-surface xl:static xl:z-auto xl:max-w-none xl:shrink-0`}
         >
-          <EntityPanel entityId={entity.id} turn={entity.turn} dict={t} errors={dict.errors} onClose={closeEntityOverlay} />
+          <EntityPanel lang={lang} projectId={projectId} newTab={dict.newTab} entityId={entity.id} turn={entity.turn} dict={t} errors={dict.errors} onClose={closeEntityOverlay} />
         </div>
       </div>
 
