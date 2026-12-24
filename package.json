@@ -12,6 +12,7 @@
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
     "test:integration": "vitest run --project integration",
     "maintenance": "tsx --env-file-if-exists=.env.local scripts/maintenance.ts",
+    "exports:process": "tsx --env-file-if-exists=.env.local scripts/process-exports.ts",
     "setup:env": "tsx scripts/setup-env.ts",
     "worktree:prepare": "node scripts/prepare-worktree.mjs"
   },
@@ -29,8 +30,10 @@
     "@tiptap/extensions": "3.35.3",
     "@tiptap/pm": "3.35.3",
     "@tiptap/react": "3.35.3",
+    "docx": "^9.19.0",
     "fractional-indexing": "^4.0.0",
     "next": "16.5.1",
+    "pdfmake": "^0.3.16",
     "postgres": "^4.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -40,13 +43,16 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^22.20.8",
+    "@types/pdfmake": "^0.3.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
+    "fflate": "^0.8.4",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5",
+    "unpdf": "^3.1.0",
     "vitest": "^5.1.2"
   },
   "engines": {

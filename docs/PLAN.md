@@ -1,7 +1,8 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-23 (SW-8: editor de escenas; SW-10: demo temporal y mantenimiento periódico)
+> Última actualización: 2026-12-23 (SW-11: exportación a DOCX y PDF; SW-8: editor de escenas; SW-10: demo temporal y
+> mantenimiento periódico)
 
 ## Estado de las decisiones
 
@@ -15,7 +16,7 @@
 | API de autenticación | Route Handlers REST en `/api/auth/*` (independientes de la UI) | Decidido |
 | Autenticación | Propia, portada a TypeScript desde el proyecto MFA, **sin Prefect** | Decidido |
 | 2FA (TOTP) | Opcional, cada usuario lo activa en su configuración | Decidido |
-| Cola de exportación | Tabla `export_jobs` (`FOR UPDATE SKIP LOCKED`); en producción la dispara QStash, en local un worker en Docker | Decidido |
+| Cola de exportación | Tabla `export_jobs` (`FOR UPDATE SKIP LOCKED`); se procesa al responder (`after()`) y lo pendiente lo rescata Vercel Schedules cada 15 min. Sin QStash (ADR 0011, SW-11) | Decidido |
 | Archivos exportados | `bytea` temporal en Postgres con `expires_at` | Decidido |
 | Editor | TipTap, solo párrafo, negrita, cursiva y separador (ADR 0010, SW-8) | Decidido |
 | Menciones | Nodo de mención de TipTap, invisible fuera del editor; al guardar se sincroniza `scene_entities` y las inválidas se ignoran e informan en `ignoredMentions` (ADR 0006, SW-5) | Decidido |
@@ -111,6 +112,11 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
   mantenimiento en vez de recorrerlas una a una.
 - Demo (ADR 0009): falta la UI (botón, aviso de cuenta temporal y textos de `demo_expired`, `demo_restricted` y
   `already_authenticated`). La demo no tiene 2FA ni topes de contenido.
+- Exportación (ADR 0011): falta la UI (botón, estado, descarga y textos de `export_not_ready`, `export_failed`,
+  `export_expired`, `file_too_large`, `paragraph_too_large`, `too_many_elements`, `conversion_failed` e
+  `interrupted`). Al desplegar, comprobar en Vercel que la fuente viaja con las funciones, que `after()` termina los
+  trabajos y que el schedule de la cola dispara. El PDF no muestra caracteres que Liberation Serif no tenga (emojis,
+  chino).
 - Papelera: falta probar las rutas nuevas con `next dev` levantado (las pruebas llaman a los handlers directamente), y
   confirmar que Supabase usa Postgres 15 o superior (las vistas usan `security_invoker`).
 
@@ -166,27 +172,40 @@ entities         (id, owner_id, project_id null, series_id null,   -- uno de los
 entity_links     (from_entity_id, to_entity_id, owner_id)  -- lugar ↔ personaje(s); provisional, NO creada
 entity_templates (owner_id, kind, fields jsonb, version) unique(owner_id, kind)
 scene_entities   (scene_id, entity_id, owner_id)         -- derivada de las menciones
-export_jobs      (id, project_id, owner_id, format, status, attempts, error,
-                  file bytea, expires_at, created_at, finished_at)
+export_jobs      (id, project_id, owner_id, format, locale, include_author, status, attempts, error_code,
+                  file bytea, created_at, started_at, finished_at, expires_at)
 ```
 
 ## Exportación
 
-- Al encolar se crea una fila `pending` y se publica un mensaje en QStash, que llama a `/api/jobs/process`. Ese endpoint verifica la firma y toma el trabajo con `SKIP LOCKED`.
-- La conversión parte del JSON de TipTap: con `docx` para Word y con pdfmake para PDF (JS puro, sin Chromium).
-- El archivo se guarda en `bytea` con `expires_at`. La limpieza se hace con un schedule de QStash y además de forma oportunista al encolar.
-- La descarga pasa por RLS, así que solo el dueño puede bajar el archivo.
+*Backend hecho en SW-11 (ADR 0011). Falta la UI.*
+
+- **Libro entero** en DOCX o PDF, sin sinopsis ni títulos de escena. Portada con el título; el autor solo si se pide.
+- **API:** `POST` y `GET /api/projects/[projectId]/exports`, `GET /api/exports/[exportId]` y `…/file`. El `POST`
+  recibe `{ format, locale, includeAuthor? }` y responde `202`; pedir lo mismo mientras está en curso devuelve el mismo
+  trabajo.
+- **Cola:** se procesa después de responder y, si el proceso muere, `GET /api/jobs/process` (con `CRON_SECRET`) lo
+  rescata. En local, además, `npm run exports:process`. Tres intentos.
+- La conversión parte del JSON de TipTap: con `docx` para Word y con pdfmake para PDF (JS puro, sin Chromium). El PDF
+  incrusta Liberation Serif.
+- **Formato:** A4, márgenes de 2,54 cm, Times 12, interlineado doble, sangría de 1,27 cm y cada capítulo en página
+  nueva. Está en `src/server/exports/format.ts`, para cambiarlo tras la entrevista.
+- **Topes:** el archivo vive 24 horas en `bytea`, hasta 4 MB; 20 exportaciones por usuario y día; en PDF, párrafos de
+  hasta 250 000 caracteres; en los dos formatos, hasta 100 000 elementos por libro (títulos de capítulo, párrafos,
+  separadores, tramos de más y saltos). Con cientos de miles el DOCX agota 2 GB; en el límite se midieron 769 MB y
+  82 s, y un libro sintético de 300 000 palabras tiene 18 300. No cubre dos conversiones a la vez en la misma
+  instancia (ADR 0011). Lo vencido lo borra el mantenimiento. La descarga pasa por RLS: solo el dueño puede bajarlo.
 
 ## Fases
 
-0. **Bases** *(hecho; falta probar Compose con Docker encendido)*: `git init`, `.gitignore`/`.env.example`, gitleaks en CI sobre todo el historial (decisión: sin hook local), Docker Compose (Postgres + app + worker), CI mínimo.
+0. **Bases** *(hecho; falta probar Compose con Docker encendido)*: `git init`, `.gitignore`/`.env.example`, gitleaks en CI sobre todo el historial (decisión: sin hook local), Docker Compose (Postgres + app), CI mínimo.
 1. **Datos y seguridad** *(hecho, incluido el límite de intentos: ADR 0001 y 0002)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
    - *Interfaz de cuenta (SW-6, ADR 0007): registro, ingreso y cierre de sesión hechos. Falta la interfaz del 2FA, que va en un ticket aparte.*
 2. **Manuscrito** *(backend: ADR 0003 y 0008; biblioteca mínima, estructura, editor TipTap, autoguardado y papelera: ADR 0010, SW-8. Falta la interfaz del historial)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial; papelera de 7 días; preferencias de la cuenta.
 3. **Sagas, fichas y menciones** *(backend de sagas, fichas y menciones hecho: ADR 0004, 0005 y 0006; faltan la búsqueda por texto y la UI)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
-5. **Exportación:** cola, conversores DOCX/PDF, estado y descarga.
-6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), QStash, demo con usuario temporal.
+5. **Exportación** *(backend hecho: ADR 0011, SW-11; falta la UI)*: cola, conversores DOCX/PDF, estado y descarga.
+6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), demo con usuario temporal.
    - *Backend de la demo y del mantenimiento periódico hecho (SW-10, ADR 0009). Falta la UI de la demo y configurar el despliegue.*
 7. **Portafolio:** README (+ resumen en inglés), `docs/enunciado.md`, ADRs en `docs/adr/`, guion del video.
 

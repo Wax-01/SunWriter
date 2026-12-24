@@ -10,7 +10,7 @@ afterAll(() => Promise.all([app.end(), owner.end()]));
 
 const DOMAIN_TABLES = [
   "series", "projects", "chapters", "scenes", "scene_versions", "entities", "entity_templates", "scene_entities",
-  "user_preferences",
+  "user_preferences", "export_jobs",
 ] as const;
 
 const PERMISSION_DENIED = { code: "42501" };
@@ -50,6 +50,7 @@ async function seedManuscript(userId: string): Promise<Manuscript> {
     await tx`INSERT INTO sunwriter.scene_versions (scene_id, content, kind) VALUES (${sc.id}, '{"type":"doc"}', 'manual')`;
     await tx`INSERT INTO sunwriter.entity_templates (kind, fields) VALUES ('character', '[]')`;
     await tx`INSERT INTO sunwriter.user_preferences (preferences) VALUES ('{"mode": "dark"}')`;
+    await tx`INSERT INTO sunwriter.export_jobs (project_id, format, locale) VALUES (${p.id}, 'pdf', 'es')`;
     return {
       seriesId: s.id, projectId: p.id, chapterId: c.id, sceneId: sc.id,
       characterId: ch.id, sagaCharacterId: sagaCh.id,
@@ -118,7 +119,7 @@ describe("aislamiento entre escritores (RLS)", () => {
   it("cada uno ve exactamente sus filas en todas las tablas del dominio", async () => {
     const expected = {
       series: 1, projects: 1, chapters: 1, scenes: 1, scene_versions: 1,
-      entities: 2, entity_templates: 1, scene_entities: 2, user_preferences: 1,
+      entities: 2, entity_templates: 1, scene_entities: 2, user_preferences: 1, export_jobs: 1,
     };
     expect(await withUser(app, alice, countAll)).toEqual(expected);
     expect(await withUser(app, bob, countAll)).toEqual(expected);
@@ -221,6 +222,88 @@ describe("aislamiento entre escritores (RLS)", () => {
       withUser(app, bob, (tx) => tx`
         INSERT INTO sunwriter.scene_entities (scene_id, entity_id) VALUES (${b.sceneId}, ${a.characterId})`),
     ).rejects.toMatchObject(CHECK_VIOLATION);
+  });
+});
+
+describe("cola de exportación", () => {
+  /** Un trabajo terminado, con archivo. `expiresIn` negativo: ya venció. */
+  async function doneJob(expiresIn: string) {
+    const userId = await createUser();
+    const { projectId } = await seedManuscript(userId);
+    const [{ id }] = await owner<{ id: string }[]>`
+      UPDATE sunwriter.export_jobs SET status = 'done', file = ${Buffer.from("x")}, finished_at = now(),
+             expires_at = now() + ${expiresIn}::interval
+      WHERE project_id = ${projectId} RETURNING id`;
+    return { userId, projectId, id };
+  }
+  const exists = async (id: string) => (await owner`SELECT 1 FROM sunwriter.export_jobs WHERE id = ${id}`).length === 1;
+
+  it("Bob no lee, modifica, borra ni crea exportaciones de Alice", async () => {
+    const [{ id }] = await owner<{ id: string }[]>`SELECT id FROM sunwriter.export_jobs WHERE project_id = ${a.projectId}`;
+    expect(await withUser(app, bob, (tx) => tx`SELECT * FROM sunwriter.export_jobs WHERE id = ${id}`)).toHaveLength(0);
+    const updated = await withUser(app, bob, (tx) => tx`UPDATE sunwriter.export_jobs SET attempts = 9 WHERE id = ${id}`);
+    const deleted = await withUser(app, bob, (tx) => tx`DELETE FROM sunwriter.export_jobs WHERE id = ${id}`);
+    expect([updated.count, deleted.count]).toEqual([0, 0]);
+    await expect(
+      withUser(app, bob, (tx) => tx`
+        INSERT INTO sunwriter.export_jobs (project_id, format, locale) VALUES (${a.projectId}, 'docx', 'es')`),
+    ).rejects.toMatchObject(FK_VIOLATION);
+    await expect(
+      withUser(app, bob, (tx) => tx`
+        INSERT INTO sunwriter.export_jobs (owner_id, project_id, format, locale)
+        VALUES (${alice}, ${a.projectId}, 'docx', 'es')`),
+    ).rejects.toMatchObject(PERMISSION_DENIED);
+  });
+
+  it("sunwriter_app ve las columnas de la cola de todas las cuentas, pero no el archivo ni el libro", async () => {
+    const rows = await app`
+      SELECT id, owner_id, status, attempts, created_at, started_at, finished_at, expires_at FROM sunwriter.export_jobs`;
+    expect(rows.map((r) => r.owner_id)).toEqual(expect.arrayContaining([alice, bob]));
+    for (const query of [
+      app`SELECT file FROM sunwriter.export_jobs`,
+      app`SELECT project_id FROM sunwriter.export_jobs`,
+      app`SELECT * FROM sunwriter.export_jobs`,
+      app`UPDATE sunwriter.export_jobs SET status = 'failed'`,
+      app`INSERT INTO sunwriter.export_jobs (owner_id, project_id, format, locale)
+          VALUES (${alice}, ${a.projectId}, 'docx', 'es')`,
+    ]) {
+      await expect(query).rejects.toMatchObject(PERMISSION_DENIED);
+    }
+  });
+
+  it("sunwriter_app solo puede borrar lo vencido", async () => {
+    const expired = await doneJob("-1 second");
+    const alive = await doneJob("1 hour");
+    await app`DELETE FROM sunwriter.export_jobs`; // sin WHERE: la política decide
+    expect(await exists(expired.id)).toBe(false);
+    expect(await exists(alive.id)).toBe(true);
+    const [{ n }] = await owner<{ n: number }[]>`SELECT count(*)::int AS n FROM sunwriter.export_jobs WHERE status = 'pending'`;
+    expect(n).toBeGreaterThanOrEqual(2); // las de Alice y Bob siguen
+  });
+
+  it("los estados deben ser coherentes y no hay dos iguales en curso", async () => {
+    const [{ id }] = await owner<{ id: string }[]>`SELECT id FROM sunwriter.export_jobs WHERE project_id = ${a.projectId}`;
+    for (const bad of [
+      owner`UPDATE sunwriter.export_jobs SET status = 'done' WHERE id = ${id}`,
+      owner`UPDATE sunwriter.export_jobs SET file = ${Buffer.from("x")} WHERE id = ${id}`,
+      owner`UPDATE sunwriter.export_jobs SET error_code = 'x' WHERE id = ${id}`,
+      owner`UPDATE sunwriter.export_jobs SET expires_at = now() WHERE id = ${id}`,
+      owner`UPDATE sunwriter.export_jobs SET status = 'processing' WHERE id = ${id}`,
+    ]) {
+      await expect(bad).rejects.toMatchObject(CHECK_VIOLATION);
+    }
+    await expect(
+      withUser(app, alice, (tx) => tx`
+        INSERT INTO sunwriter.export_jobs (project_id, format, locale) VALUES (${a.projectId}, 'pdf', 'es')`),
+    ).rejects.toMatchObject({ code: "23505" });
+  });
+
+  it("borrar el libro o la cuenta se lleva sus exportaciones", async () => {
+    const one = await doneJob("1 hour");
+    await withUser(app, one.userId, (tx) => tx`DELETE FROM sunwriter.projects WHERE id = ${one.projectId}`);
+    const two = await doneJob("1 hour");
+    await app`DELETE FROM sunwriter.users WHERE id = ${two.userId}`;
+    expect([await exists(one.id), await exists(two.id)]).toEqual([false, false]);
   });
 });
 
