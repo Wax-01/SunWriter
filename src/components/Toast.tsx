@@ -13,16 +13,18 @@ type ToastProps = {
   /** Llevar el foco a la acción al aparecer: solo si la persona no está en otro sitio. */
   takeFocus: boolean;
   duration?: number;
+  /** Algo que pidió este aviso sigue en marcha: no se va solo. */
+  hold?: boolean;
 };
 
 // Aviso temporal con una acción. El tiempo se detiene mientras tenga el foco o el cursor encima (WCAG 2.2.1).
-export function Toast({ message, actionLabel, dismissLabel, onAction, onDismiss, takeFocus, duration = 10_000 }: ToastProps) {
+export function Toast({ message, actionLabel, dismissLabel, onAction, onDismiss, takeFocus, duration = 10_000, hold = false }: ToastProps) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const remaining = useRef(duration);
   const action = useRef<HTMLButtonElement>(null);
   const dismiss = useRef(onDismiss);
-  const paused = hovered || focused;
+  const paused = hovered || focused || hold;
 
   useEffect(() => {
     dismiss.current = onDismiss;

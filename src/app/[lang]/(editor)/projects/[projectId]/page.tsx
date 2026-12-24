@@ -66,6 +66,7 @@ async function EditorGate({ params }: { params: Promise<{ projectId: string }> }
       key={projectId}
       lang={lang}
       userId={session.user.id}
+      userName={session.user.name}
       dict={{ editor: dict.editor, errors: dict.errors, nav: dict.nav, projects: dict.projects }}
       initialOutline={outline}
       initialPreferences={preferences}

@@ -67,3 +67,38 @@ export async function apiRequest<T>(method: HttpMethod, path: string, body?: unk
     return { ok: false, error: { status: res.status, code: "unknown" } };
   }
 }
+
+/** La descarga de un archivo admite más que una petición corriente: con una conexión lenta tarda. */
+export const DOWNLOAD_TIMEOUT = 5 * 60_000;
+
+/** El nombre de `Content-Disposition`: manda `filename*` (con acentos) sobre `filename`. null si no viene. */
+export function fileNameFrom(disposition: string | null): string | null {
+  const encoded = disposition?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded.trim());
+    } catch {
+      // mal codificado: se usa el nombre simple
+    }
+  }
+  return disposition?.match(/filename="([^"]*)"/i)?.[1] || null;
+}
+
+export type Download = { blob: Blob; fileName: string | null };
+
+/** Pide un archivo. Como `apiRequest`, nunca lanza y entrega los errores con la misma forma. */
+export async function apiDownload(path: string): Promise<ApiResult<Download>> {
+  let res: Response;
+  try {
+    res = await fetch(path, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT) });
+  } catch {
+    return { ok: false, error: { status: 0, code: "network" } };
+  }
+  if (!res.ok) return { ok: false, error: await readApiError(res) };
+  try {
+    // El cuerpo todavía puede cortarse a mitad: es un fallo de red.
+    return { ok: true, data: { blob: await res.blob(), fileName: fileNameFrom(res.headers.get("Content-Disposition")) } };
+  } catch {
+    return { ok: false, error: { status: 0, code: "network" } };
+  }
+}

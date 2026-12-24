@@ -13,3 +13,15 @@ export function formatWait(seconds: number, time: Dictionary["errors"]["time"]):
   const m = Math.ceil(s / 60);
   return m === 1 ? time.minuteOne : fill(time.minuteOther, { n: m });
 }
+
+/**
+ * Fecha y hora locales: "hoy, 19:00", "mañana, 9:05", "ayer, 23:40"; otro día, con la fecha. El día se cuenta por
+ * el calendario del equipo, no por tramos de 24 horas.
+ */
+export function formatDayTime(date: Date, lang: string, now: Date = new Date()): string {
+  const midnight = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = (midnight(date) - midnight(now)) / 86_400_000;
+  if (Math.abs(days) > 1) return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  const day = new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(days, "day");
+  return `${day}, ${new Intl.DateTimeFormat(lang, { timeStyle: "short" }).format(date)}`;
+}

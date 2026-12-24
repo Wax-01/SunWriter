@@ -460,3 +460,41 @@ describe("cierre de sesión", () => {
     expect(await drafts.listForUser("u2")).toHaveLength(1);
   });
 });
+
+describe("guardar lo escrito hasta ahora (antes de exportar)", () => {
+  it("guarda lo anotado; lo que se escribe mientras tanto ni se espera ni lo hace fallar", async () => {
+    const { api, saver, type } = setup();
+    let answer!: (r: ApiResult<SavedContent>) => void;
+    api.saveContent.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    type("uno");
+    const save = saver.upToNow();
+    const result = save();
+    type("dos");
+    answer(saved(2));
+    expect(await result).toBe(true);
+    expect(api.saveContent).toHaveBeenCalledTimes(1);
+    expect(saver.getState().dirty).toBe(true);
+  });
+
+  it("con un envío anterior en camino, manda también lo anotado", async () => {
+    const { api, saver, type } = setup();
+    let answer!: (r: ApiResult<SavedContent>) => void;
+    api.saveContent.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    type("uno");
+    await wait(SAVE_DELAY);
+    type("dos");
+    const result = saver.upToNow()();
+    api.saveContent.mockResolvedValueOnce(saved(3));
+    answer(saved(2));
+    expect(await result).toBe(true);
+    expect(api.saveContent).toHaveBeenNthCalledWith(2, "s1", doc("dos"), 2);
+  });
+
+  it("dice false si no se pudo, y true si no había nada pendiente", async () => {
+    const { api, saver, type } = setup();
+    expect(await saver.upToNow()()).toBe(true);
+    api.saveContent.mockResolvedValue(fail(0, "network"));
+    type("uno");
+    expect(await saver.upToNow()()).toBe(false);
+  });
+});
