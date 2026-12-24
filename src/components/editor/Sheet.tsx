@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { nodeInputRule } from "@tiptap/core";
+import { exitSuggestion } from "@tiptap/suggestion";
 import Bold from "@tiptap/extension-bold";
 import Document from "@tiptap/extension-document";
 import HorizontalRule from "@tiptap/extension-horizontal-rule";
@@ -13,9 +14,16 @@ import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Asterisk, TextB, TextItalic } from "@phosphor-icons/react/ssr";
 import type { Dictionary } from "@/i18n/dictionaries/es";
+import { translateEntityError } from "@/i18n/entity-errors";
+import { fill } from "@/i18n/format";
 import type { SceneSaver } from "@/lib/editor/autosave";
 import { caretPosition, type CaretAt } from "@/lib/editor/caret";
+import { mentionedIds, mentionNode, searchEntities, withCurrentNames } from "@/lib/editor/mentions";
+import type { Entity } from "@/lib/entities/client";
 import { countWords, docToText, type DocNode } from "@/server/manuscript/content";
+import { createMentionExtension, createPickerBridge, type PickerRequest } from "./mention-extension";
+import { MentionPicker, optionId, type PickerOption } from "./MentionPicker";
+import { useMentions, useMentionState } from "./mentions";
 import { sceneBodyClasses } from "./SceneFlow";
 
 /** El separador se escribe con `***`, sin necesidad de un espacio detrás. */
@@ -41,13 +49,45 @@ type SheetProps = {
   /** Una flecha en el borde del texto pasa a la escena vecina. false si no hay. */
   onLeave: (direction: "previous" | "next") => boolean;
   onWords: (words: number) => void;
+  /** Las fichas mencionadas en el texto, una por mención. */
+  onMentions: (ids: string[]) => void;
   /** El autor cambió el texto. */
   onType: () => void;
+  mentionsDict: Dictionary["editor"]["mentions"];
+  errors: Dictionary["errors"];
+  onNotice: (message: string) => void;
 };
 
-// Una escena en TipTap: párrafos, negrita, cursiva y separador. Se monta de nuevo por cada escena que se abre.
-export function Sheet({ content: opened, saver, editable, label, toolbar, dict, takeEntry, onLeave, onWords, onType }: SheetProps) {
+// Una escena en TipTap: párrafos, negrita, cursiva, separador y menciones. Se monta de nuevo por cada escena que se abre.
+export function Sheet({ content: opened, saver, editable, label, toolbar, dict, takeEntry, onLeave, onWords, onMentions, onType, mentionsDict, errors, onNotice }: SheetProps) {
   const counting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const { store, activate } = useMentions();
+  const mentionState = useMentionState(store);
+  const listId = useId();
+  const [picker, setPicker] = useState<PickerRequest | null>(null);
+  /** La opción elegida, para lo que se había escrito: al cambiar el texto se vuelve a la primera. */
+  const [chosen, setChosen] = useState<{ query: string; index: number } | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [bridge] = useState(createPickerBridge);
+  const pointer = useRef("mouse");
+
+  const [mention] = useState(() =>
+    createMentionExtension({
+      store,
+      unavailable: mentionsDict.unavailable,
+      onPicker: (request) => {
+        if (!request || !bridge.isOpen()) {
+          setChosen(null);
+          setCreateError(null);
+          // Las fichas que no se pudieron cargar se piden otra vez al abrir el buscador.
+          if (request && store.getState().status === "error") void store.reload();
+        }
+        bridge.setOpen(request !== null);
+        setPicker(request);
+      },
+      onPickerKey: bridge.press,
+    }),
+  );
 
   // Si la hoja se vuelve a montar (la escena cambió de sitio en la página), manda lo último escrito, no lo que se abrió.
   const [content] = useState(() => saver.content() ?? opened);
@@ -61,6 +101,7 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
       Bold,
       Italic,
       SceneBreak,
+      mention.extension,
       UndoRedo,
       Placeholder.configure({ placeholder: dict.placeholder, showOnlyWhenEditable: false }),
     ],
@@ -73,7 +114,36 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
         "aria-multiline": "true",
         "aria-label": label,
       },
+      handleDOMEvents: {
+        pointerdown: (_view, event) => {
+          pointer.current = event.pointerType;
+          return false;
+        },
+        // Ctrl o Cmd y clic sobre una mención abren la ficha; sin esto ProseMirror seleccionaría el párrafo.
+        mousedown: (_view, event) => {
+          if (!(event.ctrlKey || event.metaKey) || !(event.target as Element).closest("[data-mention]")) return false;
+          event.preventDefault();
+          return true;
+        },
+        click: (_view, event) => {
+          const id = (event.target as Element).closest("[data-mention]")?.getAttribute("data-mention");
+          // Con el ratón, un clic normal solo coloca el cursor; en pantalla táctil basta un toque.
+          if (!id || !(event.ctrlKey || event.metaKey || pointer.current !== "mouse")) return false;
+          event.preventDefault();
+          activate(id);
+          return true;
+        },
+      },
       handleKeyDown: (view, event) => {
+        // Con el buscador abierto las teclas son suyas (las flechas no cambian de escena).
+        if (mention.pickerKey.getState(view.state)?.active) return false;
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && view.state.selection.empty) {
+          const { nodeBefore, nodeAfter } = view.state.selection.$from;
+          const next = [nodeBefore, nodeAfter].find((node) => node?.type.name === "mention");
+          if (!next) return false;
+          activate(String(next.attrs.id));
+          return true;
+        }
         const direction = event.key === "ArrowUp" ? "previous" : event.key === "ArrowDown" ? "next" : null;
         if (!direction || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false;
         const { selection, doc } = view.state;
@@ -88,12 +158,123 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
     // Solo se llama cuando el autor cambia el texto: abrir una escena no guarda nada.
     onUpdate: ({ editor }) => {
       const doc = editor.state.doc; // inmutable: se serializa al copiar o guardar, no en cada tecla
-      saver.change(() => doc.toJSON() as DocNode);
+      // Lo que se envía lleva el nombre actual de cada ficha; abrir o renombrar no guardan nada por sí solos.
+      saver.change(() => withCurrentNames(doc.toJSON() as DocNode, store.names()));
       onType();
       clearTimeout(counting.current);
-      counting.current = setTimeout(() => onWords(countWords(docToText(doc.toJSON() as DocNode))), COUNT_DELAY);
+      counting.current = setTimeout(() => {
+        const json = withCurrentNames(doc.toJSON() as DocNode, store.names());
+        onWords(countWords(docToText(json)));
+        onMentions(mentionedIds(json));
+      }, COUNT_DELAY);
+    },
+    onBlur: ({ editor }) => {
+      if (mention.pickerKey.getState(editor.state)?.active) exitSuggestion(editor.view, mention.pickerKey);
     },
   });
+
+  // --- Buscador de `@` -------------------------------------------------------------------
+  const query = picker?.query ?? "";
+  const name = query.trim();
+  const results = picker ? searchEntities(mentionState.entities, query) : [];
+  const options: PickerOption[] = [
+    ...results.map((entity) => ({ type: "entity" as const, entity })),
+    // Con la lista en camino no se sabe si la ficha ya existe; si no se pudo cargar, se deja crear.
+    ...(picker && mentionState.status !== "loading" && name && name.length <= 200
+      ? (["character", "place"] as const).map((kind) => ({ type: "create" as const, kind, name }))
+      : []),
+  ];
+  // Sin resultados no hay nada preseleccionado: Intro hace un párrafo nuevo y a «Crear» se llega con la flecha.
+  const highlighted =
+    chosen?.query === query ? Math.min(chosen.index, options.length - 1) : results.length > 0 ? 0 : -1;
+
+  function insert(entity: Entity, range: { from: number; to: number }) {
+    if (!editor) return;
+    const { doc, selection } = editor.state;
+    const marks = doc.nodeAt(range.from)?.marks.map((mark) => mark.toJSON());
+    const spaced = doc.resolve(range.to).nodeAfter?.text?.startsWith(" ");
+    editor
+      .chain()
+      .insertContentAt(
+        { from: range.from, to: range.to + (spaced ? 1 : 0) },
+        [{ ...mentionNode(entity), marks }, { type: "text", text: " ", marks }],
+        // Si mientras tanto el cursor se fue a otra parte, se queda allí.
+        { updateSelection: selection.from >= range.from && selection.from <= range.to },
+      )
+      .run();
+  }
+
+  async function pick(option: PickerOption) {
+    if (!editor || !picker || mentionState.creating) return;
+    if (option.type === "entity") return insert(option.entity, picker.range);
+    setCreateError(null);
+    // El sitio donde insertar se mueve con lo que se escriba mientras se crea.
+    const range = { ...picker.range };
+    const written = editor.state.doc.textBetween(range.from, range.to, undefined, "\ufffc");
+    const follow = ({ transaction }: { transaction: { mapping: { map(pos: number, assoc: number): number } } }) => {
+      range.from = transaction.mapping.map(range.from, 1);
+      range.to = transaction.mapping.map(range.to, -1);
+    };
+    editor.on("transaction", follow);
+    const result = await store.create(option.kind, option.name);
+    editor.off("transaction", follow);
+    if (!result) return;
+    if (!result.ok) {
+      const message = "checkFirst" in result ? mentionsDict.checkFirst : translateEntityError(errors, result.error);
+      if (bridge.isOpen()) setCreateError(message);
+      else onNotice(message);
+      return;
+    }
+    const unchanged =
+      !editor.isDestroyed &&
+      editor.isEditable && // pudo pasar a solo lectura (conflicto o borrado) mientras se creaba
+      range.to <= editor.state.doc.content.size &&
+      editor.state.doc.textBetween(range.from, range.to, undefined, "\ufffc") === written;
+    if (unchanged) insert(result.entity, range);
+    else onNotice(fill(mentionsDict.createdNotInserted, { name: result.entity.name }));
+  }
+
+  useEffect(() => {
+    bridge.listen((event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        if (options.length === 0) return true;
+        const down = event.key === "ArrowDown";
+        const index = down ? (highlighted + 1) % options.length : (highlighted <= 0 ? options.length : highlighted) - 1;
+        setChosen({ query, index });
+        return true;
+      }
+      if (event.key === "Enter" && highlighted >= 0) {
+        void pick(options[highlighted]);
+        return true;
+      }
+      return false;
+    });
+  });
+
+  // El foco sigue en el texto: la lista y la opción elegida se anuncian desde él.
+  useEffect(() => {
+    if (!editor || !picker) return;
+    const element = editor.view.dom;
+    element.setAttribute("aria-haspopup", "listbox");
+    element.setAttribute("aria-autocomplete", "list");
+    element.setAttribute("aria-controls", listId);
+    if (highlighted >= 0) element.setAttribute("aria-activedescendant", optionId(listId, highlighted));
+    else element.removeAttribute("aria-activedescendant");
+    return () => {
+      for (const attribute of ["aria-haspopup", "aria-autocomplete", "aria-controls", "aria-activedescendant"]) {
+        element.removeAttribute(attribute);
+      }
+    };
+  }, [editor, picker, highlighted, listId]);
+
+  const closePicker = useCallback(() => {
+    if (editor) exitSuggestion(editor.view, mention.pickerKey);
+  }, [editor, mention]);
+
+  useEffect(() => {
+    if (editor && !editable && bridge.isOpen()) closePicker();
+  }, [editor, editable, closePicker, bridge]);
 
   useEffect(() => {
     if (editor && editor.isEditable !== editable) editor.setEditable(editable, false);
@@ -144,6 +325,34 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
           toolbar,
         )}
       <EditorContent editor={editor} />
+      {/* Contenedor posicionado: suelto, el texto oculto (que es `absolute`) alargaría la página entera. */}
+      <div className="relative">
+        <p role="status" className="sr-only">
+          {picker &&
+            (mentionState.status === "loading" ? mentionsDict.loading
+            : mentionState.status === "error" ? mentionsDict.loadError
+            // Lo mismo que se lee en la lista: en un libro sin fichas no es que «ese nombre» no esté.
+            : results.length === 0 ? (options.length > 0 ? mentionsDict.noResults : mentionsDict.noEntities)
+            : results.length === 1 ? mentionsDict.foundOne
+            : fill(mentionsDict.foundOther, { n: results.length }))}
+        </p>
+      </div>
+      {editor && picker && (
+        <MentionPicker
+          listId={listId}
+          options={options}
+          active={highlighted}
+          status={mentionState.status}
+          creating={mentionState.creating}
+          error={createError}
+          anchor={picker.clientRect}
+          editorElement={editor.view.dom}
+          dict={mentionsDict}
+          onActive={(index) => setChosen({ query, index })}
+          onPick={(option) => void pick(option)}
+          onOutside={closePicker}
+        />
+      )}
     </>
   );
 }

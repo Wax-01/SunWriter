@@ -23,7 +23,13 @@ export type Scene = SceneMeta & { content: DocNode };
 export type OutlineChapter = Chapter & { scenes: SceneMeta[] };
 export type Outline = { project: Project; chapters: OutlineChapter[] };
 
-export type SavedContent = { version: number; updatedAt: string; wordCount: number };
+export type SavedContent = {
+  version: number;
+  updatedAt: string;
+  wordCount: number;
+  /** Menciones a fichas que no existen o no se pueden usar en este libro. */
+  ignoredMentions: string[];
+};
 export type Neighbors = { afterId: string | null; beforeId: string | null };
 
 export type Trash = {

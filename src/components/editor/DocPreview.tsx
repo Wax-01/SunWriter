@@ -1,11 +1,15 @@
+"use client";
+
 import type { ReactNode } from "react";
 import type { DocNode } from "@/server/manuscript/content";
+import { MentionText } from "./mentions";
 
-// Muestra un documento sin editor: la vista previa de un conflicto y las escenas de solo lectura. Entiende más
-// que el editor (menciones, saltos de línea y bloques desconocidos) para no esconder texto.
+// Muestra un documento sin editor: las escenas no abiertas, la vista previa de un conflicto y las de solo lectura.
+// Entiende más que el editor (saltos de línea y bloques desconocidos) para no esconder texto.
 function render(node: DocNode, key: number): ReactNode {
-  if (typeof node.text === "string") {
-    let content: ReactNode = node.text;
+  if (typeof node.text === "string" || node.type === "mention") {
+    let content: ReactNode =
+      typeof node.text === "string" ? node.text : <MentionText id={String(node.attrs?.id ?? "")} label={String(node.attrs?.label ?? "")} />;
     for (const mark of node.marks ?? []) {
       if (mark.type === "bold") content = <strong>{content}</strong>;
       if (mark.type === "italic") content = <em>{content}</em>;
@@ -14,7 +18,6 @@ function render(node: DocNode, key: number): ReactNode {
   }
   if (node.type === "horizontalRule") return <hr key={key} />;
   if (node.type === "hardBreak") return <br key={key} />;
-  if (node.type === "mention") return <span key={key}>{String(node.attrs?.label ?? "")}</span>;
   const children = (node.content ?? []).map(render);
   return node.type === "paragraph" ? <p key={key}>{children}</p> : <div key={key}>{children}</div>;
 }

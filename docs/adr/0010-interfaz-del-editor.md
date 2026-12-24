@@ -5,6 +5,9 @@
   `src/lib/editor/`, `src/lib/manuscript/`.
 - **Contexto:** el backend ya existía (ADR 0003 y 0008). El principio 1 de `PRODUCT.md` ("el texto del autor nunca se
   pierde") manda sobre el resto. Sin cambios en el backend ni migraciones.
+- **Ampliada** con las menciones y el panel de la ficha (SW-9), y con las hojas por capítulo, el estimado de páginas, el
+  tamaño de letra y los títulos ocultos. Los únicos cambios de backend son las preferencias `highlightMentions`,
+  `sheetFontSize` y `hideSceneTitles`, sin migración.
 
 ## Rutas
 
@@ -17,17 +20,18 @@
 
 ## Editor
 
-- TipTap con solo los paquetes necesarios: párrafo, negrita, cursiva, separador (`***`), deshacer e indicio de escena
-  vacía. Lo que no está instalado no puede colarse en el texto. Sin salto de línea dentro del párrafo: al pegar, los
+- TipTap con solo los paquetes necesarios: párrafo, negrita, cursiva, separador (`***`), menciones, deshacer e indicio de
+  escena vacía. Lo que no está instalado no puede colarse en el texto. Sin salto de línea dentro del párrafo: al pegar, los
   `<br>` pasan a párrafos.
-- TipTap descarta los nodos que no conoce. Una escena con alguno (por ejemplo, una mención creada por la API) se muestra
-  en solo lectura y no se guarda.
+- TipTap descarta los nodos que no conoce. Una escena con alguno, o con una mención mal formada (sin `id` o sin nombre,
+  o con atributos que se perderían), se muestra en solo lectura y no se guarda.
 - Arrastrar usa `@dnd-kit`, con una lista (y un contexto) por capítulo: no se puede mover entre capítulos. "Subir" y
   "Bajar" son la alternativa sin arrastrar y no dependen de la librería.
 
 ## Escenas seguidas
 
-- El libro se lee de corrido: capítulos y escenas en orden, en una sola hoja. **Solo la escena abierta tiene editor**; las
+- El libro se lee de corrido: capítulos y escenas en orden, en un solo desplazamiento, con **una hoja por capítulo** y el
+  fondo visible entre ellas. Las páginas de tamaño fijo y su numeración quedan fuera. **Solo la escena abierta tiene editor**; las
   demás son texto y pasan a ser la abierta al pulsar en ellas (el cursor queda donde se pulsó), con su título, que es un
   botón, o con las flechas desde el borde de la escena vecina. Así un libro largo no monta decenas de editores, y
   autoguardado, conflicto y copia local siguen siendo de una escena a la vez.
@@ -36,6 +40,16 @@
 - Entrar en una escena desde el texto cambia `?scene=` sin añadir un paso al historial; desde la estructura, sí lo añade.
 - La barra de formato y los avisos van fuera del texto, siempre a la vista. La hoja va sobre un fondo propio (`--desk`)
   para distinguirse del resto. El anillo de foco es negro (casi blanco en modo oscuro).
+
+## Páginas, letra y títulos
+
+- **Estimado de páginas:** 250 palabras por página (una sola constante), hacia arriba y sumando palabras, no páginas. El
+  total del libro va en la estructura y el de cada capítulo bajo su título, contando lo que se escribe en la escena
+  abierta. Se dice que es aproximado y no se anuncia al escribir.
+- **Tamaño de letra** (`sheetFontSize`): `small`, `normal`, `large`, `xlarge`, en `rem`, solo para el texto de la hoja.
+- **Títulos de escenas ocultos** (`hideSceneTitles`): solo en la hoja, con una raya corta entre escenas del mismo
+  capítulo, decorativa. El título sigue para el lector de pantalla, y el botón para entrar en la escena aparece al
+  recibir el foco. Los de capítulo y el aviso de guardado con problemas se ven siempre.
 
 ## Autoguardado
 
@@ -47,6 +61,8 @@
   sin recargar antes la estructura.
 - Lo que llega con una respuesta solo toma el foco si la persona no está ya en otro sitio; si escribió en la hoja
   mientras tanto, crear o restaurar no cambia de escena.
+- La escena creada se muestra con lo que devuelve la creación, sin esperar a recargar la estructura, que se pide
+  después.
 - Al abrir una escena, si el autoguardado ya confirmó una versión posterior a la que trae la lectura, gana el suyo.
 - Desde que se confirma un borrado hasta que responde el servidor, sus escenas quedan en solo lectura: lo escrito en ese
   rato no llegaría a la papelera. Si el borrado falla, se vuelve a poder escribir.
@@ -79,14 +95,50 @@ Dos salidas y ninguna pierde texto, con vista previa de ambos desde cerca de la 
 - **Quedarme con la mía:** antes se copia el texto del servidor al historial (que todavía no tiene interfaz). Si
   el texto del servidor cambió desde que se mostró, se vuelve a enseñar antes de reemplazar nada.
 
+## Menciones
+
+- **Extensión oficial** (`@tiptap/extension-mention` y `@tiptap/suggestion`, misma versión que el resto) en vez de un nodo
+  propio: resuelve la composición de acentos, Escape y el nodo atómico. Ajustes: se guarda solo `{id, label}`, sin `@`;
+  Retroceso borra la mención entera; copiar da el nombre sin `@`; la lista y su accesibilidad son propias.
+- **Cuándo se abre:** solo con la transacción que escribe la `@`, al comienzo del párrafo, tras un espacio o tras un signo
+  de apertura. Ni al mover el cursor, ni al pegar o deshacer: así no se reabre tras Escape
+  ([#7371](https://github.com/ueberdosis/tiptap/issues/7371)). La búsqueda de la `@` es propia: la de serie, al admitir
+  espacios, toma la primera del párrafo y no ve una segunda escrita tras `—` o `(`.
+- **Cuándo se cierra:** Escape, un espacio justo después de `@`, sin coincidencias y más de 3 palabras, pulsar fuera o
+  perder el foco. El cierre por clic fuera es propio
+  ([#8975](https://github.com/ueberdosis/tiptap/issues/8975)).
+- **Lista:** sin mayúsculas ni acentos; primero lo que empieza igual y el libro antes que la saga. Con resultados, Intro
+  inserta el primero; sin ellos nada queda preseleccionado, para no crear una ficha sin querer. Crear pide solo nombre y
+  tipo y la deja en el libro. Si no se sabe si llegó, se recarga la lista antes de dejar repetir. Mientras la
+  lista carga no se ofrece crear (la ficha podría existir); si no se pudo cargar, sí.
+- **Nombre actual:** las fichas disponibles se piden al abrir el libro y al volver a la pestaña. Se muestra el nombre
+  actual sin tocar el documento; el guardado (`label`) se actualiza solo cuando el autor edita la escena. Al comparar
+  documentos, un cambio de nombre no cuenta: ni conflicto ni guardado. Si una ficha se crea, se lee o se borra con la
+  lista en camino, la lista se vuelve a pedir.
+- **Ficha no disponible:** se ve el último nombre con subrayado punteado y una línea sobre la hoja; la escena se puede
+  editar. Solo se marca si la lista cargó bien y no la contiene, o el servidor la devolvió en `ignoredMentions`.
+- **Abrir la ficha:** en la escena abierta, el clic coloca el cursor y **Ctrl/Cmd+clic** abre; con teclado,
+  **Ctrl/Cmd+Intro** junto a la mención; en pantalla táctil, un toque. En una escena no abierta, el clic sobre la mención
+  abre la ficha sin entrar en ella.
+- **Resaltar menciones:** preferencia de la cuenta `highlightMentions`, apagada por defecto, con interruptor en la cabecera.
+
+## Panel de la ficha
+
+- Solo lectura: campos básicos y de la plantilla con contenido (ni vacíos ni valores de campos borrados). La ficha se pide
+  de nuevo cada vez que se muestra, y distingue «ya no existe» de «no está disponible en este libro».
+- Columna fija desde 1280 px (activar una mención la despliega y el foco sigue en el texto). Por debajo se superpone,
+  empieza cerrada, no toca la cuenta, toma el foco y Escape lo devuelve. Los dos paneles superpuestos nunca están abiertos
+  a la vez.
+
 ## Paneles y preferencias
 
 - El plegado de la estructura y la letra de la hoja se guardan en la cuenta y se leen en el servidor, sin parpadeo.
 - **En pantallas estrechas** el panel se superpone, empieza cerrado y abrirlo o cerrarlo no toca la cuenta: la
   preferencia manda en escritorio. Se resuelve con CSS (sin medir al hidratar). Se cierra con Escape, devolviendo el foco
   al botón, o al salir el foco de él.
-- El sitio del panel de la ficha queda reservado y vacío. El tema sigue en la cookie (ADR 0007): sincronizarlo con la
-  cuenta queda para otro ticket.
+- Por debajo de `sm` el estado de guardado enseña solo el icono, para que la cabecera quepa; el texto se sigue
+  anunciando y los errores se explican en el aviso de debajo.
+- El tema sigue en la cookie (ADR 0007): sincronizarlo con la cuenta queda para otro ticket.
 
 ## Límites conocidos
 
@@ -99,3 +151,7 @@ Dos salidas y ninguna pierde texto, con vista previa de ambos desde cerca de la 
 - No hay pruebas de componentes ni de extremo a extremo: solo de la lógica sin navegador.
 - Volver a ingresar lleva a la biblioteca; el texto se recupera al abrir la escena.
 - `@dnd-kit` no publica versiones desde diciembre de 2024.
+- Menciones: la composición en Android ([#4947](https://github.com/ueberdosis/tiptap/issues/4947)) y con Pinyin en Mac
+  ([#6800](https://github.com/ueberdosis/tiptap/issues/6800)) no se ha probado. Tampoco el cursor y el borrado junto a una
+  mención en Firefox ([#4886](https://github.com/ueberdosis/tiptap/issues/4886),
+  [#3320](https://github.com/ueberdosis/tiptap/issues/3320)).

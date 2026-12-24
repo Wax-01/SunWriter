@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DocNode } from "@/server/manuscript/content";
 import type { ManuscriptApi } from "@/lib/manuscript/client";
-import { firstDifference, hasUnsupportedContent, prepareOverwrite, sameDocument, saveAsNewScene, type CopyProgress } from "./conflict";
+import { excerpt, firstDifference, hasUnsupportedContent, prepareOverwrite, sameDocument, saveAsNewScene, type CopyProgress } from "./conflict";
 
 const p = (text: string, marks?: DocNode["marks"]): DocNode => ({ type: "paragraph", content: [{ type: "text", text, ...(marks ? { marks } : {}) }] });
 const doc = (...content: DocNode[]): DocNode => ({ type: "doc", content });
+const mention = (id: string, label: string): DocNode => ({ type: "mention", attrs: { id, label } });
+const mentioning = (...content: DocNode[]): DocNode => ({ type: "paragraph", content });
 
 describe("sameDocument", () => {
   it("no importa el orden de las claves (jsonb lo cambia)", () => {
@@ -39,7 +41,6 @@ describe("hasUnsupportedContent", () => {
   });
   it("marca lo que el editor descartaría", () => {
     const cases: DocNode[] = [
-      doc({ type: "paragraph", content: [{ type: "mention", attrs: { id: "x", label: "Ana" } }] }),
       doc({ type: "heading", content: [{ type: "text", text: "a" }] }),
       doc({ type: "paragraph", content: [{ type: "hardBreak" }] }),
       doc(p("a", [{ type: "link" }])),
@@ -47,6 +48,56 @@ describe("hasUnsupportedContent", () => {
       doc({ type: "text", text: "suelto" }),
     ];
     for (const c of cases) expect(hasUnsupportedContent(c), JSON.stringify(c)).toBe(true);
+  });
+  it("admite menciones con id y nombre, también con negrita", () => {
+    expect(hasUnsupportedContent(doc(mentioning(mention("x", "Ana"))))).toBe(false);
+    expect(hasUnsupportedContent(doc(mentioning({ ...mention("x", "Ana"), marks: [{ type: "bold" }] })))).toBe(false);
+    expect(hasUnsupportedContent(doc(mentioning({ type: "mention", attrs: { id: "x", label: "Ana", mentionSuggestionChar: "@" } })))).toBe(false);
+  });
+  it("una mención mal formada, o con algo que se perdería, sigue en solo lectura", () => {
+    const cases: DocNode[] = [
+      { type: "mention" },
+      { type: "mention", attrs: { label: "Ana" } },
+      { type: "mention", attrs: { id: "x" } },
+      { type: "mention", attrs: { id: "x", label: "" } },
+      { type: "mention", attrs: { id: 7, label: "Ana" } },
+      { type: "mention", attrs: { id: "x", label: "Ana", otro: "dato" } },
+      { ...mention("x", "Ana"), marks: [{ type: "link" }] },
+    ];
+    for (const c of cases) expect(hasUnsupportedContent(doc(mentioning(c))), JSON.stringify(c)).toBe(true);
+  });
+});
+
+describe("menciones al comparar", () => {
+  it("que solo cambie el nombre no es una diferencia; otra ficha sí", () => {
+    expect(sameDocument(doc(mentioning(mention("x", "Ana"))), doc(mentioning(mention("x", "Ana María"))))).toBe(true);
+    expect(sameDocument(doc(mentioning(mention("x", "Ana"))), doc(mentioning(mention("y", "Ana"))))).toBe(false);
+    expect(firstDifference(doc(mentioning(mention("x", "Ana")), p("a")), doc(mentioning(mention("x", "Eva")), p("b")))).toEqual({ block: 1, offset: 0 });
+  });
+
+  it("el nombre cuenta al calcular cuánto coincide", () => {
+    const a = doc(mentioning(mention("x", "Ana"), { type: "text", text: " llegó" }));
+    const b = doc(mentioning(mention("x", "Ana"), { type: "text", text: " salió" }));
+    expect(firstDifference(a, b)).toEqual({ block: 0, offset: 4 });
+  });
+});
+
+describe("recorte de la vista previa", () => {
+  const long = "a".repeat(400);
+
+  it("al saltar el comienzo de un párrafo largo, las menciones de lo que queda no desaparecen", () => {
+    const near = mention("x", "Ana");
+    const { blocks, skipped } = excerpt(doc(mentioning({ type: "text", text: long }, near, { type: "text", text: "fin" })), { block: 0, offset: 403 });
+    expect(skipped).toBe(true);
+    expect(blocks[0].content).toEqual([{ type: "text", text: "a".repeat(77) }, near, { type: "text", text: "fin" }]);
+  });
+
+  it("una mención que cae en lo saltado se quita entera, y la que cruza el corte se queda entera", () => {
+    const early = mention("x", "Ana");
+    const text = { type: "text", text: long };
+    expect(excerpt(doc(mentioning(early, text)), { block: 0, offset: 403 }).blocks[0].content).toEqual([{ type: "text", text: "a".repeat(80) }]);
+    expect(excerpt(doc(mentioning(text, mention("y", "Bernardina"), text)), { block: 0, offset: 485 }).blocks[0].content)
+      .toEqual([mention("y", "Bernardina"), text]);
   });
 });
 

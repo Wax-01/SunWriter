@@ -58,8 +58,8 @@ export type SaverDeps = {
   drafts: DraftStore;
   clock?: Clock;
   isOnline?: () => boolean;
-  /** El servidor confirmó un texto. */
-  onSaved?: (sceneId: string, saved: { version: number; wordCount: number }) => void;
+  /** El servidor confirmó un texto. Sin `ignoredMentions`: se supo al leer la escena y no constan. */
+  onSaved?: (sceneId: string, saved: { version: number; wordCount: number; ignoredMentions?: string[] }) => void;
 };
 
 export type SceneSaver = ReturnType<typeof createSceneSaver>;
@@ -169,7 +169,7 @@ export function createSceneSaver(deps: SaverDeps, sceneId: string, version: numb
     void writeDraft(); // en camino queda anotado; el envío no espera
     const result = await deps.api.saveContent(sceneId, content, baseVersion);
     if (disposed) return;
-    if (result.ok) return confirmed(sending, result.data.version, result.data.wordCount);
+    if (result.ok) return confirmed(sending, result.data.version, result.data.wordCount, result.data.ignoredMentions);
 
     let error = result.error;
     if (error.code === "version_conflict") {
@@ -216,7 +216,7 @@ export function createSceneSaver(deps: SaverDeps, sceneId: string, version: numb
     void writeDraft();
   }
 
-  async function confirmed(sending: number, nextVersion: number, wordCount: number) {
+  async function confirmed(sending: number, nextVersion: number, wordCount: number, ignoredMentions?: string[]) {
     baseVersion = nextVersion;
     savedRevision = sending;
     sent = null;
@@ -224,7 +224,7 @@ export function createSceneSaver(deps: SaverDeps, sceneId: string, version: numb
     attempts = 0;
     copy = undefined;
     const clean = revision === savedRevision;
-    deps.onSaved?.(sceneId, { version: nextVersion, wordCount });
+    deps.onSaved?.(sceneId, { version: nextVersion, wordCount, ignoredMentions });
     if (clean) {
       // La copia se borra solo cuando el servidor confirma este mismo texto.
       stop("draft", "debounce", "max", "retry");

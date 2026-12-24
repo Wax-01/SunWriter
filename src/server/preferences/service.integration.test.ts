@@ -45,6 +45,18 @@ describe("preferencias de la cuenta", () => {
     expect(await stored(user)).toEqual([{ preferences: { mode: "dark", palette: "neutral", entityPanelCollapsed: true } }]);
   });
 
+  it("highlightMentions se guarda y se lee, sin tocar lo demás", async () => {
+    const user = await createUser();
+    expect((await svc.updatePreferences(user, { highlightMentions: true })).highlightMentions).toBe(true);
+    expect(await svc.getPreferences(user)).toEqual({ ...DEFAULT_PREFERENCES, highlightMentions: true });
+  });
+
+  it("sheetFontSize y hideSceneTitles se guardan y se leen", async () => {
+    const user = await createUser();
+    await svc.updatePreferences(user, { sheetFontSize: "large", hideSceneTitles: true });
+    expect(await svc.getPreferences(user)).toEqual({ ...DEFAULT_PREFERENCES, sheetFontSize: "large", hideSceneTitles: true });
+  });
+
   it("volver a guardar el mismo campo reemplaza el valor (gana la última escritura)", async () => {
     const user = await createUser();
     await svc.updatePreferences(user, { sheetFont: "sans" });

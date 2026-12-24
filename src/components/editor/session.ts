@@ -4,7 +4,7 @@ import { createSaverRegistry, type SaverRegistry } from "@/lib/editor/autosave";
 import { createIndexedDbDraftStore, createMemoryDraftStore, holdTabLock, type DraftStore } from "@/lib/editor/drafts";
 import { manuscriptApi } from "@/lib/manuscript/client";
 
-export type SavedListener = (sceneId: string, saved: { version: number; wordCount: number }) => void;
+export type SavedListener = (sceneId: string, saved: { version: number; wordCount: number; ignoredMentions?: string[] }) => void;
 
 let tabId: string | null = null;
 let store: DraftStore | null = null;

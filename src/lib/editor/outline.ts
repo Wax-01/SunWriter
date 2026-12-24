@@ -25,6 +25,15 @@ export function neighborAfterDelete(outline: Outline, deleted: readonly string[]
   return ids.slice(at + 1).find((id) => !gone.has(id)) ?? ids.slice(0, at).findLast((id) => !gone.has(id)) ?? null;
 }
 
+/** La escena recién creada, al final de su capítulo. Si ya está, o no está su capítulo, no cambia nada. */
+export function addScene(outline: Outline, scene: SceneMeta): Outline {
+  if (flatScenes(outline).some((s) => s.id === scene.id)) return outline;
+  return {
+    ...outline,
+    chapters: outline.chapters.map((c) => (c.id === scene.chapter_id ? { ...c, scenes: [...c.scenes, scene] } : c)),
+  };
+}
+
 /** Cambia los datos de una escena sin tocar el resto. */
 export function patchScene(outline: Outline, sceneId: string, patch: Partial<SceneMeta>): Outline {
   return {

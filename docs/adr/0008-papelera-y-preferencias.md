@@ -111,12 +111,14 @@ inexistente, ya borrado (al borrar), no borrado o vencido (al restaurar) respond
   que el resto del dominio y acceso por `withUser()`. Una columna en `users` no serviría: el rol del dominio (`app_user`)
   no tiene acceso a esa tabla, así que no habría aislamiento por RLS.
 - Un `jsonb` validado con zod en el código, para que agregar una paleta o una letra **no necesite migración**.
-- **API plana:** `{ mode, palette, sheetFont, structurePanelCollapsed, entityPanelCollapsed }`. Plana para que el `PATCH`
+- **API plana:** `{ mode, palette, sheetFont, structurePanelCollapsed, entityPanelCollapsed, highlightMentions, sheetFontSize, hideSceneTitles }`. Plana para que el `PATCH`
   sea una sola sentencia atómica (`INSERT … ON CONFLICT DO UPDATE SET preferences = preferences || EXCLUDED.preferences`):
   dos pestañas que cambian campos distintos no se pisan; con el mismo campo gana la última escritura (sin `baseVersion`).
 - Valores y defectos viven en **un solo archivo** (`src/server/preferences/schemas.ts`): `mode` `light` | `dark` | `system`
   (defecto `light`), `palette` `autumn` (defecto) | `neutral`, `sheetFont` `serif` (defecto) | `sans`, y los dos paneles
-  abiertos. Las letras son identificadores provisionales: la UI los asocia a letras concretas.
+  abiertos. `highlightMentions` (SW-9) resalta las menciones en el editor y está apagado por defecto. `sheetFontSize`
+  `small` | `normal` (defecto) | `large` | `xlarge` y `hideSceneTitles` (apagado) son de la misma ampliación. Las letras son
+  identificadores provisionales: la UI los asocia a letras concretas.
 - Validación estricta: un valor o un campo desconocido, un tipo incorrecto o un cuerpo vacío dan `400 invalid_input` con un
   error por campo. Un valor **guardado** que ya no está en la lista (se quitó una paleta) se lee como el valor por defecto.
 - **Leer sin HTTP, sin parpadeo del tema:** `getCurrentPreferences()` (`src/server/preferences/current.ts`) lee la cookie de

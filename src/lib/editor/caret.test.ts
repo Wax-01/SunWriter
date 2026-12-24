@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { caretPosition } from "./caret";
+import { caretPosition, positionOffset } from "./caret";
+
+describe("positionOffset", () => {
+  it("cada mención ocupa una sola posición, mida lo que mida su nombre", () => {
+    expect(positionOffset(10, [])).toBe(10);
+    expect(positionOffset(10, [3])).toBe(8);
+    expect(positionOffset(20, [3, 7])).toBe(12);
+  });
+});
 
 // Tamaños de ProseMirror: un párrafo ocupa su texto más 2; un separador, 1.
 const paragraph = (length: number) => ({ nodeSize: length + 2, content: { size: length } });
