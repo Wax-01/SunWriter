@@ -126,7 +126,7 @@ describe("búsqueda en un libro", () => {
   it("una consulta que queda vacía al normalizar no devuelve nada", async () => {
     const { projectId, chapterId } = await addBook(alice);
     await addScene(alice, chapterId, "s", "texto");
-    expect(await svc.searchProject(alice, projectId, params("\u0301\u0301"))).toEqual({ books: [], nextCursor: null });
+    expect(await svc.searchProject(alice, projectId, params("\u0301\u0301"))).toEqual({ books: [], nextCursor: null, totalScenes: 0 });
   });
 
   it("no devuelve escenas ni capítulos en la papelera", async () => {
@@ -164,6 +164,43 @@ describe("búsqueda en un libro", () => {
     expect(pages).toBe(2);
     // Justo el tamaño de la página: no hay siguiente.
     expect((await svc.searchProject(alice, projectId, params("faro", { limit: "4" }))).nextCursor).toBeNull();
+  });
+});
+
+describe("total de escenas", () => {
+  it("en el libro: el total en la primera página, null con cursor y 0 sin resultados, sin contar la papelera ni lo ajeno", async () => {
+    const { projectId, chapterId } = await addBook(alice);
+    for (const title of ["a", "b", "c"]) await addScene(alice, chapterId, title, "faro y faro");
+    await books.deleteScene(alice, await addScene(alice, chapterId, "borrada", "faro"));
+    const gone = await books.createChapter(alice, projectId, "II");
+    await addScene(alice, gone.id, "con el capítulo", "faro");
+    await books.deleteChapter(alice, gone.id);
+    await addScene(alice, (await addBook(alice)).chapterId, "otro libro", "faro");
+    await addScene(bob, (await addBook(bob)).chapterId, "ajena", "faro");
+
+    const first = await svc.searchProject(alice, projectId, params("faro", { limit: "2" }));
+    expect(first.totalScenes).toBe(3); // escenas, no coincidencias
+    const second = await svc.searchProject(alice, projectId, params("faro", { limit: "2", cursor: first.nextCursor! }));
+    expect(second.totalScenes).toBeNull();
+    expect(idsOf(second)).toHaveLength(1);
+    expect((await svc.searchProject(alice, projectId, params("nada de eso"))).totalScenes).toBe(0);
+  });
+
+  it("en la saga: cuenta todos sus libros y ninguno de fuera", async () => {
+    const series = await createSeries(alice);
+    const one = await addBook(alice);
+    const two = await addBook(alice);
+    await joinSeries(alice, one.projectId, series, "a0");
+    await joinSeries(alice, two.projectId, series, "a1");
+    await addScene(alice, one.chapterId, "a", "faro");
+    await addScene(alice, two.chapterId, "b", "faro");
+    await addScene(alice, two.chapterId, "c", "faro");
+    await addScene(alice, (await addBook(alice)).chapterId, "fuera", "faro");
+
+    const first = await svc.searchSeries(alice, series, params("faro", { limit: "1" }));
+    expect(first.totalScenes).toBe(3);
+    const second = await svc.searchSeries(alice, series, params("faro", { limit: "1", cursor: first.nextCursor! }));
+    expect(second.totalScenes).toBeNull();
   });
 });
 

@@ -46,15 +46,18 @@ export async function readApiError(res: Response): Promise<ApiError> {
   };
 }
 
-/** Nunca lanza: un fallo de red es `{code: "network", status: 0}`. Sin `body` no se envía cuerpo. */
-export async function apiRequest<T>(method: HttpMethod, path: string, body?: unknown): Promise<ApiResult<T>> {
+/**
+ * Nunca lanza: un fallo de red es `{code: "network", status: 0}`. Sin `body` no se envía cuerpo. `signal` cancela
+ * desde fuera, además del límite de tiempo; una petición cancelada también se devuelve como fallo de red.
+ */
+export async function apiRequest<T>(method: HttpMethod, path: string, body?: unknown, signal?: AbortSignal): Promise<ApiResult<T>> {
   let res: Response;
   try {
     res = await fetch(path, {
       method,
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]) : AbortSignal.timeout(REQUEST_TIMEOUT),
     });
   } catch {
     return { ok: false, error: { status: 0, code: "network" } };

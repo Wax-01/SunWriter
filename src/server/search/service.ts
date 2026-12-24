@@ -22,19 +22,22 @@ export type SearchResult = {
     }[];
   }[];
   nextCursor: string | null;
+  /** Escenas encontradas en todas las páginas. `null` con cursor: vale el de la primera. */
+  totalScenes: number | null;
 };
 
 export function createSearchService({ sql, ...options }: { sql: Sql } & SearchGuardOptions) {
   const guarded = createSearchGuard(sql, options);
 
   async function search(tx: TransactionSql, scope: repo.SearchScope, { q, limit, cursor }: SearchParams) {
-    const result: SearchResult = { books: [], nextCursor: null };
+    const result: SearchResult = { books: [], nextCursor: null, totalScenes: cursor ? null : 0 };
     const needle = await repo.normalizeText(tx, q);
     // Una consulta que queda vacía al normalizar (solo tildes sueltas) haría coincidir todo.
     if (needle === "") return result;
 
     const rows = await repo.searchScenes(tx, scope, likeContains(needle), cursor, limit + 1);
     const page = rows.slice(0, limit);
+    if (!cursor) result.totalScenes = rows[0]?.total ?? 0;
     const table = await repo.loadCharTable(tx, page.map((r) => r.content_text));
     for (const row of page) {
       let book = result.books.at(-1);

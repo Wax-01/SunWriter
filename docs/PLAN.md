@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-24 (SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
+> Última actualización: 2026-12-24 (SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
 > PDF; SW-8: editor de escenas; SW-10: demo temporal y mantenimiento periódico)
 
 ## Estado de las decisiones
@@ -25,7 +25,7 @@
 | Orden en el manuscrito | Mover capítulos y escenas exige vecinos contiguos, como en sagas; si no, `409 stale_move` (ADR 0003, SW-4) | Decidido |
 | Idioma de la interfaz | Español e inglés desde el inicio; prefijo en la ruta (`/es`, `/en`), diccionarios propios y cookie de idioma (ADR 0007, SW-6) | Decidido |
 | Interfaz: rutas, tema y tokens | Rutas protegidas en dos capas (proxy optimista + comprobación en el servidor); tema sistema/claro/oscuro con `data-theme` y cookie; tokens semánticos provisionales (ADR 0007, SW-6) | Decidido |
-| Búsqueda por texto | En el libro y en la saga, sin tildes ni mayúsculas, "contiene" y sin erratas; columna generada con `unaccent`, sin índice de trigramas (ADR 0012, SW-12). Backend hecho; falta la UI | Decidido |
+| Búsqueda por texto | En el libro y en la saga, sin tildes ni mayúsculas, "contiene" y sin erratas; columna generada con `unaccent`, sin índice de trigramas (ADR 0012, SW-12). UI en el editor, con total de escenas y salto a la coincidencia (ADR 0014, SW-15) | Decidido |
 | Accesibilidad | Objetivo WCAG 2.2 AA (contraste, teclado, lectores de pantalla) | Decidido |
 | Editor de escenas (UI) | Escenas seguidas en un solo desplazamiento, con una hoja por capítulo; se edita una a la vez (ADR 0010); estructura del libro y menciones con `@` en la v1. Brief en `.impeccable/surfaces/editor-de-escenas.md` | Decidido |
 | Preferencias del usuario | Modo, paleta, letra y tamaño de letra de la hoja, títulos de escenas ocultos, resaltado de menciones y paneles plegados se guardan **en la cuenta**: tabla `user_preferences` (`jsonb` validado con zod), `GET`/`PATCH /api/me/preferences` y `getCurrentPreferences()` para leerlas en el servidor sin parpadeo. Idioma: en una cookie (SW-6). Backend hecho en SW-7 (ADR 0008); UI de la letra de la hoja y del panel de estructura en SW-8. El modo sigue en la cookie y no se sincroniza | Decidido |
@@ -65,7 +65,7 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
   3. Al meter o sacar un libro de una saga se re-sincronizan todas sus escenas desde su contenido.
   4. La misma ruta incluye las apariciones del nombre completo **escrito a mano**, como palabra entera, y cada escena indica cómo se encontró (`foundBy`) (ADR 0012, SW-12).
 - **Renombrar y `content_text`:** al renombrar una ficha se reescribe el texto plano de sus escenas sin cambiar `version`, `updated_at` ni el documento; al guardar se usa siempre el nombre actual (ADR 0012, SW-12).
-- **Búsqueda por texto** *(backend hecho en SW-12, ADR 0012; falta la UI)*: `GET /api/projects/[projectId]/search` y `GET /api/series/[seriesId]/search`, solo en el texto de las escenas vivas. Buscar en títulos, sinopsis y fichas queda fuera.
+- **Búsqueda por texto** *(backend hecho en SW-12, ADR 0012; UI en SW-15, ADR 0014)*: `GET /api/projects/[projectId]/search` y `GET /api/series/[seriesId]/search`, solo en el texto de las escenas vivas. Buscar en títulos, sinopsis y fichas queda fuera.
 - Pendientes: alias o apodos para la búsqueda, convertir las menciones en texto plano (al borrar una ficha o sacar un libro de su saga) y rellenar `scene_entities` de escenas anteriores a SW-5 (no hay datos reales todavía).
 
 ## Fichas y plantillas por autor
@@ -121,8 +121,8 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 - Papelera: falta probar las rutas nuevas con `next dev` levantado (las pruebas llaman a los handlers directamente), y
   confirmar que Supabase usa Postgres 15 o superior (las vistas usan `security_invoker`).
 
-- Búsqueda (ADR 0012): falta la UI (buscador, resaltado y textos de `search_query_too_short`, `search_query_too_long`,
-  `search_timeout` y `rate_limited`). Al desplegar, comprobar en Supabase la migración 0009 y sus permisos.
+- Búsqueda (ADR 0012 y 0014): al desplegar, comprobar en Supabase la migración 0009 y sus permisos. Falta la dirección
+  visual y las pruebas de componentes y de extremo a extremo.
 - Editor (SW-8): faltan pruebas de componentes y de extremo a extremo (Playwright, ticket aparte) y sincronizar el tema
   con la cuenta.
 - Menciones (SW-9): sin probar en Android, con Pinyin en Mac ni en Firefox (ADR 0010, límites conocidos).
@@ -211,7 +211,7 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
 1. **Datos y seguridad** *(hecho, incluido el límite de intentos: ADR 0001 y 0002)*: esquema, rol `app_user`, RLS con pruebas de aislamiento, portar la autenticación de MFA con sus pruebas (vectores RFC, anti-replay, intentos).
    - *Interfaz de cuenta (SW-6, ADR 0007): registro, ingreso y cierre de sesión hechos. Falta la interfaz del 2FA, que va en un ticket aparte.*
 2. **Manuscrito** *(backend: ADR 0003 y 0008; biblioteca mínima, estructura, editor TipTap, autoguardado y papelera: ADR 0010, SW-8. Falta la interfaz del historial)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial; papelera de 7 días; preferencias de la cuenta.
-3. **Sagas, fichas y menciones** *(backend hecho, incluida la búsqueda por texto: ADR 0004, 0005, 0006 y 0012; UI de las menciones hecha: ADR 0010, SW-9; UI de fichas y plantillas: ADR 0013, SW-13; faltan las pantallas de búsqueda y de sagas)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
+3. **Sagas, fichas y menciones** *(backend hecho, incluida la búsqueda por texto: ADR 0004, 0005, 0006 y 0012; UI de las menciones hecha: ADR 0010, SW-9; UI de fichas y plantillas: ADR 0013, SW-13; UI de la búsqueda: ADR 0014, SW-15; faltan las pantallas de sagas)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
 4. **Escaleta:** *después de la entrevista.*
 5. **Exportación** *(hecho: ADR 0011, SW-11 y SW-14)*: cola, conversores DOCX/PDF, estado y descarga.
 6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), demo con usuario temporal.

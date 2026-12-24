@@ -47,8 +47,13 @@ export type EntityPatch = {
   extra?: Record<string, string | null>;
 };
 
+/** Cómo se encontró la ficha en una escena: con una mención, con su nombre escrito a mano o con las dos. */
+export type FoundBy = "mention" | "text";
+
+export type AppearanceScene = { id: string; title: string; chapter: { id: string; title: string }; foundBy: FoundBy[] };
+
 export type Appearances = {
-  books: { id: string; title: string; scenes: { id: string; title: string; chapter: { id: string; title: string } }[] }[];
+  books: { id: string; title: string; scenes: AppearanceScene[] }[];
 };
 
 /** Un campo de plantilla por guardar: sin `key` si es nuevo (la pone el servidor). */

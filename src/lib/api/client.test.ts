@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiDownload, apiRequest, fileNameFrom } from "./client";
+import { apiDownload, apiRequest, fileNameFrom, REQUEST_TIMEOUT } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -9,6 +9,27 @@ describe("apiRequest", () => {
     vi.stubGlobal("fetch", fetchMock);
     expect(await apiRequest("PUT", "/x", { a: 1 })).toEqual({ ok: true, data: { version: 2 } });
     expect(fetchMock).toHaveBeenCalledWith("/x", { method: "PUT", signal: expect.any(AbortSignal), headers: { "Content-Type": "application/json" }, body: '{"a":1}' });
+  });
+
+  it("se cancela desde fuera y conserva el límite de tiempo", async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    const sent: AbortSignal[] = [];
+    vi.stubGlobal("fetch", vi.fn((_path: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      sent.push(init.signal!);
+      init.signal!.addEventListener("abort", () => reject(init.signal!.reason));
+    })));
+    const outside = new AbortController();
+    const cancelled = apiRequest("GET", "/x", undefined, outside.signal);
+    const expired = apiRequest("GET", "/x", undefined, new AbortController().signal);
+    outside.abort();
+    expect(sent.map((signal) => signal.aborted)).toEqual([true, false]);
+    limit.abort();
+    const network = { ok: false, error: { status: 0, code: "network" } };
+    expect(await cancelled).toEqual(network);
+    expect(await expired).toEqual(network);
+    expect(timeout).toHaveBeenCalledWith(REQUEST_TIMEOUT);
+    timeout.mockRestore();
   });
 
   it("un 204 no tiene datos", async () => {

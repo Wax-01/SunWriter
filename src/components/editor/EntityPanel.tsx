@@ -8,6 +8,7 @@ import { translateEntityError } from "@/i18n/entity-errors";
 import type { ApiError } from "@/i18n/auth-errors";
 import { entitiesApi, type Entity } from "@/lib/entities/client";
 import { visibleFields, type VisibleField } from "@/lib/editor/entity-fields";
+import { AppearanceList, useAppearances } from "../entities/Appearances";
 import { Skeleton } from "../Skeleton";
 import { useMentions, useMentionState } from "./mentions";
 
@@ -30,9 +31,12 @@ type Props = {
   errors: Dictionary["errors"];
   /** Solo donde el panel tapa el texto. */
   onClose: () => void;
+  entitiesDict: Dictionary["entities"];
+  /** Abre una escena en la que aparece la ficha. */
+  onOpenScene: (bookId: string, sceneId: string) => void;
 };
 
-export function EntityPanel({ lang, projectId, newTab, entityId, turn, dict, errors, onClose }: Props) {
+export function EntityPanel({ lang, projectId, newTab, entityId, turn, dict, errors, onClose, entitiesDict, onOpenScene }: Props) {
   const { store } = useMentions();
   const { entities } = useMentionState(store);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -170,8 +174,75 @@ export function EntityPanel({ lang, projectId, newTab, entityId, turn, dict, err
               ))}
             </dl>
           )}
+          <PanelAppearances
+            key={current.entity.id}
+            lang={lang}
+            entityId={current.entity.id}
+            dict={entitiesDict}
+            errors={errors}
+            structure={dict.structure}
+            onOpenScene={onOpenScene}
+          />
         </div>
       )}
     </div>
+  );
+}
+
+type AppearancesProps = {
+  lang: Locale;
+  entityId: string;
+  dict: Dictionary["entities"];
+  errors: Dictionary["errors"];
+  structure: Dictionary["editor"]["structure"];
+  onOpenScene: (bookId: string, sceneId: string) => void;
+};
+
+// Se piden solo al pulsar: gastan del mismo límite que la búsqueda.
+function PanelAppearances({ entityId, dict, ...rest }: AppearancesProps) {
+  const [asked, setAsked] = useState(false);
+  if (asked) return <LoadedAppearances entityId={entityId} dict={dict} {...rest} />;
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        // El botón desaparece al pulsarlo: el foco pasa al panel en vez de caer en la página.
+        event.currentTarget.closest<HTMLElement>('[role="complementary"]')?.focus();
+        setAsked(true);
+      }}
+      className="min-h-10 self-start rounded-control border border-border bg-sheet px-4 text-left text-sm"
+    >
+      {dict.appearancesTitle}
+    </button>
+  );
+}
+
+function LoadedAppearances({ lang, entityId, dict, errors, structure, onOpenScene }: AppearancesProps) {
+  const { state, retry } = useAppearances(entityId);
+  return (
+    <section aria-label={dict.appearancesTitle} className="flex flex-col gap-2 text-sm">
+      <h4 className="font-semibold">{dict.appearancesTitle}</h4>
+      <AppearanceList
+        state={state}
+        onRetry={retry}
+        dict={dict}
+        errors={errors}
+        structure={structure}
+        link={(bookId, sceneId, className, children) => (
+          <a
+            href={`/${lang}/projects/${bookId}?scene=${sceneId}`}
+            onClick={(event) => {
+              // Con Ctrl, Cmd o Mayús el navegador la abre aparte.
+              if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+              event.preventDefault();
+              onOpenScene(bookId, sceneId);
+            }}
+            className={className}
+          >
+            {children}
+          </a>
+        )}
+      />
+    </section>
   );
 }

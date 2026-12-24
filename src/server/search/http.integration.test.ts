@@ -73,6 +73,7 @@ describe("API de búsqueda", () => {
           { text: "El faro secreto", matches: [{ start: 3, end: 7 }] },
         ] }] }] }],
         nextCursor: null,
+        totalScenes: 1,
       });
     }
   });
