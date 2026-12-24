@@ -24,12 +24,21 @@ export function EntityList({ lang, projectId, dict, errors }: Props) {
     let late = false;
     void entityEditApi.listAvailable(projectId).then((result) => {
       if (late) return;
-      setState(result.ok ? { phase: "ready", entities: result.data.entities } : { phase: "error", error: result.error });
+      if (result.ok) return setState({ phase: "ready", entities: result.data.entities });
+      // Si falla al volver a la pestaña, se conserva lo que ya se veía.
+      setState((s) => (s.phase === "ready" ? s : { phase: "error", error: result.error }));
     });
     return () => {
       late = true;
     };
   }, [projectId, again]);
+
+  // Al volver a la pestaña se piden otra vez: pudieron cambiar en otra.
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === "visible" && setAgain((n) => n + 1);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
 
   // El filtro va en la URL: recargar y compartir la dirección lo conservan, sin volver a pedir la página.
   const choose = (kind: EntityKind | null) =>

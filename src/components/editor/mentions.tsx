@@ -38,12 +38,13 @@ export function useMentionNames(): ReadonlyMap<string, string> {
 export function MentionText({ id, label }: { id: string; label: string }) {
   const { store, activate, unavailable } = useMentions();
   useMentionState(store);
-  const { name, missing } = store.lookup(id, label);
+  const { name, missing, highlighted } = store.lookup(id, label);
   return (
     <span
       className="mention cursor-pointer"
       data-mention={id}
       data-missing={missing || undefined}
+      data-highlighted={highlighted || undefined}
       title={missing ? unavailable : undefined}
       onClick={(event) => {
         if (window.getSelection()?.isCollapsed === false) return; // se estaba seleccionando texto

@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-24 (SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
+> Última actualización: 2026-12-24 (SW-17: panel de fichas y resaltado por ficha; SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
 > PDF; SW-8: editor de escenas; SW-10: demo temporal y mantenimiento periódico)
 
 ## Estado de las decisiones
@@ -56,7 +56,8 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 ## Menciones (personajes y lugares en el texto)
 
 - Al escribir `@` se abre un buscador de fichas y se inserta un **nodo de mención** `{id, label}`. El `@` es solo el atajo: en el editor la mención se ve como texto normal.
-- **Resaltado opcional:** un interruptor "Resaltar menciones" en el editor, apagado por defecto y guardado en la cuenta (`highlightMentions`, SW-9). *Pendiente:* resaltarlas también al buscar una ficha.
+- **Resaltado opcional:** desde el panel de fichas, por ficha o con "Resaltar todas". "Todas" está apagado por defecto y se guarda en la cuenta (`highlightMentions`); la selección por ficha dura mientras el editor está abierto (ADR 0016, SW-17). *Pendiente:* resaltarlas también al buscar una ficha.
+- **Panel de fichas:** secciones plegables de Personajes y Lugares con todas las del libro y su saga; se despliega una a la vez (ADR 0016, SW-17).
 - **Exportación:** la mención se convierte en el nombre como texto plano, sin `@`, sin estilo y sin marcas.
 - **Renombrar una ficha:** el nombre se resuelve por `id`, así que el cambio se refleja en todas las escenas.
 - **"¿En qué escenas aparece?"** *(backend hecho en SW-5, ADR 0006; falta la UI)*:
@@ -127,6 +128,7 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
   visual y las pruebas de componentes y de extremo a extremo.
 - Editor (SW-8): faltan pruebas de componentes y de extremo a extremo (Playwright, ticket aparte) y sincronizar el tema
   con la cuenta.
+- Panel de fichas (SW-17): pendiente de diseño un color de resaltado por personaje, la jerarquía del panel y sus iconos (ADR 0016).
 - Menciones (SW-9): sin probar en Android, con Pinyin en Mac ni en Firefox (ADR 0010, límites conocidos).
 - Fichas (SW-13): faltan «mover a la saga», la UI de sagas y la dirección visual. El botón «atrás» no avisa de los cambios
   sin guardar (ADR 0013, límites conocidos).

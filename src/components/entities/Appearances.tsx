@@ -1,46 +1,39 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import type { ApiError } from "@/i18n/auth-errors";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { translateEntityError } from "@/i18n/entity-errors";
 import { foundByLabel } from "@/i18n/found-by";
+import { createAppearances, type AppearancesResult, type AppearancesStore } from "@/lib/entities/appearances";
 import { entityEditApi, type Appearances as Data } from "@/lib/entities/client";
 import { Button } from "../Button";
 import { GuardedLink } from "../leave-guard";
 import { Skeleton } from "../Skeleton";
 
-export type AppearancesState =
-  | { phase: "loading" }
-  | { phase: "ready"; books: Data["books"] }
-  | { phase: "error"; error: ApiError };
+/** El estado de unas apariciones: cerradas o abiertas, y lo que se ha pedido. */
+export function useAppearancesStore(entityId: string): AppearancesStore {
+  const [store] = useState(() => createAppearances(entityEditApi, entityId));
+  return store;
+}
 
-/** Se piden aparte de la ficha: si fallan (comparten límite con la búsqueda), la ficha se edita igual. */
+export function useAppearancesView(store: AppearancesStore) {
+  return useSyncExternalStore(store.subscribe, store.getState, store.getState);
+}
+
+/** En la pantalla de la ficha se piden al mostrarla. Aparte de la ficha: si fallan, la ficha se edita igual. */
 export function useAppearances(entityId: string) {
-  const [state, setState] = useState<AppearancesState>({ phase: "loading" });
-  const [again, setAgain] = useState(0);
-  useEffect(() => {
-    let late = false;
-    void entityEditApi.appearances(entityId).then((result) => {
-      if (late) return;
-      setState(result.ok ? { phase: "ready", books: result.data.books } : { phase: "error", error: result.error });
-    });
-    return () => {
-      late = true;
-    };
-  }, [entityId, again]);
-  const retry = () => {
-    setState({ phase: "loading" });
-    setAgain((n) => n + 1);
-  };
-  return { state, retry };
+  const store = useAppearancesStore(entityId);
+  const { result } = useAppearancesView(store);
+  useEffect(() => void store.load(), [store]);
+  const state: AppearancesResult = result.phase === "idle" ? { phase: "loading" } : result;
+  return { state, retry: () => void store.retry() };
 }
 
 export const sceneCount = (books: Data["books"]) => books.reduce((n, book) => n + book.scenes.length, 0);
 
 type ListProps = {
-  state: AppearancesState;
+  state: AppearancesResult;
   onRetry: () => void;
   dict: Dictionary["entities"];
   errors: Dictionary["errors"];

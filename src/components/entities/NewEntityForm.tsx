@@ -2,7 +2,7 @@
 
 import { useId, useLayoutEffect, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { entityFieldErrors, translateEntityError } from "@/i18n/entity-errors";
@@ -43,7 +43,10 @@ function Choice<T extends string>({ legend, value, options, onChange }: {
 export function NewEntityForm({ lang, projectId, seriesId, dict, errors }: Props) {
   const router = useRouter();
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<EntityKind>("character");
+  // `?kind=` trae el tipo ya elegido (lo pone el panel de fichas del editor); cualquier otro valor se ignora. Solo vale
+  // al montar: Next conserva esta página oculta y entrega también los parámetros de otras, como el filtro de la lista.
+  const param = useSearchParams().get("kind");
+  const [kind, setKind] = useState<EntityKind>(param === "place" ? "place" : "character");
   const [owner, setOwner] = useState<"book" | "series">("book");
   const [submitting, setSubmitting] = useState(false);
   const [navigating, startNavigation] = useTransition();

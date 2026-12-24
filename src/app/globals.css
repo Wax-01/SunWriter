@@ -209,8 +209,8 @@
     text-underline-offset: 0.2em;
   }
 
-  /* Preferencia «Resaltar menciones». */
-  [data-highlight-mentions] .sheet-text .mention {
+  /* Menciones resaltadas desde el panel de fichas (ADR 0016). */
+  .sheet-text .mention[data-highlighted] {
     background: var(--mention-surface);
     border-radius: 0.2em;
     box-decoration-break: clone;

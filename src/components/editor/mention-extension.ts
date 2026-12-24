@@ -56,12 +56,13 @@ export function createMentionExtension({ store, unavailable, onPicker, onPickerK
         const dom = document.createElement("span");
         dom.className = "mention";
         const paint = () => {
-          const { name, missing } = lookup(node.attrs);
+          const { name, missing, highlighted } = lookup(node.attrs);
           const id = String(node.attrs.id);
           const title = missing ? unavailable : "";
           // Cada aviso del almacén llega a todas las menciones: solo se escribe lo que cambió.
           if (dom.getAttribute("data-mention") !== id) dom.setAttribute("data-mention", id);
           dom.toggleAttribute("data-missing", missing);
+          dom.toggleAttribute("data-highlighted", highlighted);
           if (dom.title !== title) dom.title = title;
           if (dom.textContent !== name) dom.textContent = name;
         };
