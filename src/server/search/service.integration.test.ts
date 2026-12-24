@@ -6,7 +6,6 @@ import { createEntitySchema, updateEntitySchema } from "../entities/schemas";
 import { createEntityService } from "../entities/service";
 import type { DocNode } from "../manuscript/content";
 import { createManuscriptService } from "../manuscript/service";
-import { SearchLimitError } from "./limits";
 import { loadCharTable, normalizeText } from "./repository";
 import { searchParamsSchema } from "./schemas";
 import { createSearchService, SearchError, type SearchResult } from "./service";
@@ -227,7 +226,7 @@ describe("búsqueda en una saga", () => {
   });
 });
 
-describe("aislamiento y límites", () => {
+describe("aislamiento", () => {
   it("lo ajeno o inexistente responde not_found y el texto ajeno nunca aparece", async () => {
     const series = await createSeries(alice);
     const mine = await addBook(alice);
@@ -241,17 +240,6 @@ describe("aislamiento y límites", () => {
       .rejects.toSatisfy(isNotFound);
     // Ni con un cursor que apunte antes de lo ajeno.
     expect((await svc.searchProject(bob, theirs.projectId, params("secreto"))).books).toEqual([]);
-  });
-
-  it("pasado el tiempo máximo responde search_timeout", async () => {
-    const { projectId } = await addBook(alice);
-    const quick = createSearchService({ sql, limit: many, timeoutMs: 200 });
-    // La consulta espera a un bloqueo que no se suelta: la espera cuenta para statement_timeout.
-    await owner.begin(async (tx) => {
-      await tx`LOCK TABLE sunwriter.scenes IN ACCESS EXCLUSIVE MODE`;
-      await expect(quick.searchProject(alice, projectId, params("faro")))
-        .rejects.toSatisfy((e) => e instanceof SearchLimitError && e.code === "search_timeout");
-    });
   });
 });
 

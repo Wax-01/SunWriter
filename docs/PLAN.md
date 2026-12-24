@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-28 (SW-19: landing y estilos Jardín, Girasol, Faro, Atardecer y Neutra; SW-17: panel de fichas y resaltado por ficha; SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
+> Última actualización: 2026-12-28 (SW-19: landing y estilos Jardín, Girasol, Faro, Atardecer y Neutra; SW-18: criterios para las pruebas; SW-17: panel de fichas y resaltado por ficha; SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
 > PDF; SW-8: editor de escenas; SW-10: demo temporal y mantenimiento periódico)
 
 ## Estado de las decisiones
@@ -33,6 +33,7 @@
 | Landing y estilo | Landing «Un día de escritura» con «Crear cuenta» como acción principal; estilos Jardín (inicial), Girasol, Faro, Atardecer y Neutra, guardados en la cuenta y en una cookie (ADR 0018, SW-19) | Decidido |
 | Demo para reclutadores | Cuenta propia por visitante con contenido de ejemplo, 24 horas, sin 2FA y sin topes de contenido; 5 por hora y por IP (ADR 0009, SW-10). UI: botón en la landing, aviso de cuenta temporal y demo vencida (ADR 0015, SW-16) | Decidido |
 | Mantenimiento periódico | `GET /api/cron/maintenance` cada hora con Vercel Schedules y `CRON_SECRET`; en local, `npm run maintenance` (ADR 0009, SW-10) | Decidido |
+| Pruebas | Cada caso se prueba en la capa más baja que lo tiene; cada ruta conserva su prueba de aislamiento; lo protegido solo se fusiona o se quita con equivalencia demostrada (ADR 0017, SW-18) | Decidido |
 | Escaleta | Se definirá tras entrevistar a una escritora | **Pendiente** |
 
 ## Autenticación (portada desde MFA)

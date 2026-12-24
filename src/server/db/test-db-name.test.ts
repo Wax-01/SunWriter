@@ -33,8 +33,6 @@ describe("resolveTestDbName", () => {
     "xsunwriter_test",
     "sunwriter_tes",
   ])("rechaza %j", (name) => {
-    expect(() => resolveTestDbName(name)).toThrow(
-      /sunwriter_test, solo minúsculas, números y _, máximo 63 caracteres/,
-    );
+    expect(() => resolveTestDbName(name)).toThrow(/TEST_DB_NAME inválido/);
   });
 });

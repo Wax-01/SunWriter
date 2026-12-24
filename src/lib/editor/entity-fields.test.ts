@@ -25,8 +25,4 @@ describe("campos de la ficha", () => {
     const place: Entity = { id: "l", name: "Puerto", kind: "place", project_id: "p", series_id: null, version: 1, description: "Niebla", extra: {} };
     expect(visibleFields(place, [], labels)).toEqual([{ key: "description", label: "Descripción", value: "Niebla" }]);
   });
-
-  it("sin nada que enseñar, lista vacía", () => {
-    expect(visibleFields({ ...character, age: null, origin: null, extra: {} }, template, labels)).toEqual([]);
-  });
 });

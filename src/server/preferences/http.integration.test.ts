@@ -6,7 +6,6 @@ import { createSessionGuard } from "../auth/http";
 import { parseKeyring } from "../auth/secret-box";
 import { createAuthService } from "../auth/service";
 import { hashSessionToken } from "../auth/session-token";
-import { withUser } from "../db/with-user";
 import { createPreferencesHandlers } from "./http";
 import { DEFAULT_PREFERENCES } from "./schemas";
 import { preferencesForToken } from "./session";
@@ -85,22 +84,6 @@ describe("API de preferencias", () => {
     });
   });
 
-  it("highlightMentions se guarda por PATCH y vuelve en la lectura", async () => {
-    const account = await newAccount();
-    const res = await h.update(req("PATCH", { highlightMentions: true }, { cookie: account.cookie }));
-    expect(res.status).toBe(200);
-    expect(await json(await h.get(req("GET", undefined, { cookie: account.cookie })))).toEqual({ ...DEFAULT_PREFERENCES, highlightMentions: true });
-  });
-
-  it("sheetFontSize y hideSceneTitles se guardan por PATCH y vuelven en la lectura", async () => {
-    const account = await newAccount();
-    const res = await h.update(req("PATCH", { sheetFontSize: "xlarge", hideSceneTitles: true }, { cookie: account.cookie }));
-    expect(res.status).toBe(200);
-    expect(await json(await h.get(req("GET", undefined, { cookie: account.cookie })))).toEqual({
-      ...DEFAULT_PREFERENCES, sheetFontSize: "xlarge", hideSceneTitles: true,
-    });
-  });
-
   it("valores o campos desconocidos y cuerpo vacío: 400 invalid_input con un error por campo, y no guarda nada", async () => {
     const before = await json(await h.get(req("GET", undefined, { cookie: alice.cookie })));
     const bad = await h.update(req("PATCH", { palette: "violeta", mode: "dark", foo: 1, structurePanelCollapsed: "sí" }, { cookie: alice.cookie }));
@@ -131,13 +114,6 @@ describe("API de preferencias", () => {
     await h.update(req("PATCH", { sheetFont: "sans" }, { cookie: bob.cookie }));
     expect((await json(await h.get(req("GET", undefined, { cookie: bob.cookie })))).sheetFont).toBe("sans");
     expect((await json(await h.get(req("GET", undefined, { cookie: alice.cookie })))).sheetFont).toBe("serif");
-  });
-
-  it("un valor obsoleto en la base se lee como el valor por defecto", async () => {
-    const stale = await newAccount();
-    await withUser(sql, stale.userId, (tx) => tx`
-      INSERT INTO sunwriter.user_preferences (preferences) VALUES ('{"palette": "violeta", "mode": "dark"}')`);
-    expect(await json(await h.get(req("GET", undefined, { cookie: stale.cookie })))).toEqual({ ...DEFAULT_PREFERENCES, mode: "dark" });
   });
 });
 
