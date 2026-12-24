@@ -54,9 +54,10 @@ export function validateDoc(input: unknown): DocNode {
 
 /**
  * Texto plano para búsqueda y conteo de palabras. Bloques separados por salto de línea; las menciones
- * (a personajes y lugares) aportan su nombre, igual que se verán al exportar.
+ * (a personajes y lugares) aportan su nombre, igual que se verán al exportar. `resolveMention` (opcional)
+ * decide ese texto; sin él se usa el `label` guardado en el documento.
  */
-export function docToText(doc: DocNode): string {
+export function docToText(doc: DocNode, resolveMention: (node: DocNode) => string = mentionLabel): string {
   const blocks: string[] = [];
   let current = "";
   const flush = () => {
@@ -73,7 +74,7 @@ export function docToText(doc: DocNode): string {
     }
     if (typeof item.text === "string") current += item.text;
     else if (item.type === "hardBreak") current += "\n";
-    else if (item.type === "mention") current += String(item.attrs?.label ?? "");
+    else if (item.type === "mention") current += resolveMention(item);
     if (item.content?.length) {
       const isTextBlock = item.content.some((c) => typeof c.text === "string" || c.type === "mention");
       if (isTextBlock) stack.push("end-block");
@@ -82,6 +83,16 @@ export function docToText(doc: DocNode): string {
   }
   flush();
   return blocks.join("\n");
+}
+
+const mentionLabel = (node: DocNode) => String(node.attrs?.label ?? "");
+
+/** Resuelve cada mención con el nombre actual de su ficha (`names`: id en minúsculas → nombre). */
+export function mentionNames(names: ReadonlyMap<string, string>): (node: DocNode) => string {
+  return (node) => {
+    const id = node.attrs?.id;
+    return (typeof id === "string" ? names.get(id.toLowerCase()) : undefined) ?? mentionLabel(node);
+  };
 }
 
 export function countWords(text: string): number {

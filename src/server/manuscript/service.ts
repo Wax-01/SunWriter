@@ -3,8 +3,10 @@
 import { generateKeyBetween } from "fractional-indexing";
 import type { Sql, TransactionSql } from "postgres";
 import { withUser } from "../db/with-user";
-import { countWords, docToText, InvalidDocumentError, validateDoc, type DocNode } from "./content";
-import { syncSceneFromDoc } from "../mentions/repository";
+import {
+  countWords, docToText, extractMentionIds, InvalidDocumentError, mentionNames, validateDoc, type DocNode,
+} from "./content";
+import { lockEntityNames, syncSceneFromDoc } from "../mentions/repository";
 import * as repo from "./repository";
 
 export type ManuscriptErrorCode =
@@ -99,6 +101,14 @@ export function createManuscriptService(deps: ManuscriptDeps) {
     } catch (err) {
       console.error("[manuscript] no se pudo limpiar la papelera", err);
     }
+  }
+
+  /**
+   * Texto plano con el nombre actual de cada ficha mencionada, aunque el documento traiga uno viejo. Bloquea
+   * las fichas: llamar antes de actualizar la escena.
+   */
+  async function currentText(tx: TransactionSql, content: DocNode): Promise<string> {
+    return docToText(content, mentionNames(await lockEntityNames(tx, extractMentionIds(content).ids)));
   }
 
   async function sceneOrThrow(tx: TransactionSql, id: string) {
@@ -244,8 +254,8 @@ export function createManuscriptService(deps: ManuscriptDeps) {
      */
     saveContent: async (userId: string, sceneId: string, input: { content: unknown; baseVersion: number }) => {
       const content = parseDoc(input.content); // async: un documento inválido es una promesa rechazada, no un throw
-      const text = docToText(content);
       return as(userId, async (tx) => {
+        const text = await currentText(tx, content);
         const saved = await repo.saveSceneContent(tx, sceneId, input.baseVersion, content, text);
         if (!saved) {
           const current = await repo.currentSceneVersion(tx, sceneId);
@@ -369,7 +379,7 @@ export function createManuscriptService(deps: ManuscriptDeps) {
           throw new ManuscriptError("version_conflict", "La escena cambió desde otro lugar.", { currentVersion: scene.version });
         }
         await repo.insertVersion(tx, sceneId, scene.content, "auto");
-        const text = docToText(version.content);
+        const text = await currentText(tx, version.content);
         const saved = await repo.saveSceneContent(tx, sceneId, baseVersion, version.content, text);
         if (!saved) throw new ManuscriptError("version_conflict", "La escena cambió desde otro lugar.");
         await repo.touchProject(tx, scene.project_id);

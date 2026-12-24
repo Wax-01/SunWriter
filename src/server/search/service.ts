@@ -1,0 +1,78 @@
+// Buscar un texto en un libro o en una saga. Solo lo vivo: la papelera no aparece.
+import type { Sql, TransactionSql } from "postgres";
+import { seriesExists } from "../entities/repository";
+import { getProject } from "../manuscript/repository";
+import { createSearchGuard, type SearchGuardOptions } from "./limits";
+import * as repo from "./repository";
+import { encodeCursor, type SearchParams } from "./schemas";
+import { buildFragments, findMatches, likeContains, type Fragment } from "./text";
+
+export class SearchError extends Error {
+  constructor(readonly code: "not_found", message: string) {
+    super(message);
+  }
+}
+
+export type SearchResult = {
+  books: {
+    id: string; title: string;
+    chapters: {
+      id: string; title: string;
+      scenes: { id: string; title: string; matchCount: number; fragments: Fragment[] }[];
+    }[];
+  }[];
+  nextCursor: string | null;
+};
+
+export function createSearchService({ sql, ...options }: { sql: Sql } & SearchGuardOptions) {
+  const guarded = createSearchGuard(sql, options);
+
+  async function search(tx: TransactionSql, scope: repo.SearchScope, { q, limit, cursor }: SearchParams) {
+    const result: SearchResult = { books: [], nextCursor: null };
+    const needle = await repo.normalizeText(tx, q);
+    // Una consulta que queda vacía al normalizar (solo tildes sueltas) haría coincidir todo.
+    if (needle === "") return result;
+
+    const rows = await repo.searchScenes(tx, scope, likeContains(needle), cursor, limit + 1);
+    const page = rows.slice(0, limit);
+    const table = await repo.loadCharTable(tx, page.map((r) => r.content_text));
+    for (const row of page) {
+      let book = result.books.at(-1);
+      if (book?.id !== row.book_id) {
+        book = { id: row.book_id, title: row.book_title, chapters: [] };
+        result.books.push(book);
+      }
+      let chapter = book.chapters.at(-1);
+      if (chapter?.id !== row.chapter_id) {
+        chapter = { id: row.chapter_id, title: row.chapter_title, scenes: [] };
+        book.chapters.push(chapter);
+      }
+      const matches = findMatches(row.content_text, needle, table);
+      chapter.scenes.push({
+        id: row.scene_id, title: row.scene_title, matchCount: matches.length,
+        fragments: buildFragments(row.content_text, matches),
+      });
+    }
+    const last = page.at(-1);
+    if (rows.length > limit && last) {
+      result.nextCursor = encodeCursor([last.series_position, last.book_id, last.chapter_position, last.scene_position]);
+    }
+    return result;
+  }
+
+  return {
+    searchProject: (userId: string, projectId: string, params: SearchParams) =>
+      guarded(userId, async (tx) => {
+        if (!(await getProject(tx, projectId))) throw new SearchError("not_found", "Libro no encontrado.");
+        return search(tx, { projectId }, params);
+      }),
+
+    searchSeries: (userId: string, seriesId: string, params: SearchParams) =>
+      guarded(userId, async (tx) => {
+        if (!(await seriesExists(tx, seriesId))) throw new SearchError("not_found", "Saga no encontrada.");
+        return search(tx, { seriesId }, params);
+      }),
+  };
+}
+
+export type SearchService = ReturnType<typeof createSearchService>;

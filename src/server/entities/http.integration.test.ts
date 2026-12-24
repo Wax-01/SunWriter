@@ -218,7 +218,10 @@ describe("API de fichas y plantillas", () => {
       entity: { id: ana.id, kind: "character", name: "Ana de las Escenas", project_id: projectId, series_id: null },
       books: [{
         id: projectId, title: "Novela",
-        scenes: [{ id: scene.id, title: "Escena", synopsis: "", chapter: { id: chapter.id, title: "Capítulo" } }],
+        scenes: [{
+          id: scene.id, title: "Escena", synopsis: "", chapter: { id: chapter.id, title: "Capítulo" },
+          foundBy: ["mention"],
+        }],
       }],
     });
 
@@ -238,6 +241,37 @@ describe("API de fichas y plantillas", () => {
       req("GET", "/x", undefined, { cookie: `sw_session=${session.token}` }), ctx({ entityId: ana.id }));
     expect(foreign.status).toBe(404);
     expect(await json(foreign)).toEqual({ error: { code: "not_found", message: "Ficha no encontrada." } });
+  });
+
+  it("apariciones: 429 con Retry-After y 503 si tarda demasiado", async () => {
+    const port = await json(await create({ kind: "place", name: "Torre" }));
+    const { session } = await auth.register({
+      email: `http-fichas-limite-${Date.now()}@example.com`, name: "Otra", password: "contraseña segura", ip: "local",
+    });
+    const limited = createEntityHandlers(
+      createEntityService({ sql, limit: { max: 1, windowSeconds: 3600 } }),
+      createSessionGuard(auth, { secureCookies: false }));
+    const ask = () => limited.listEntityScenes(
+      req("GET", "/x", undefined, { cookie: `sw_session=${session.token}` }), ctx({ entityId: port.id }));
+    expect((await ask()).status).toBe(404); // ajena: gasta igual
+    const over = await ask();
+    expect(over.status).toBe(429);
+    expect(Number(over.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await json(over)).error.code).toBe("rate_limited");
+
+    const quick = createEntityHandlers(
+      createEntityService({ sql, timeoutMs: 200 }), createSessionGuard(auth, { secureCookies: false }));
+    const owner = postgres(inject("ownerDbUrl"), { onnotice: () => {} });
+    try {
+      await owner.begin(async (tx) => {
+        await tx`LOCK TABLE sunwriter.scenes IN ACCESS EXCLUSIVE MODE`;
+        const slow = await quick.listEntityScenes(req("GET", "/x"), ctx({ entityId: port.id }));
+        expect(slow.status).toBe(503);
+        expect((await json(slow)).error.code).toBe("search_timeout");
+      });
+    } finally {
+      await owner.end();
+    }
   });
 
   it("cuerpo de más de 64 KB: 413", async () => {

@@ -3,7 +3,11 @@
 // updated_at del libro: las fichas no son el manuscrito.
 import type { Sql, TransactionSql } from "postgres";
 import { withUser } from "../db/with-user";
-import { listEntityAppearances } from "../mentions/repository";
+import { docToText } from "../manuscript/content";
+import { listEntityAppearances, listSceneContents, rewriteSceneTexts } from "../mentions/repository";
+import { createSearchGuard, type SearchGuardOptions } from "../search/limits";
+import { loadCharTable, normalizeText } from "../search/repository";
+import { cleanQuery, containsWholeWord, likeContains, normalizeWithMap } from "../search/text";
 import * as repo from "./repository";
 import {
   InvalidExtraError, InvalidTemplateError, KIND_FIELDS, mergeExtra, resolveTemplate,
@@ -33,8 +37,32 @@ function toEntity(row: repo.EntityRow) {
   return { id, kind, project_id, series_id, name, ...fields, extra, version, created_at, updated_at };
 }
 
-export function createEntityService({ sql }: { sql: Sql }) {
+/** Cómo aparece una ficha en una escena: con `@`, escrita a mano, o las dos. */
+export type FoundBy = ("mention" | "text")[];
+
+const CONTENT_BATCH = 100;
+
+/**
+ * De esas escenas, en cuáles está el nombre escrito a mano. El texto de las menciones se quita (se cambia por
+ * un salto de línea): la de otra ficha con el mismo nombre no cuenta.
+ */
+async function handwrittenIn(tx: TransactionSql, sceneIds: string[], needle: string): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (let from = 0; from < sceneIds.length; from += CONTENT_BATCH) {
+    const scenes = (await listSceneContents(tx, sceneIds.slice(from, from + CONTENT_BATCH)))
+      .map((s) => ({ id: s.id, text: docToText(s.content, () => "\n") }));
+    const table = await loadCharTable(tx, scenes.map((s) => s.text));
+    for (const s of scenes) {
+      if (containsWholeWord(normalizeWithMap(s.text, table).normalized, needle)) found.add(s.id);
+    }
+  }
+  return found;
+}
+
+export function createEntityService({ sql, ...searchOptions }: { sql: Sql } & SearchGuardOptions) {
   const as = <T>(userId: string, fn: (tx: TransactionSql) => Promise<T>) => withUser(sql, userId, fn);
+  // Las apariciones leen texto como la búsqueda: comparten su límite y su tiempo máximo.
+  const guarded = createSearchGuard(sql, searchOptions);
 
   /** Valida `patch` contra la plantilla actual del tipo (en la misma transacción) y lo fusiona. */
   async function mergedExtra(
@@ -123,17 +151,29 @@ export function createEntityService({ sql }: { sql: Sql }) {
       as(userId, async (tx) => toEntity(await entityOrThrow(tx, entityId))),
 
     /**
-     * ¿En qué escenas aparece la ficha? Escenas en orden de lectura, agrupadas por libro (en el orden de
-     * la saga para una ficha de saga). Se omiten los libros sin apariciones.
+     * ¿En qué escenas aparece la ficha? Con `@` o con el nombre completo escrito a mano (palabra entera).
+     * Escenas en orden de lectura, agrupadas por libro (en el orden de la saga para una ficha de saga). Se
+     * omiten los libros sin apariciones.
      */
     listEntityScenes: (userId: string, entityId: string) =>
-      as(userId, async (tx) => {
+      guarded(userId, async (tx) => {
         const row = await entityOrThrow(tx, entityId);
         const books: {
           id: string; title: string;
-          scenes: { id: string; title: string; synopsis: string; chapter: { id: string; title: string } }[];
+          scenes: {
+            id: string; title: string; synopsis: string; chapter: { id: string; title: string }; foundBy: FoundBy;
+          }[];
         }[] = [];
-        for (const r of await listEntityAppearances(tx, row)) {
+        const needle = await normalizeText(tx, cleanQuery(row.name));
+        const rows = await listEntityAppearances(tx, row, needle ? likeContains(needle) : null);
+        // search_text incluye las menciones: sirve para descartar sin traer el documento.
+        const candidates = rows.filter((r) => r.search_text !== null && containsWholeWord(r.search_text, needle));
+        const handwritten = await handwrittenIn(tx, candidates.map((r) => r.scene_id), needle);
+        for (const r of rows) {
+          const foundBy: FoundBy = [
+            ...(r.mentioned ? ["mention" as const] : []), ...(handwritten.has(r.scene_id) ? ["text" as const] : []),
+          ];
+          if (foundBy.length === 0) continue;
           let book = books.at(-1);
           if (book?.id !== r.book_id) {
             book = { id: r.book_id, title: r.book_title, scenes: [] };
@@ -141,7 +181,7 @@ export function createEntityService({ sql }: { sql: Sql }) {
           }
           book.scenes.push({
             id: r.scene_id, title: r.scene_title, synopsis: r.synopsis,
-            chapter: { id: r.chapter_id, title: r.chapter_title },
+            chapter: { id: r.chapter_id, title: r.chapter_title }, foundBy,
           });
         }
         const { id, kind, name, project_id, series_id } = row;
@@ -172,6 +212,8 @@ export function createEntityService({ sql }: { sql: Sql }) {
           extra: await mergedExtra(tx, current.kind, current.extra, extra),
         });
         if (!row) throw conflict("La ficha", (await entityOrThrow(tx, entityId)).version);
+        // El texto que ve la búsqueda lleva el nombre nuevo (la ficha ya está bloqueada por el UPDATE).
+        if (row.name !== current.name) await rewriteSceneTexts(tx, entityId);
         return toEntity(row);
       }),
 

@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import type { CurrentSession } from "../auth/service";
 import { createHandlerFactory, errorResponse, HttpError, readBody } from "../http/common";
+import { searchLimitResponse } from "../search/http";
+import { SearchLimitError } from "../search/limits";
 import { createEntitySchema, kindSchema, saveTemplateSchema, updateEntitySchema, type EntityKind } from "./schemas";
 import { EntityError, type EntityErrorCode, type EntityService } from "./service";
 
@@ -45,6 +47,7 @@ export function createEntityHandlers(
   requireSession: (req: NextRequest) => Promise<CurrentSession>,
 ) {
   const handler = createHandlerFactory((err) => {
+    if (err instanceof SearchLimitError) return searchLimitResponse(err);
     if (!(err instanceof EntityError)) return null;
     return errorResponse(STATUS[err.code], err.code, err.message, err.details);
   }, "entities");

@@ -73,6 +73,7 @@ la ficha. Con la re-sincronización no debería quedar ninguna fila vieja; es so
 ## Límites y hallazgos
 - **`label` desactualizado (Q4):** `content_text` usa el `label` del momento de escribir. Si la ficha se renombra, queda con
   el nombre viejo hasta reescribir la escena. Se resolverá en el ticket de búsqueda por texto.
+  **Resuelto en el [ADR 0012](0012-busqueda-por-texto.md):** se reescribe al renombrar.
 - **Fichas borradas (Q3, fuera de alcance):** borrar una ficha quita sus filas de `scene_entities` (cascada), pero el nodo
   sigue en el texto; el siguiente guardado lo informa en `ignoredMentions`. Convertir las menciones en texto plano (al
   borrar una ficha o al sacar un libro de su saga) queda para otro ticket.
