@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, DotsThreeVertical, Export, Highlighter, IdentificationCard, MagnifyingGlass, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
+import { ArrowLeft, DotsThreeVertical, Export, IdentificationCard, MagnifyingGlass, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill } from "@/i18n/format";
@@ -39,7 +39,7 @@ import type { OpenResult } from "../search/SearchResults";
 import { useSearch } from "../search/useSearch";
 import { ConflictPanel } from "./ConflictPanel";
 import { DocPreview } from "./DocPreview";
-import { EntityPanel } from "./EntityPanel";
+import { EntityPanel, type Activation } from "./EntityPanel";
 import { ExportControl, type ExportHandle } from "./ExportControl";
 import { MentionProvider, useMentionState } from "./mentions";
 import { paperClasses, SceneFlow, SceneSkeleton, type SceneText } from "./SceneFlow";
@@ -114,16 +114,15 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
   const [texts, setTexts] = useState<Readonly<Record<string, SceneText>>>({});
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
   const signedOut = useSyncExternalStore(onSignedOutChange, isSignedOutElsewhere, () => false);
-  const [mentionStore] = useState(() => createMentionStore(entitiesApi, projectId));
+  const [mentionStore] = useState(() => createMentionStore(entitiesApi, projectId, initialPreferences.highlightMentions));
   const mentionState = useMentionState(mentionStore);
   /** Las menciones de la escena abierta. */
   const [mentions, setMentions] = useState<{ sceneId: string; ids: string[] } | null>(null);
-  /** La ficha elegida; `turn` cambia cada vez que se vuelve a pedir. */
-  const [entity, setEntity] = useState<{ id: string | null; turn: number }>({ id: null, turn: 0 });
+  /** La última mención pulsada (`n` distingue dos pulsaciones) y cuántas veces se pidió de nuevo la ficha a la vista. */
+  const [entity, setEntity] = useState<{ activation: Activation | null; turn: number }>({ activation: null, turn: 0 });
   const [entityCollapsed, setEntityCollapsed] = useState(initialPreferences.entityPanelCollapsed);
   /** Como `overlay`, para el panel de la ficha. */
   const [entityOverlay, setEntityOverlay] = useState(false);
-  const [highlight, setHighlight] = useState(initialPreferences.highlightMentions);
   const entityToggle = useRef<HTMLButtonElement>(null);
   const entityPanel = useRef<HTMLDivElement>(null);
   /** Adónde vuelve el foco al cerrar el panel de la ficha superpuesto. */
@@ -376,8 +375,9 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
       setOverlay(false);
       setEntityOverlay(false);
       setNotice(null);
+      mentionStore.resetHighlightSelection();
     },
-    [],
+    [mentionStore],
   );
 
   // --- Panel -----------------------------------------------------------------------------
@@ -518,6 +518,14 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
     if (!result.ok) setNotice(explain(result.error));
   }
 
+  /** Cambia el resaltado y, si cambió «todas», lo guarda en la cuenta. */
+  function changeHighlight(change: () => void) {
+    const before = mentionStore.getState().highlight.all;
+    change();
+    const after = mentionStore.getState().highlight.all;
+    if (before !== after) void savePreference({ highlightMentions: after });
+  }
+
   function togglePanel() {
     setCollapsed(!collapsed);
     setView("structure");
@@ -562,7 +570,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
   const activateNow = useRef<(id: string) => void>(() => {});
   useLayoutEffect(() => {
     activateNow.current = (id) => {
-      setEntity((e) => ({ id, turn: e.turn + 1 }));
+      setEntity((e) => ({ activation: { id, n: (e.activation?.n ?? 0) + 1 }, turn: e.turn + 1 }));
       // Donde tapa el texto, el foco pasa al panel; donde es fijo, sigue en el texto.
       if (entityToggle.current?.offsetParent) showEntityOverlay();
       else if (entityCollapsed) toggleEntityPanel();
@@ -964,7 +972,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
 
   return (
     <MentionProvider value={{ store: mentionStore, activate, unavailable: t.mentions.unavailable }}>
-    <div data-sheet-font={font} data-sheet-size={fontSize} data-highlight-mentions={highlight || undefined} className="flex h-dvh flex-col">
+    <div data-sheet-font={font} data-sheet-size={fontSize} className="flex h-dvh flex-col">
       <header className="flex items-center border-b border-divider px-1 py-1.5 sm:gap-2 sm:px-2">
         <button
           ref={mobileToggle}
@@ -1039,19 +1047,6 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
           fallbackFocus={menuButton}
           onActiveChange={setExportActive}
         />
-        <button
-          type="button"
-          onClick={() => {
-            setHighlight(!highlight);
-            void savePreference({ highlightMentions: !highlight });
-          }}
-          aria-pressed={highlight}
-          aria-label={t.mentions.highlight}
-          title={t.mentions.highlight}
-          className={`${iconButton} aria-pressed:bg-divider`}
-        >
-          <Highlighter aria-hidden="true" size={20} />
-        </button>
         <button
           ref={entityToggle}
           type="button"
@@ -1341,7 +1336,20 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
           }}
           className={`${entityOverlay ? "flex" : "hidden"} ${entityCollapsed ? "xl:hidden" : "xl:flex"} absolute inset-y-0 right-0 z-20 w-(--entity-panel-width) max-w-[85vw] flex-col overflow-y-auto border-l border-divider bg-surface xl:static xl:z-auto xl:max-w-none xl:shrink-0`}
         >
-          <EntityPanel lang={lang} projectId={projectId} newTab={dict.newTab} entityId={entity.id} turn={entity.turn} dict={t} errors={dict.errors} onClose={closeEntityOverlay} entitiesDict={dict.entities} onOpenScene={openScene} />
+          <EntityPanel
+            lang={lang}
+            projectId={projectId}
+            newTab={dict.newTab}
+            activation={entity.activation}
+            turn={entity.turn}
+            dict={t}
+            errors={dict.errors}
+            onClose={closeEntityOverlay}
+            entitiesDict={dict.entities}
+            onOpenScene={openScene}
+            onHighlight={(id) => changeHighlight(() => mentionStore.toggleHighlight(id))}
+            onHighlightAll={() => changeHighlight(mentionStore.toggleHighlightAll)}
+          />
         </div>
       </div>
 

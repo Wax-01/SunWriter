@@ -237,12 +237,21 @@ function Cards({ lang, projectId, dict }: ColumnProps) {
     let late = false;
     void entitiesApi.listAvailable(projectId).then((result) => {
       if (late) return;
-      setState(result.ok ? { phase: "ready", data: result.data.entities } : { phase: "error", error: result.error });
+      if (result.ok) return setState({ phase: "ready", data: result.data.entities });
+      // Si falla al volver a la pestaña, se conserva lo que ya se veía.
+      setState((s) => (s.phase === "ready" ? s : { phase: "error", error: result.error }));
     });
     return () => {
       late = true;
     };
   }, [projectId, again]);
+
+  // Al volver a la pestaña se piden otra vez: pudieron cambiar en otra.
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === "visible" && setAgain((n) => n + 1);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
 
   const row = "flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface active:bg-divider";
   const newTab = (className: string, href: string, children: string, extra?: string) => (

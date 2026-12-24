@@ -124,6 +124,8 @@ Dos salidas y ninguna pierde texto, con vista previa de ambos desde cerca de la 
 
 ## Panel de la ficha
 
+> El contenido del panel y el resaltado cambiaron en SW-17: ver el [ADR 0016](0016-panel-de-fichas-y-resaltado.md).
+
 - Solo lectura: campos básicos y de la plantilla con contenido (ni vacíos ni valores de campos borrados). La ficha se pide
   de nuevo cada vez que se muestra, y distingue «ya no existe» de «no está disponible en este libro».
 - Columna fija desde 1280 px (activar una mención la despliega y el foco sigue en el texto). Por debajo se superpone,

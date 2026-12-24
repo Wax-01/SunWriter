@@ -21,18 +21,18 @@ function setup(...listed: Entity[]) {
 describe("cómo se ve una mención", () => {
   it("mientras carga, o si falla, el nombre guardado y sin marcarla", async () => {
     const { api, store } = setup();
-    expect(store.lookup("a", "Ana")).toEqual({ name: "Ana", missing: false });
+    expect(store.lookup("a", "Ana")).toEqual({ name: "Ana", missing: false, highlighted: false });
     api.listAvailable.mockResolvedValueOnce(fail(0, "network"));
     expect(await store.reload()).toBe(false);
     expect(store.getState().status).toBe("error");
-    expect(store.lookup("a", "Ana")).toEqual({ name: "Ana", missing: false });
+    expect(store.lookup("a", "Ana")).toEqual({ name: "Ana", missing: false, highlighted: false });
   });
 
   it("con la lista cargada, el nombre actual; la que no está se marca", async () => {
     const { store } = setup(entity("A", "Ana María"));
     await store.reload();
-    expect(store.lookup("a", "Ana")).toEqual({ name: "Ana María", missing: false });
-    expect(store.lookup("b", "Bruno")).toEqual({ name: "Bruno", missing: true });
+    expect(store.lookup("a", "Ana")).toEqual({ name: "Ana María", missing: false, highlighted: false });
+    expect(store.lookup("b", "Bruno")).toEqual({ name: "Bruno", missing: true, highlighted: false });
   });
 
   it("la que el servidor no aceptó se marca hasta que la lista la traiga", async () => {
@@ -77,7 +77,7 @@ describe("cómo se ve una mención", () => {
     expect(await loading).toBe(true);
     expect(api.listAvailable).toHaveBeenCalledTimes(2);
     expect(store.getState().status).toBe("ready");
-    expect(store.lookup("nueva", "x")).toEqual({ name: "Nueva", missing: false });
+    expect(store.lookup("nueva", "x")).toEqual({ name: "Nueva", missing: false, highlighted: false });
   });
 
   it("olvidar una ficha con la lista en camino no la trae de vuelta", async () => {
@@ -137,13 +137,51 @@ describe("cómo se ve una mención", () => {
   });
 });
 
+describe("resaltado", () => {
+  it("`lookup` dice si se resalta, y cada cambio avisa a los suscritos", async () => {
+    const { store } = setup(entity("a", "Ana"), entity("b", "Bruno"));
+    await store.reload();
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.toggleHighlight("A");
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(store.lookup("a", "").highlighted).toBe(true);
+    expect(store.lookup("b", "").highlighted).toBe(false);
+    store.toggleHighlightAll();
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(store.lookup("b", "").highlighted).toBe(true);
+    store.toggleHighlight("a");
+    expect(store.getState().highlight.all).toBe(false);
+    expect(store.lookup("a", "").highlighted).toBe(false);
+    expect(store.lookup("b", "").highlighted).toBe(true);
+  });
+
+  it("nace con la preferencia de la cuenta y alcanza a las menciones sin ficha", async () => {
+    const { api } = setup();
+    const store = createMentionStore(api as unknown as EntitiesApi, "libro", true);
+    expect(store.lookup("x", "Xi").highlighted).toBe(true);
+    await store.reload();
+    expect(store.lookup("x", "Xi")).toEqual({ name: "Xi", missing: true, highlighted: true });
+  });
+
+  it("al salir del editor se olvida la selección por ficha, no «todas»", () => {
+    const { api, store } = setup();
+    store.toggleHighlight("a");
+    store.resetHighlightSelection();
+    expect(store.lookup("a", "").highlighted).toBe(false);
+    const all = createMentionStore(api as unknown as EntitiesApi, "libro", true);
+    all.resetHighlightSelection();
+    expect(all.getState().highlight.all).toBe(true);
+  });
+});
+
 describe("crear desde el buscador", () => {
   it("añade la ficha a la lista", async () => {
     const { api, store } = setup();
     await store.reload();
     expect(await store.create("character", "Nueva")).toMatchObject({ ok: true });
     expect(api.create).toHaveBeenCalledWith("libro", "character", "Nueva");
-    expect(store.lookup("nueva", "x")).toEqual({ name: "Nueva", missing: false });
+    expect(store.lookup("nueva", "x")).toEqual({ name: "Nueva", missing: false, highlighted: false });
   });
 
   it("no se puede repetir mientras está en marcha", async () => {

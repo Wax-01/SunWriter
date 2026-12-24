@@ -3,6 +3,7 @@
 import type { ApiError } from "@/i18n/auth-errors";
 import type { EntitiesApi, Entity, EntityKind } from "@/lib/entities/client";
 import { outcomeUnknown } from "../api/client";
+import { createHighlight, isHighlighted, toggleAllHighlight, toggleEntityHighlight, type Highlight } from "./mention-highlight";
 
 export type MentionState = {
   /** `ready` cuando alguna vez se cargó bien la lista: solo entonces se puede saber qué falta. */
@@ -11,6 +12,8 @@ export type MentionState = {
   /** Ids (en minúsculas) que el servidor no aceptó al guardar, o que ya no existen. */
   ignored: ReadonlySet<string>;
   creating: boolean;
+  /** Qué menciones se resaltan. Va aquí para que el mismo aviso llegue a todas. */
+  highlight: Highlight;
 };
 
 export type CreateResult =
@@ -21,8 +24,10 @@ export type CreateResult =
 
 export type MentionStore = ReturnType<typeof createMentionStore>;
 
-export function createMentionStore(api: EntitiesApi, projectId: string) {
-  let state: MentionState = { status: "loading", entities: [], ignored: new Set(), creating: false };
+export function createMentionStore(api: EntitiesApi, projectId: string, highlightAll = false) {
+  let state: MentionState = {
+    status: "loading", entities: [], ignored: new Set(), creating: false, highlight: createHighlight(highlightAll),
+  };
   let byId = new Map<string, Entity>();
   let names = new Map<string, string>();
   let asked = 0;
@@ -91,13 +96,27 @@ export function createMentionStore(api: EntitiesApi, projectId: string) {
     /** Por qué falló la última carga que falló. */
     lastError: (): ApiError | null => failure,
 
-    /** Cómo se ve una mención: el nombre actual si se conoce (si no, el guardado) y si falta su ficha. */
-    lookup(id: string, savedLabel: string): { name: string; missing: boolean } {
+    /** Cómo se ve una mención: el nombre actual si se conoce (si no, el guardado), si falta su ficha y si se resalta. */
+    lookup(id: string, savedLabel: string): { name: string; missing: boolean; highlighted: boolean } {
       const key = id.toLowerCase();
       return {
         name: names.get(key) ?? savedLabel,
         missing: state.ignored.has(key) || (state.status === "ready" && !byId.has(key)),
+        highlighted: isHighlighted(state.highlight, key),
       };
+    },
+
+    toggleHighlight(id: string) {
+      update({ highlight: toggleEntityHighlight(state.highlight, id, state.entities.map((e) => e.id)) });
+    },
+
+    toggleHighlightAll() {
+      update({ highlight: toggleAllHighlight(state.highlight) });
+    },
+
+    /** Al salir del editor se olvida la selección por ficha; «todas» se queda. */
+    resetHighlightSelection() {
+      if (state.highlight.ids.size) update({ highlight: createHighlight(state.highlight.all) });
     },
 
     addIgnored(ids: readonly string[]) {
