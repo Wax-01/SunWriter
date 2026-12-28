@@ -56,6 +56,13 @@ describe("toDocx", () => {
     expect(xml).toContain("<w:br/>");
   });
 
+  it("usa el separador elegido, tanto el puesto a mano como el de entre escenas", async () => {
+    const { paragraphs } = await open({ separator: "<⁂>" });
+    const texts = paragraphs.map((x) => x.text);
+    expect(texts.filter((t) => t === "&lt;⁂&gt;")).toHaveLength(2);
+    expect(texts).not.toContain("* * *");
+  });
+
   it("aplica el formato de manuscrito: A4, márgenes, fuente, interlineado, sangría, páginas y números", async () => {
     const { xml, read, files } = await open();
     expect(xml).toContain('<w:pgSz w:w="11906" w:h="16838"');

@@ -1,10 +1,10 @@
-// Estilo de la interfaz: Jardín (sin atributo), Girasol, Faro, Atardecer o Neutra, recordado en una cookie para pintarlo sin parpadeo.
+// Estilo de la interfaz: Neutra (sin atributo), Jardín, Girasol, Faro o Atardecer, recordado en una cookie para pintarlo sin parpadeo.
 // La cuenta guarda la misma elección (preferencia `palette`); la cookie es su copia en este navegador.
-export const palettes = ["garden", "sunflower", "lighthouse", "sunset", "neutral"] as const;
+export const palettes = ["neutral", "garden", "sunflower", "lighthouse", "sunset"] as const;
 export type Palette = (typeof palettes)[number];
 
 /** El estilo inicial. Es el único sin `data-palette` ni cookie. */
-export const defaultPalette = "garden" satisfies Palette;
+export const defaultPalette = "neutral" satisfies Palette;
 
 export const paletteCookieName = "sw_palette";
 export const paletteChangeEvent = "sw-palette-change";

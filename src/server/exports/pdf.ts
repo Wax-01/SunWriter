@@ -2,6 +2,7 @@
 import path from "node:path";
 import pdfmake from "pdfmake";
 import type { Content, TDocumentDefinitions } from "pdfmake/interfaces";
+import { pdfSupports } from "../../lib/exports/pdf-glyphs";
 import type { Block, Book, Run } from "./document";
 import { LAYOUT, SCENE_SEPARATOR } from "./format";
 
@@ -59,8 +60,8 @@ export function splitUnbroken(runs: Run[]): Piece[] {
   return out;
 }
 
-function blockContent(block: Block): Content {
-  if (block.type === "separator") return { text: SCENE_SEPARATOR, alignment: "center" };
+function blockContent(block: Block, separator: string): Content {
+  if (block.type === "separator") return { text: separator, alignment: "center" };
   const runs = block.runs.filter((r) => r.text);
   // Un párrafo sin texto no ocuparía ninguna línea.
   if (runs.length === 0) return { text: "\u00a0" };
@@ -75,9 +76,10 @@ function blockContent(block: Block): Content {
 export function toPdf(book: Book): Promise<Buffer> {
   const content: Content[] = [{ text: book.title, alignment: "center", margin: [0, LAYOUT.coverOffset, 0, 0] }];
   if (book.author) content.push({ text: book.author, alignment: "center" });
+  const separator = pdfSupports(book.separator) ? book.separator : SCENE_SEPARATOR;
   for (const chapter of book.chapters) {
     content.push({ text: chapter.heading, alignment: "center", margin: [0, 0, 0, 24], pageBreak: "before" });
-    for (const block of chapter.blocks) content.push(blockContent(block));
+    for (const block of chapter.blocks) content.push(blockContent(block, separator));
   }
 
   const definition: TDocumentDefinitions = {

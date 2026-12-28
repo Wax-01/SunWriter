@@ -31,7 +31,7 @@ async function TemplateGate({ params }: { params: Promise<{ kind: string }> }) {
       <GuardedLink href={`/${lang}/projects`} leave={dict.leave} className="self-start rounded-control text-accent underline underline-offset-4">
         {t.backToProjects}
       </GuardedLink>
-      <h1 className="heading-display text-xl font-semibold">{kind === "character" ? t.titleCharacter : t.titlePlace}</h1>
+      <h1 className="text-xl font-semibold">{kind === "character" ? t.titleCharacter : t.titlePlace}</h1>
       <nav aria-label={t.navLabel} className="flex gap-1">
         {(["character", "place"] as const).map((value) => (
           <GuardedLink

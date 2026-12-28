@@ -4,11 +4,39 @@ import {
 } from "./schemas";
 
 describe("valores por defecto", () => {
-  it("modo claro, estilo Jardín, letra con serifa, los dos paneles abiertos y las menciones sin resaltar", () => {
+  it("modo claro, estilo Neutra, letra Georgia, los dos paneles abiertos, menciones sin resaltar y sin ayudas al escribir", () => {
     expect(DEFAULT_PREFERENCES).toEqual({
-      mode: "light", palette: "garden", sheetFont: "serif", structurePanelCollapsed: false, entityPanelCollapsed: false,
-      highlightMentions: false, sheetFontSize: "normal", hideSceneTitles: false,
+      mode: "light", palette: "neutral", sheetFont: "serif", structurePanelCollapsed: false, entityPanelCollapsed: false,
+      highlightMentions: false, sheetFontSize: "normal", hideSceneTitles: false, autoDash: false, sceneSeparator: "* * *",
+      spaceBetweenScenes: false,
     });
+  });
+
+  it("la letra de la hoja admite las cuatro, con los valores guardados de antes", () => {
+    expect([...SHEET_FONTS]).toEqual(["serif", "literata", "geist", "sans"]);
+  });
+
+  it("spaceBetweenScenes solo admite booleanos", () => {
+    expect(updatePreferencesSchema.safeParse({ spaceBetweenScenes: true }).success).toBe(true);
+    expect(updatePreferencesSchema.safeParse({ spaceBetweenScenes: "true" }).success).toBe(false);
+    expect(resolvePreferences({ spaceBetweenScenes: 1 }).spaceBetweenScenes).toBe(false);
+  });
+
+  it("autoDash solo admite booleanos", () => {
+    expect(updatePreferencesSchema.safeParse({ autoDash: true }).success).toBe(true);
+    expect(updatePreferencesSchema.safeParse({ autoDash: "true" }).success).toBe(false);
+    expect(resolvePreferences({ autoDash: 1 }).autoDash).toBe(false);
+  });
+
+  it("el separador se guarda sin espacios en los extremos, vacío es el inicial y no admite más de 10 ni varias líneas", () => {
+    const parse = (sceneSeparator: unknown) => updatePreferencesSchema.safeParse({ sceneSeparator });
+    expect(parse("  ~ ~  ").data).toEqual({ sceneSeparator: "~ ~" });
+    expect(parse("   ").data).toEqual({ sceneSeparator: "* * *" });
+    expect(parse("\u200B\u2060").data).toEqual({ sceneSeparator: "* * *" });
+    expect(resolvePreferences({ sceneSeparator: "\u200B" }).sceneSeparator).toBe("* * *");
+    for (const value of ["a".repeat(11), "a\nb", 5, null]) expect(parse(value).success, String(value)).toBe(false);
+    expect(resolvePreferences({ sceneSeparator: "a".repeat(11) }).sceneSeparator).toBe("* * *");
+    expect(resolvePreferences({ sceneSeparator: "⁂" }).sceneSeparator).toBe("⁂");
   });
 
   it("sheetFontSize admite cuatro tamaños y hideSceneTitles solo booleanos", () => {
@@ -51,10 +79,12 @@ describe("resolvePreferences", () => {
     expect(resolvePreferences({ palette: "violeta", mode: "dark" })).toEqual({ ...DEFAULT_PREFERENCES, mode: "dark" });
   });
 
-  it("un `autumn` guardado antes del cambio de nombre se lee como Jardín", () => {
+  it("un `autumn` guardado antes del cambio de nombre se lee como el inicial", () => {
     expect(resolvePreferences({ palette: "autumn", mode: "dark" })).toEqual({
-      ...DEFAULT_PREFERENCES, mode: "dark", palette: "garden",
+      ...DEFAULT_PREFERENCES, mode: "dark", palette: "neutral",
     });
+    // Un Jardín elegido se respeta.
+    expect(resolvePreferences({ palette: "garden" }).palette).toBe("garden");
   });
 
   it("ignora campos desconocidos guardados", () => {
@@ -87,7 +117,7 @@ describe("esquema del PATCH", () => {
   it("rechaza un valor desconocido, con el campo y las opciones", () => {
     const e = errors({ palette: "violeta" });
     expect(Object.keys(e!)).toEqual(["palette"]);
-    expect(e!.palette).toContain("garden, sunflower, lighthouse, sunset, neutral");
+    expect(e!.palette).toContain("neutral, garden, sunflower, lighthouse, sunset");
   });
 
   it("rechaza un campo que no existe, nombrándolo", () => {

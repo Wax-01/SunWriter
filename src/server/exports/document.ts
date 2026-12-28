@@ -2,12 +2,18 @@
 // Como en manuscript/content.ts, los recorridos usan pila propia: un documento muy anidado no desborda la del
 // servidor. Los tipos de nodo no están limitados: uno desconocido sale como su texto, sin fallar.
 import type { DocNode } from "../manuscript/content";
-import { TEXTS, type ExportLocale } from "./format";
+import { SCENE_SEPARATOR, TEXTS, type ExportLocale } from "./format";
 
 export type Run = { text: string; bold: boolean; italic: boolean };
 export type Block = { type: "paragraph"; runs: Run[] } | { type: "separator" };
 export type Chapter = { heading: string; blocks: Block[] };
-export type Book = { title: string; author: string | null; chapters: Chapter[] };
+export type Book = {
+  title: string;
+  author: string | null;
+  /** Lo que se escribe en cada bloque `separator`. */
+  separator: string;
+  chapters: Chapter[];
+};
 
 /** Caracteres que XML no admite (romperían el DOCX) y mitades sueltas de un par sustituto. */
 const UNSAFE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uD800-\uDFFF\uFFFE\uFFFF]/gu;
@@ -164,14 +170,21 @@ export type BookInput = {
   /** En orden de lectura, con sus escenas. */
   chapters: { title: string; scenes: { content: DocNode }[] }[];
   names: ReadonlyMap<string, string>;
+  /** El elegido por su dueño; sin él, `* * *`. */
+  separator?: string;
+  /** Entre escenas, una línea en blanco en vez del separador. */
+  spaceBetweenScenes?: boolean;
 };
 
 /**
  * El libro listo para convertir: entre dos escenas con texto del mismo capítulo va un separador, salvo que el autor ya
- * haya puesto uno al final de la primera o al principio de la segunda. Los suyos no se tocan.
+ * haya puesto uno al final de la primera o al principio de la segunda. Los suyos no se tocan. Con
+ * `spaceBetweenScenes` lo que va es una línea en blanco (un párrafo vacío).
  */
-export function buildBook({ title, author, locale, chapters, names }: BookInput): Book {
+export function buildBook({ title, author, locale, chapters, names, separator = SCENE_SEPARATOR, spaceBetweenScenes }: BookInput): Book {
+  const between: Block = spaceBetweenScenes ? { type: "paragraph", runs: [] } : { type: "separator" };
   return {
+    separator,
     title: cleanLine(title),
     author: author === null ? null : cleanLine(author),
     chapters: chapters.map((chapter, i) => {
@@ -181,7 +194,7 @@ export function buildBook({ title, author, locale, chapters, names }: BookInput)
         blocks: scenes.flatMap((blocks, j): Block[] =>
           j === 0 || scenes[j - 1].at(-1)?.type === "separator" || blocks[0].type === "separator"
             ? blocks
-            : [{ type: "separator" }, ...blocks]),
+            : [between, ...blocks]),
       };
     }),
   };

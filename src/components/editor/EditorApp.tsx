@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, DotsThreeVertical, Export, IdentificationCard, MagnifyingGlass, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
@@ -14,6 +14,9 @@ import type { SceneSaver } from "@/lib/editor/autosave";
 import { hasUnsupportedContent, prepareOverwrite, saveAsNewScene } from "@/lib/editor/conflict";
 import { decideRecovery, liveTabs, TIMED_OUT, within } from "@/lib/editor/drafts";
 import type { CaretAt } from "@/lib/editor/caret";
+import { cleanSeparator, clipSeparator, cssString } from "@/lib/editor/separator";
+import { rememberDemoSeparator } from "@/lib/demo/pending";
+import { pdfSupports } from "@/lib/exports/pdf-glyphs";
 import { mayTakeFocus } from "@/lib/editor/focus";
 import {
   NO_FAILED_RENAMES, NO_PENDING_TITLES, settled, withFailure, withoutFailure, withPending, withTitles,
@@ -99,6 +102,13 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
   const [font, setFont] = useState(initialPreferences.sheetFont);
   const [fontSize, setFontSize] = useState(initialPreferences.sheetFontSize);
   const [hideTitles, setHideTitles] = useState(initialPreferences.hideSceneTitles);
+  const [autoDash, setAutoDash] = useState(initialPreferences.autoDash);
+  const [spaceOnly, setSpaceOnly] = useState(initialPreferences.spaceBetweenScenes);
+  /** Lo escrito en el campo del separador; la hoja usa ya su versión limpia. */
+  const [separatorDraft, setSeparatorDraft] = useState(initialPreferences.sceneSeparator);
+  const separator = cleanSeparator(separatorDraft);
+  /** El último separador enviado a la cuenta. */
+  const savedSeparator = useRef(initialPreferences.sceneSeparator);
   const [collapsed, setCollapsed] = useState(initialPreferences.structurePanelCollapsed);
   /** Solo en pantallas estrechas: el panel empieza cerrado y no se guarda en la cuenta. */
   const [overlay, setOverlay] = useState(false);
@@ -135,8 +145,8 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
   const searchButton = useRef<HTMLButtonElement>(null);
   /** Adónde vuelve el foco al cerrar la búsqueda. */
   const searchReturn = useRef<HTMLElement | { row: string } | null>(null);
-  const fontName = useId();
-  const sizeName = useId();
+  const dashHint = useId();
+  const separatorId = useId();
   const loadKey = useRef(0);
   const changes = useRef<Promise<unknown>>(Promise.resolve());
   /** Creaciones de las que no se sabe si llegaron, y si falta ver la estructura tras un cambio así. */
@@ -520,6 +530,23 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
     if (!result.ok) setNotice(explain(result.error));
   }
 
+  /** El separador se guarda al salir del campo, con Intro o al cerrar el menú. */
+  async function saveSeparator() {
+    setSeparatorDraft(separator);
+    const previous = savedSeparator.current;
+    if (separator === previous) return;
+    savedSeparator.current = separator;
+    const result = await manuscriptApi.updatePreferences({ sceneSeparator: separator });
+    if (result.ok) return;
+    savedSeparator.current = previous; // el próximo intento lo vuelve a enviar
+    setNotice(explain(result.error));
+  }
+
+  // De una demo vencida no quedan preferencias: el separador se recuerda aquí para copiar su texto (ADR 0015).
+  useEffect(() => {
+    if (demoExpiresAt) rememberDemoSeparator(() => window.localStorage, userId, separator);
+  }, [demoExpiresAt, userId, separator]);
+
   /** Cambia el resaltado y, si cambió «todas», lo guarda en la cuenta. */
   function changeHighlight(change: () => void) {
     const before = mentionStore.getState().highlight.all;
@@ -876,6 +903,9 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
     return true;
   }
   const iconButton = "inline-flex size-9 shrink-0 items-center justify-center rounded-control hover:bg-sheet active:bg-divider";
+  // Sin caja en reposo, como los botones de al lado; la flecha dice que despliega. La lista abierta lleva sus colores.
+  const selectClasses =
+    "h-9 max-w-full cursor-pointer rounded-control bg-transparent px-1 text-sm text-text-muted hover:bg-sheet hover:text-text active:bg-divider [&>option]:bg-sheet [&>option]:text-text";
   const demoExpired = save.status === "unauthenticated" && save.error?.code === "demo_expired";
   /** El ingreso, recordando este libro y la escena abierta. */
   const loginHref = loginPath(lang, `/${lang}/projects/${projectId}${openId ? `?scene=${openId}` : ""}`);
@@ -961,6 +991,8 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
                 onType={() => typed.current++}
                 jumpTurn={jumpTurn}
                 searching={searching}
+                autoDash={autoDash}
+                separator={separator}
                 mentionsDict={t.mentions}
                 errors={dict.errors}
                 onNotice={setNotice}
@@ -974,7 +1006,12 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
 
   return (
     <MentionProvider value={{ store: mentionStore, activate, unavailable: t.mentions.unavailable }}>
-    <div data-sheet-font={font} data-sheet-size={fontSize} className="flex h-dvh flex-col">
+    <div
+      data-sheet-font={font}
+      data-sheet-size={fontSize}
+      style={{ "--scene-separator": cssString(separator) } as CSSProperties}
+      className="flex h-dvh flex-col"
+    >
       <PaletteSync palette={initialPreferences.palette} />
       <header className="flex items-center border-b border-divider px-1 py-1.5 sm:gap-2 sm:px-2">
         <button
@@ -998,9 +1035,9 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
         </button>
         <Link href={`/${lang}/projects`} className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet sm:px-2">
           <ArrowLeft aria-hidden="true" size={18} />
-          <span className="heading-title sr-only sm:not-sr-only">{t.projects}</span>
+          <span className="sr-only sm:not-sr-only">{t.projects}</span>
         </Link>
-        <h1 className="heading-headline min-w-0 flex-1 truncate text-base font-semibold">{outline.project.title}</h1>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{outline.project.title}</h1>
         <button
           ref={searchButton}
           type="button"
@@ -1010,7 +1047,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
           className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet aria-pressed:bg-sheet sm:px-2"
         >
           <MagnifyingGlass aria-hidden="true" size={18} />
-          <span className="heading-title sr-only sm:not-sr-only">{t.search.button}</span>
+          <span className="sr-only sm:not-sr-only">{t.search.button}</span>
         </button>
         <button
           type="button"
@@ -1024,7 +1061,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
           className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet aria-pressed:bg-sheet max-md:hidden sm:px-2"
         >
           <Trash aria-hidden="true" size={18} />
-          <span className="heading-title sr-only sm:not-sr-only">{t.trash}</span>
+          <span className="sr-only sm:not-sr-only">{t.trash}</span>
         </button>
         {ready && (
           <>
@@ -1071,6 +1108,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
         </button>
         <span ref={menuBox} className="contents">
         <Menu
+          onClose={() => void saveSeparator()}
           label={exportActive ? t.export.menuBusy : t.menu}
           trigger={
             <span className="relative">
@@ -1109,39 +1147,54 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
               <LanguageSwitcher current={lang} dict={dict.nav} />
               <ThemeSwitcher dict={dict.nav} />
               <PaletteSwitcher dict={dict.nav} onSelect={(palette) => void savePreference({ palette })} />
-              <fieldset className="flex flex-col gap-1">
-                <legend className="text-sm font-medium">{t.fontLabel}</legend>
-                {(["serif", "sans"] as const).map((value) => (
-                  <label key={value} className="flex min-h-9 items-center gap-2 text-sm">
-                    <input
-                      type="radio"
-                      name={fontName}
-                      checked={font === value}
-                      onChange={() => {
-                        setFont(value);
-                        void savePreference({ sheetFont: value });
-                      }}
-                    />
-                    {value === "serif" ? t.fontSerif : t.fontSans}
-                  </label>
-                ))}
-              </fieldset>
-              <fieldset className="flex flex-col gap-1">
-                <legend className="text-sm font-medium">{t.sizeLabel}</legend>
-                {(["small", "normal", "large", "xlarge"] as const).map((value) => (
-                  <label key={value} className="flex min-h-9 items-center gap-2 text-sm">
-                    <input
-                      type="radio"
-                      name={sizeName}
-                      checked={fontSize === value}
-                      onChange={() => {
-                        setFontSize(value);
-                        void savePreference({ sheetFontSize: value });
-                      }}
-                    />
-                    {t.sizes[value]}
-                  </label>
-                ))}
+              <fieldset className="flex w-64 max-w-full min-w-0 flex-col gap-1">
+                <legend className="text-sm font-medium">{t.writing.title}</legend>
+                <label className="flex min-h-9 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={autoDash}
+                    aria-describedby={dashHint}
+                    onChange={() => {
+                      setAutoDash(!autoDash);
+                      void savePreference({ autoDash: !autoDash });
+                    }}
+                  />
+                  {t.writing.autoDash}
+                </label>
+                <p id={dashHint} className="text-sm text-text-muted">{t.writing.autoDashHint}</p>
+                <label className="flex min-h-9 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={spaceOnly}
+                    aria-describedby={`${separatorId}-space`}
+                    onChange={() => {
+                      setSpaceOnly(!spaceOnly);
+                      void savePreference({ spaceBetweenScenes: !spaceOnly });
+                    }}
+                  />
+                  {t.writing.spaceOnly}
+                </label>
+                <p id={`${separatorId}-space`} className="text-sm text-text-muted">{t.writing.spaceOnlyHint}</p>
+                <label htmlFor={separatorId} className="mt-2 text-sm">{t.writing.separator}</label>
+                <input
+                  id={separatorId}
+                  type="text"
+                  value={separatorDraft}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-describedby={`${separatorId}-hint ${separatorId}-pdf`}
+                  onChange={(event) => setSeparatorDraft(clipSeparator(event.target.value))}
+                  onBlur={() => void saveSeparator()}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing) void saveSeparator();
+                  }}
+                  className="min-h-9 w-full rounded-control border border-border bg-sheet px-3 text-base hover:border-text"
+                />
+                <p id={`${separatorId}-hint`} className="text-sm text-text-muted">{t.writing.separatorHint}</p>
+                {/* Siempre presente, para que el aviso se anuncie al aparecer; vacío no ocupa ni la separación. */}
+                <p id={`${separatorId}-pdf`} role="status" className="text-sm font-medium empty:-mt-1">
+                  {pdfSupports(separator) ? "" : t.writing.pdfFallback}
+                </p>
               </fieldset>
               <label className="flex min-h-9 items-center gap-2 text-sm">
                 <input
@@ -1310,7 +1363,40 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
                 )}
               </div>
             )}
-            <div ref={setToolbar} className="mx-auto min-h-9 w-full max-w-[calc(var(--sheet-measure)*1.25)]" />
+            <div className="mx-auto flex min-h-9 w-full max-w-[calc(var(--sheet-measure)*1.25)] flex-wrap items-center gap-1 py-0.5">
+              {/* Aquí pone la hoja sus botones. */}
+              <div ref={setToolbar} className="contents" />
+              <select
+                aria-label={t.fontLabel}
+                title={t.fontLabel}
+                value={font}
+                onChange={(event) => {
+                  const value = event.target.value as Preferences["sheetFont"];
+                  setFont(value);
+                  void savePreference({ sheetFont: value });
+                }}
+                className={selectClasses}
+              >
+                {(["serif", "literata", "geist", "sans"] as const).map((value) => (
+                  <option key={value} value={value}>{t.fonts[value]}</option>
+                ))}
+              </select>
+              <select
+                aria-label={t.sizeLabel}
+                title={t.sizeLabel}
+                value={fontSize}
+                onChange={(event) => {
+                  const value = event.target.value as Preferences["sheetFontSize"];
+                  setFontSize(value);
+                  void savePreference({ sheetFontSize: value });
+                }}
+                className={selectClasses}
+              >
+                {(["small", "normal", "large", "xlarge"] as const).map((value) => (
+                  <option key={value} value={value}>{t.sizes[value]}</option>
+                ))}
+              </select>
+            </div>
             <p role="status" className="mx-auto w-full max-w-[calc(var(--sheet-measure)*1.25)] text-sm text-text-muted">
               {missingText}
             </p>
@@ -1321,7 +1407,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
               {!openId && <p className={`${paperClasses} text-base text-text-muted`}>{hasScenes ? t.sheet.pickScene : t.sheet.noScenes}</p>}
               {/* La abierta no está en la estructura (se borró en otro lugar, o la dirección es de otro libro). */}
               {openId && !openInOutline && <div className={paperClasses}>{sheet ?? <SceneSkeleton label={t.sheet.loading} />}</div>}
-              <SceneFlow outline={shownOutline} openId={openId} texts={texts} hideTitles={hideTitles} liveWords={words} dict={t} explain={explain} onText={rememberText} onEnter={enter}>
+              <SceneFlow outline={shownOutline} openId={openId} texts={texts} hideTitles={hideTitles} spaceOnly={spaceOnly} liveWords={words} dict={t} explain={explain} onText={rememberText} onEnter={enter}>
                 {sheet}
               </SceneFlow>
             </div>

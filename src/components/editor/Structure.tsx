@@ -258,7 +258,7 @@ export function Structure({ outline, openId, editingId, draftTitles, liveWords, 
                   data-row-main
                   tabIndex={-1}
                   onDoubleClick={() => actions.onEdit(chapter.id)}
-                  className="heading-title min-w-0 flex-1 rounded-control px-2 text-sm font-semibold break-words"
+                  className="min-w-0 flex-1 rounded-control px-2 text-sm font-semibold break-words"
                 >
                   {chapterTitle(chapter)}
                 </h2>

@@ -4,7 +4,7 @@ import {
   AlignmentType, Document, Footer, HeadingLevel, Packer, PageNumber, Paragraph, TextRun, type ISectionOptions,
 } from "docx";
 import type { Block, Book, Run } from "./document";
-import { LAYOUT, SCENE_SEPARATOR } from "./format";
+import { LAYOUT } from "./format";
 
 const twips = (points: number) => Math.round(points * 20);
 
@@ -15,8 +15,8 @@ const centered = (text: string, extra: { spacing?: { before?: number; after?: nu
 const textRuns = ({ text, bold, italic }: Run) =>
   text.split("\n").map((line, i) => new TextRun({ text: line, bold, italics: italic, break: i > 0 ? 1 : undefined }));
 
-const blockParagraph = (block: Block) =>
-  block.type === "separator" ? centered(SCENE_SEPARATOR) : new Paragraph({ children: block.runs.flatMap(textRuns) });
+const blockParagraph = (block: Block, separator: string) =>
+  block.type === "separator" ? centered(separator) : new Paragraph({ children: block.runs.flatMap(textRuns) });
 
 export function toDocx(book: Book): Promise<Buffer> {
   const page = {
@@ -52,7 +52,7 @@ export function toDocx(book: Book): Promise<Buffer> {
         pageBreakBefore: i > 0 || undefined, // el primero ya empieza página con la sección
         children: [new TextRun(chapter.heading)],
       }),
-      ...chapter.blocks.map(blockParagraph),
+      ...chapter.blocks.map((block) => blockParagraph(block, book.separator)),
     ]),
   };
 

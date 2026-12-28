@@ -17,22 +17,33 @@ function tokens(selector: string): Record<string, string> {
   return Object.fromEntries([...colors![2].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(([, k, v]) => [k, v.trim()]));
 }
 
+/** Cada estilo admite además el selector de su muestra, para no repetir valores. */
 const byAttribute = (palette: Palette) => ({
-  light: tokens(`:root[data-palette="${palette}"]`),
-  dark: tokens(`:root[data-palette="${palette}"][data-theme="dark"]`),
-  system: tokens(`:root[data-palette="${palette}"]:not([data-theme])`),
+  light: tokens(`:root[data-palette="${palette}"], [data-swatch="${palette}"]`),
+  dark: tokens(`:root[data-palette="${palette}"][data-theme="dark"], :root[data-theme="dark"] [data-swatch="${palette}"]`),
+  system: tokens(`:root[data-palette="${palette}"]:not([data-theme]), :root:not([data-theme]) [data-swatch="${palette}"]`),
 });
 
 const styles: Record<Palette, ReturnType<typeof byAttribute>> = {
+  // El inicial no lleva atributo.
+  neutral: {
+    light: tokens(':root, [data-swatch="neutral"]'),
+    dark: tokens(':root[data-theme="dark"], :root[data-theme="dark"] [data-swatch="neutral"]'),
+    system: tokens(':root:not([data-theme]), :root:not([data-theme]) [data-swatch="neutral"]'),
+  },
+  // Jardín es además el de la landing.
   garden: {
-    light: tokens(":root, .landing-day"),
-    dark: tokens(':root[data-theme="dark"], :root[data-theme="dark"] .landing-day, .landing-night'),
-    system: tokens(":root:not([data-theme]), :root:not([data-theme]) .landing-day"),
+    light: tokens(':root[data-palette="garden"], .landing-day, [data-swatch="garden"]'),
+    dark: tokens(
+      ':root[data-palette="garden"][data-theme="dark"], :root[data-theme="dark"] .landing-day, .landing-night, :root[data-theme="dark"] [data-swatch="garden"]',
+    ),
+    system: tokens(
+      ':root[data-palette="garden"]:not([data-theme]), :root:not([data-theme]) .landing-day, :root:not([data-theme]) [data-swatch="garden"]',
+    ),
   },
   sunflower: byAttribute("sunflower"),
   lighthouse: byAttribute("lighthouse"),
   sunset: byAttribute("sunset"),
-  neutral: byAttribute("neutral"),
 };
 
 /** Contraste WCAG entre dos tokens de un bloque (resuelve `var(--x)`). */
@@ -74,10 +85,18 @@ describe("tokens de los estilos", () => {
   });
 
   it("todos los estilos definen los mismos tokens en claro y en oscuro", () => {
-    const names = Object.keys(styles.garden.light).sort();
+    const names = Object.keys(styles.neutral.light).sort();
     expect(names.length).toBeGreaterThan(0);
     for (const style of Object.values(styles)) {
       for (const block of Object.values(style)) expect(Object.keys(block).sort()).toEqual(names);
+    }
+  });
+
+  it("el bloque de Neutra va antes que los demás: su oscuro pesa lo mismo que el claro de otro estilo", () => {
+    const first = css.indexOf(':root, [data-swatch="neutral"]'.replace(", ", ",\n"));
+    expect(first).toBeGreaterThanOrEqual(0);
+    for (const palette of palettes.filter((p) => p !== "neutral")) {
+      expect(css.indexOf(`:root[data-palette="${palette}"]`), palette).toBeGreaterThan(css.indexOf(":root:not([data-theme]),"));
     }
   });
 

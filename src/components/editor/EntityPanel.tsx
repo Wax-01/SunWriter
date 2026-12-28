@@ -155,7 +155,7 @@ export function EntityPanel({ activation, turn, onClose, onHighlight, onHighligh
   return (
     <div ref={root} className="flex flex-col gap-3 p-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="heading-title text-sm font-semibold text-text-muted">{t.title}</h2>
+        <h2 className="text-sm font-semibold text-text-muted">{t.title}</h2>
         <button
           type="button"
           onClick={onClose}

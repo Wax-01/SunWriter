@@ -42,7 +42,7 @@ async function Account() {
         {t.back}
       </GuardedLink>
       <PaletteSync palette={palette} />
-      <h1 className="heading-display text-xl font-semibold">{t.title}</h1>
+      <h1 className="text-xl font-semibold">{t.title}</h1>
       <dl className="flex flex-col gap-3">
         <div>
           <dt className="text-sm text-text-muted">{t.nameLabel}</dt>
@@ -54,12 +54,12 @@ async function Account() {
         </div>
       </dl>
       <section className="flex flex-col gap-3">
-        <h2 className="heading-title text-lg font-semibold">{t.paletteTitle}</h2>
+        <h2 className="text-lg font-semibold">{t.paletteTitle}</h2>
         <p className="text-base text-text-muted">{t.paletteBody}</p>
         <PaletteSection nav={dict.nav} errors={dict.errors} />
       </section>
       <section className="flex flex-col gap-3">
-        <h2 className="heading-title text-lg font-semibold">{t.mfaTitle}</h2>
+        <h2 className="text-lg font-semibold">{t.mfaTitle}</h2>
         {mfa ? (
           <MfaSection key={user.id} lang={lang} email={user.email} initial={mfa} dict={t} errors={dict.errors} />
         ) : (
