@@ -61,17 +61,6 @@ describe("readApiError", () => {
 });
 
 describe("llamadas a /api/auth", () => {
-  it("registerRequest envía JSON por POST y devuelve los datos", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(json({ user: { id: "1" }, stage: "full" }, { status: 201 }));
-    vi.stubGlobal("fetch", fetchMock);
-    const r = await registerRequest({ name: "Ana", email: "ana@x.com", password: "12345678" });
-    expect(r).toEqual({ ok: true, data: { user: { id: "1" }, stage: "full" } });
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/auth/register");
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body)).toEqual({ name: "Ana", email: "ana@x.com", password: "12345678" });
-  });
-
   it("loginRequest devuelve el error traducible cuando la API responde con error", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ error: { code: "invalid_credentials", message: "x" } }, { status: 401 })));
     const r = await loginRequest({ email: "ana@x.com", password: "mala" });
@@ -81,15 +70,6 @@ describe("llamadas a /api/auth", () => {
   it("loginRequest conserva stage mfa_pending", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ stage: "mfa_pending" })));
     expect(await loginRequest({ email: "a@x.com", password: "x" })).toEqual({ ok: true, data: { stage: "mfa_pending" } });
-  });
-
-  it("logoutRequest no envía cuerpo", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(json({ ok: true }));
-    vi.stubGlobal("fetch", fetchMock);
-    await logoutRequest();
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/auth/logout");
-    expect(init.body).toBeUndefined();
   });
 
   it("si no hay red, el código es network", async () => {
@@ -103,18 +83,23 @@ describe("llamadas a /api/auth", () => {
   });
 });
 
-describe("llamadas de la demo y del 2FA", () => {
+describe("método, ruta y cuerpo de cada llamada", () => {
   it.each([
+    ["registrar", () => registerRequest({ name: "Ana", email: "ana@x.com", password: "12345678" }), "POST", "/api/auth/register",
+      { name: "Ana", email: "ana@x.com", password: "12345678" }],
+    ["entrar", () => loginRequest({ email: "ana@x.com", password: "12345678" }), "POST", "/api/auth/login",
+      { email: "ana@x.com", password: "12345678" }],
+    ["salir", () => logoutRequest(), "POST", "/api/auth/logout", undefined],
     ["demo", () => demoRequest("en"), "POST", "/api/auth/demo", { locale: "en" }],
     ["me", () => meRequest(), "GET", "/api/auth/me", undefined],
     ["verificar", () => verifyRequest("backup", "ABCD-2345"), "POST", "/api/auth/2fa/verify", { method: "backup", code: "ABCD-2345" }],
     ["preparar", () => enrollRequest(), "POST", "/api/auth/2fa/enroll", undefined],
     ["activar", () => activateRequest("123456"), "POST", "/api/auth/2fa/activate", { code: "123456" }],
     ["desactivar", () => disableRequest("secreta"), "POST", "/api/auth/2fa/disable", { password: "secreta" }],
-  ])("%s usa su método, ruta y cuerpo", async (_name, call, method, path, body) => {
+  ])("%s usa su método, ruta y cuerpo, y devuelve los datos", async (_name, call, method, path, body) => {
     const fetchMock = vi.fn().mockResolvedValue(json({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);
-    await call();
+    expect(await call()).toEqual({ ok: true, data: { ok: true } });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(path);
     expect(init.method).toBe(method);

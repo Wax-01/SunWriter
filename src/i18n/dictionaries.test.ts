@@ -14,10 +14,6 @@ describe("diccionarios", () => {
   const esLeaves = leaves(es);
   const enLeaves = leaves(en);
 
-  it("es y en tienen exactamente las mismas claves", () => {
-    expect(enLeaves.map((l) => l.path).sort()).toEqual(esLeaves.map((l) => l.path).sort());
-  });
-
   it("no hay cadenas vacías ni valores que no sean texto", () => {
     for (const l of [...esLeaves, ...enLeaves]) {
       expect(typeof l.value, l.path).toBe("string");

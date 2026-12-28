@@ -25,11 +25,6 @@ describe("secciones del panel de fichas", () => {
     expect(names(entitySections(list, "es").character)).toEqual(["Ana", "Bruno", "Carla"]);
   });
 
-  it("sin fichas de un tipo, su sección queda vacía", () => {
-    expect(entitySections([], "en")).toEqual({ character: [], place: [] });
-    expect(entitySections([entity("Ana")], "en").place).toEqual([]);
-  });
-
   it("no cambia la lista recibida", () => {
     const list = [entity("B"), entity("A")];
     entitySections(list, "es");

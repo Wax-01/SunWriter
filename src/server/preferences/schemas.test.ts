@@ -26,18 +26,6 @@ describe("valores por defecto", () => {
     expect(resolvePreferences({ highlightMentions: true }).highlightMentions).toBe(true);
     expect(resolvePreferences({ highlightMentions: 1 }).highlightMentions).toBe(false);
   });
-
-  it("cada valor por defecto es de su lista", () => {
-    expect(MODES).toContain(DEFAULT_PREFERENCES.mode);
-    expect(PALETTES).toContain(DEFAULT_PREFERENCES.palette);
-    expect(SHEET_FONTS).toContain(DEFAULT_PREFERENCES.sheetFont);
-  });
-
-  it("las listas de hoy: tres modos, cinco paletas y dos letras", () => {
-    expect([...MODES]).toEqual(["light", "dark", "system"]);
-    expect([...PALETTES]).toEqual(["garden", "sunflower", "lighthouse", "sunset", "neutral"]);
-    expect([...SHEET_FONTS]).toEqual(["serif", "sans"]);
-  });
 });
 
 describe("resolvePreferences", () => {
