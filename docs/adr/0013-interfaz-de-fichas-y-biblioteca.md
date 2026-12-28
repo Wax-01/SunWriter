@@ -28,6 +28,16 @@
 - En la plantilla, ante un 409 los cambios propios se vuelven a aplicar sobre la versión guardada y se revisan antes de
   guardar. Los cambios sobre un campo que el otro quitó se pierden y se avisa de cuáles.
 
+## Pegar varios campos en la plantilla
+
+- Un cuadro en la misma pantalla, solo en la interfaz: el servidor ya recibe la lista completa. La lista editable de
+  siempre sirve para corregir, y nada se guarda hasta pulsar «Guardar».
+- Las líneas y los tabuladores separan siempre; las comas, solo si hay una única línea sin tabuladores, porque pueden ser
+  parte del nombre. Los espacios nunca separan. Se quitan viñetas, numeración («1.», «1)») y los dos puntos finales.
+- Lo pegado entra como «Texto largo». Los repetidos, los de más de 100 caracteres y los que pasan de 50 se quedan en el
+  cuadro con su motivo.
+- Los que coinciden con un campo básico se agregan; se avisa en la vista previa y después de agregar. Se comparan solo en el idioma activo.
+
 ## Biblioteca
 
 - Cada libro se despliega con un botón aparte del enlace que lo abre. Capítulos y fichas se piden al desplegar, por
