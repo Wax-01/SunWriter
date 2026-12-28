@@ -117,7 +117,7 @@ components:
     textColor: "{colors.text}"
 ---
 
-<!-- SEED: dirección acordada el 2026-12-24, antes de aplicarla. Los cuatro estilos se aplicaron en SW-19 (docs/adr/0018). Queda volver a ejecutar `/impeccable document` para recoger el resultado real y crear .impeccable/design.json. -->
+<!-- SEED: dirección acordada el 2026-12-24, antes de aplicarla. Los cinco estilos se aplicaron en SW-19 (docs/adr/0018). Queda volver a ejecutar `/impeccable document` para recoger el resultado real y crear .impeccable/design.json. -->
 
 # Design System: SunWriter
 

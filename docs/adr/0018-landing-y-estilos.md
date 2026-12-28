@@ -34,7 +34,7 @@
   otra, por letras, a la vista) y las letras reservan su sitio desde el principio. La escritura es CSS, activada con
   `@media (scripting: enabled)`; `TypedHeading` solo decide cuándo empiezan los `h2`. Si el script no llegara, se
   muestran a los 8 s.
-- El resto del movimiento es CSS (una captura y la cuadrícula del atardecer suben con el desplazamiento, donde el
+- El resto del movimiento es CSS (la captura de fichas sube con el desplazamiento, donde el
   navegador lo admite), salvo la luz de la noche, que un script enciende una vez. Con movimiento reducido o sin
   JavaScript todo se ve en su estado final.
 - **Nombre:** «SunWriter», como texto con la letra de los títulos, grande sobre el `h1` y junto a «SW» en la noche.

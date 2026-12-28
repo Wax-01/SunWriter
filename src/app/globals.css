@@ -470,7 +470,7 @@
   }
 }
 
-/* Letras: las de Girasol valen también para Faro y Atardecer (se cargan en app/[lang]/layout.tsx). */
+/* Letras: las de Jardín valen también para Girasol, Faro y Atardecer (se cargan en app/[lang]/layout.tsx). */
 :root {
   --ui-font: var(--font-sofia), system-ui, sans-serif;
   --display-font: var(--font-sofia-condensed), "Arial Narrow", sans-serif;
@@ -659,7 +659,7 @@
 }
 
 /*
- * Títulos de Girasol, Faro y Atardecer: condensada y mayúsculas, solo de presentación (el texto guardado no cambia). En Neutra
+ * Títulos de Jardín, Girasol, Faro y Atardecer: condensada y mayúsculas, solo de presentación (el texto guardado no cambia). En Neutra
  * no hacen nada. Fuera de las capas: deben ganar a las utilidades de tamaño y peso del componente.
  */
 :root:not([data-palette="neutral"]) :is(.heading-display, .heading-headline, .heading-title) {

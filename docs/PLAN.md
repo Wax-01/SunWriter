@@ -129,7 +129,7 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 - Editor (SW-8): faltan pruebas de componentes y de extremo a extremo (Playwright, ticket aparte) y sincronizar el tema
   con la cuenta.
 - Landing (SW-19, ADR 0018): faltan las ilustraciones y el logo. Al desplegar, poner `SITE_URL` y comprobar la vista
-  previa al compartir el enlace (LinkedIn u otra). Faro y Atardecer quedan sin implementar.
+  previa al compartir el enlace (LinkedIn u otra).
   Quedan además: los vídeos de las funciones; la mini escaleta interactiva, cuyo diseño depende de la entrevista; y las
   páginas «Acerca de» y legales con su contenido (otro ticket).
 - Panel de fichas (SW-17): pendiente de diseño un color de resaltado por personaje, la jerarquía del panel y sus iconos (ADR 0016).

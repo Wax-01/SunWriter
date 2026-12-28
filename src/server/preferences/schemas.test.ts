@@ -33,7 +33,7 @@ describe("valores por defecto", () => {
     expect(SHEET_FONTS).toContain(DEFAULT_PREFERENCES.sheetFont);
   });
 
-  it("las listas de hoy: tres modos, cuatro paletas y dos letras", () => {
+  it("las listas de hoy: tres modos, cinco paletas y dos letras", () => {
     expect([...MODES]).toEqual(["light", "dark", "system"]);
     expect([...PALETTES]).toEqual(["garden", "sunflower", "lighthouse", "sunset", "neutral"]);
     expect([...SHEET_FONTS]).toEqual(["serif", "sans"]);

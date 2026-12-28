@@ -36,7 +36,7 @@ Cada momento empieza con un separador como el de un libro y el icono de su hora:
 | 1. Mañana | Campo de girasoles con el sol bajo | Qué es SunWriter y cómo empezar | `#ffffff` | `#141414` |
 | 2. Tarde | Mesa junto a una ventana, con libros y notas | Ordenar la obra: capítulos, escenas, fichas y escaletas | `#eff5ee` | `#0f0f0f` |
 | 3. Atardecer | El mar en calma bajo un cielo naranja | Lo que SunWriter cuida por el autor | `#dfecdc` | `#0a0a0a` |
-| 4. Noche | El faro blanco y rojo, encendido | Exportar la obra terminada y crear la cuenta | `#0a0a0a` | `#000000` |
+| 4. Noche | El faro blanco y rojo, encendido | El cierre: título, «Crear cuenta», la demo y el nombre junto a «SW» | `#0a0a0a` | `#000000` |
 
 - **Momento central:** el paso del atardecer a la noche, cuando se enciende el faro y vuelve a aparecer «Crear cuenta».
 - **Ilustración:** acuarela con tinta, original. Las cuatro escenas comparten horizonte, trazo y grano para leerse como un mismo lugar.
@@ -62,7 +62,7 @@ Los textos en español (propuesta) están aprobados con el brief. La versión en
    - Índice de libro: una fila por función, con icono y nombre a un lado y la frase al otro, separadas por líneas finas: guardado automático, papelera de 7 días, privacidad, verificación en dos pasos opcional, exportar a Word o PDF y búsqueda.
 4. **Noche**
    - Título: «Tu historia te espera».
-   - Exportar el libro a Word o PDF. Botón «Crear cuenta» y enlace a la demo.
+   - Botones «Crear cuenta» y «Probar la demo», con la nota de la demo. Debajo, «SunWriter» junto a «SW».
 
 **Prueba real:** capturas de la app con el libro de ejemplo de la demo, hechas con el estilo Jardín (2026-12-28). Al menos una del editor en la primera o la segunda sección (propuesta).
 

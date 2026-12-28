@@ -14,7 +14,7 @@ function SunsetAtSea({ size }: { size: number }) {
   });
   return (
     <span className="relative block" style={{ width: size, height: size }}>
-      <SunHorizon size={size} className="absolute inset-0" style={place(0, 104, -22)} />
+      <SunHorizon size={size} className="absolute inset-0" style={place(0, 112, -22)} />
       <Waves size={size} className="absolute inset-0" style={place(102, 0, 31)} />
     </span>
   );

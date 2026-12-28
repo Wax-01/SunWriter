@@ -91,9 +91,13 @@ function Moments({ lang, dict }: { lang: Locale; dict: Dictionary }) {
         <div className={`${inner} flex flex-col items-center gap-8 pt-14 pb-24 text-center`}>
           <TypedTitle level={2} id="landing-night" className="landing-title" text={t.night.title} />
           <Actions lang={lang} dict={dict} centered />
-          <NightLight>
-            <Image {...landingImages.mark} alt="" sizes="8rem" className="relative h-auto w-32" />
-          </NightLight>
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+            <NightLight>
+              <Image src={landingImages.mark} alt="" sizes="8rem" className="relative h-auto w-32" />
+            </NightLight>
+            {/* Por encima de la luz, que llega hasta aquí ya muy tenue. */}
+            <p className="landing-brand relative">{dict.common.appName}</p>
+          </div>
         </div>
       </section>
     </>

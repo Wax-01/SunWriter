@@ -20,7 +20,7 @@ export function Screenshot({ image, alt, eager = false, className = "", sizes }:
       {(["light", "dark"] as const).map((theme) => (
         <Image
           key={theme}
-          {...image[theme]}
+          src={image[theme]}
           alt={alt}
           sizes={sizes}
           loading="lazy"

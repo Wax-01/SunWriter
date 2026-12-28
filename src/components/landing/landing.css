@@ -1,5 +1,5 @@
 /*
- * Landing: letras de Girasol y colores propios (verde), sea cual sea el estilo elegido. Lo que aquí no se
+ * Landing: letras de Jardín y colores propios (verde), sea cual sea el estilo elegido. Lo que aquí no se
  * define sale de .landing-day y .landing-night (globals.css).
  */
 .landing {
@@ -274,7 +274,7 @@
   .landing-index-name { font-size: 2.25rem; }
 }
 
-/* La luz de la noche, detrás de «SW». No pasa por debajo de ningún texto. */
+/* La luz de la noche, detrás de «SW». Llega, ya muy tenue, a «SunWriter», que va por encima. */
 .night-light {
   position: relative;
   display: flex;
@@ -341,7 +341,7 @@
 
 }
 
-/* Al desplazarse, una captura y las frases del atardecer suben hasta su sitio. */
+/* Al desplazarse, la captura de fichas sube hasta su sitio. */
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
     .moment-rise {
