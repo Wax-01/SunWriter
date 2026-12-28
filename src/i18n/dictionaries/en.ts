@@ -4,7 +4,7 @@ import type { Dictionary } from "./es";
 export const en: Dictionary = {
   meta: {
     title: "SunWriter",
-    description: "A web app for writing fiction: projects, chapters and scenes, with character and place sheets.",
+    description: "A web app for writing fiction: projects, chapters and scenes, with character and place cards.",
   },
   common: {
     appName: "SunWriter",
@@ -22,10 +22,78 @@ export const en: Dictionary = {
     themeSystem: "System",
     themeLight: "Light",
     themeDark: "Dark",
+    paletteLabel: "Style",
+    paletteGarden: "Garden",
+    paletteSunflower: "Sunflower",
+    paletteLighthouse: "Lighthouse",
+    paletteSunset: "Sunset",
+    paletteNeutral: "Neutral",
   },
   landing: {
     login: "Log in",
     register: "Create account",
+    demoNote: "The demo lasts 24 hours and needs no sign-up.",
+    metaTitle: "SunWriter · A quiet place to write your story",
+    metaDescription: "Chapters, scenes, characters and places in one spot. You write; SunWriter keeps the book in order.",
+    morning: {
+      title: "A quiet place to write your story",
+      body: "Chapters, scenes, characters and places, all in one spot. You write; SunWriter keeps the book in order.",
+    },
+    themeToDark: "Switch to dark theme",
+    themeToLight: "Switch to light theme",
+    afternoon: {
+      title: "Your whole book, where it belongs",
+      hint: "Select a feature to learn more, or drag them to change their order.",
+      comingSoon: "Coming soon",
+      items: {
+        reorder: {
+          title: "Reorder chapters and scenes",
+          body: "Change the order of chapters and scenes whenever you like, by dragging or with the keyboard.",
+        },
+        cards: {
+          title: "Cards with your own fields",
+          body: "Character and place cards with the fields you choose.",
+        },
+        appears: {
+          title: "Where each one appears",
+          body: "Every card shows the scenes it appears in and takes you to them.",
+        },
+        outline: { title: "Story outlining", body: "Outlines are coming later." },
+      },
+      drag: "Move “{title}”",
+      dragInstructions: "To move, press Space or Enter. Use the arrow keys to change position, Space or Enter to drop and Escape to cancel.",
+      dragStart: "You picked up “{title}”.",
+      dragOver: "“{title}” is in position {n} of {total}.",
+      dragEnd: "You dropped “{title}” in position {n} of {total}.",
+      dragCancel: "Move cancelled. “{title}” goes back to its place.",
+    },
+    evening: {
+      title: "You write, SunWriter takes care of the rest",
+      items: {
+        autosave: { title: "Autosave", body: "Your words save themselves as you type." },
+        trash: { title: "Trash", body: "Chapters and scenes you delete wait 7 days in the trash." },
+        private: { title: "Privacy", body: "Only you can see your manuscripts." },
+        twoStep: { title: "Two-step verification", body: "Add it to your account if you want it." },
+        export: { title: "Export to Word or PDF", body: "Download your book whenever you like." },
+        search: { title: "Search", body: "Find a word or a phrase across the entire book." },
+      },
+    },
+    night: {
+      title: "Your story is waiting",
+    },
+    shots: {
+      editorAlt: "The SunWriter editor with the sample book: chapters and scenes on the left, the page in the middle and the character and place cards on the right.",
+      cardsAlt: "The editor with a character card open, the scenes it appears in and its mentions highlighted in the text.",
+    },
+    footer: {
+      about: "About",
+      aboutBody: "SunWriter is a web app for writing novels, with your manuscript, characters and places in one spot.",
+      terms: "Terms",
+      privacy: "Privacy",
+      cookies: "Cookies",
+      contact: "Contact",
+    },
+    ogAlt: "SunWriter: a quiet place to write your story.",
   },
   auth: {
     errorSummaryTitle: "We couldn't continue",
@@ -521,6 +589,8 @@ export const en: Dictionary = {
     back: "Projects",
     nameLabel: "Name",
     emailLabel: "Email",
+    paletteTitle: "Style",
+    paletteBody: "The app's colors and typefaces. Saved to your account.",
     mfaTitle: "Two-step verification (2FA)",
     statusOn: "On",
     statusOff: "Not turned on",

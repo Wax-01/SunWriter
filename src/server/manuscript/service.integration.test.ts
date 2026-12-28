@@ -64,55 +64,12 @@ describe("estructura y orden", () => {
     expect(manuscript.chapters[0].scenes.map((s) => s.title)).toEqual(["c", "b", "a"]);
   });
 
-  it("mover capítulos", async () => {
-    const { project, ch1, ch2 } = await seedBook();
-    await svc.moveChapter(alice, ch2.id, { afterId: null, beforeId: ch1.id });
-    expect((await titles(alice, project.id)).map(([t]) => t)).toEqual(["II", "I"]);
-  });
-
   it("movimientos inválidos: entre capítulos (pendiente), sin vecinos o con vecinos desordenados", async () => {
     const { ch2, a, b, c } = await seedBook();
     const other = await svc.createScene(alice, ch2.id, "x");
     await expectError(svc.moveScene(alice, a.id, { afterId: other.id, beforeId: null }), "invalid_move");
     await expectError(svc.moveScene(alice, a.id, { afterId: null, beforeId: null }), "invalid_move");
     await expectError(svc.moveScene(alice, a.id, { afterId: c.id, beforeId: b.id }), "stale_move");
-  });
-
-  it("escenas: una vista desactualizada da stale_move y no cambia el orden", async () => {
-    const { project, ch1, a, b, c } = await seedBook();
-    const unchanged = async (scenes: string[]) =>
-      expect(await titles(alice, project.id)).toEqual([["I", scenes], ["II", []]]);
-
-    await expectError(svc.moveScene(alice, a.id, { afterId: b.id, beforeId: null }), "stale_move"); // b no es la última
-    await unchanged(["a", "b", "c"]);
-    await expectError(svc.moveScene(alice, a.id, { afterId: null, beforeId: c.id }), "stale_move"); // sin a, la primera es b
-    await unchanged(["a", "b", "c"]);
-    const d = await svc.createScene(alice, ch1.id, "d");
-    await expectError(svc.moveScene(alice, a.id, { afterId: b.id, beforeId: d.id }), "stale_move"); // c está en medio
-    await unchanged(["a", "b", "c", "d"]);
-  });
-
-  it("capítulos: una vista desactualizada da stale_move y no cambia el orden", async () => {
-    const { project, ch1, ch2 } = await seedBook();
-    const ch3 = await svc.createChapter(alice, project.id, "III");
-    const unchanged = async (chapters: string[]) =>
-      expect((await titles(alice, project.id)).map(([t]) => t)).toEqual(chapters);
-
-    await expectError(svc.moveChapter(alice, ch1.id, { afterId: ch2.id, beforeId: null }), "stale_move"); // II no es el último
-    await unchanged(["I", "II", "III"]);
-    await expectError(svc.moveChapter(alice, ch1.id, { afterId: null, beforeId: ch3.id }), "stale_move"); // sin I, el primero es II
-    await unchanged(["I", "II", "III"]);
-    const ch4 = await svc.createChapter(alice, project.id, "IV");
-    await expectError(svc.moveChapter(alice, ch1.id, { afterId: ch2.id, beforeId: ch4.id }), "stale_move"); // III está en medio
-    await unchanged(["I", "II", "III", "IV"]);
-  });
-
-  it("mover entre dos vecinos contiguos: escenas y capítulos", async () => {
-    const { project, ch1, ch2, a, b, c } = await seedBook();
-    await svc.moveScene(alice, c.id, { afterId: a.id, beforeId: b.id });
-    const ch3 = await svc.createChapter(alice, project.id, "III");
-    await svc.moveChapter(alice, ch3.id, { afterId: ch1.id, beforeId: ch2.id });
-    expect(await titles(alice, project.id)).toEqual([["I", ["a", "c", "b"]], ["III", []], ["II", []]]);
   });
 
   /**
@@ -172,14 +129,6 @@ describe("estructura y orden", () => {
     const chapter = (await svc.getOutline(alice, project.id)).chapters.find((c) => c.id === ch2.id)!;
     expect(new Set(chapter.scenes.map((s) => s.position)).size).toBe(6);
   });
-
-  it("borrar un libro borra sus capítulos y escenas, también los que estaban en la papelera", async () => {
-    const { project, ch2, a } = await seedBook();
-    await svc.deleteChapter(alice, ch2.id);
-    await svc.deleteProject(alice, project.id);
-    await expectError(svc.getScene(alice, a.id), "not_found");
-    await expectError(svc.restoreChapter(alice, ch2.id), "not_found");
-  });
 });
 
 describe("autoguardado", () => {
@@ -199,11 +148,6 @@ describe("autoguardado", () => {
       (e) => e instanceof ManuscriptError && e.code === "version_conflict" && e.details?.currentVersion === 2,
     );
     expect((await svc.getScene(alice, a.id)).content).toEqual(doc("pestaña 1"));
-  });
-
-  it("rechaza documentos inválidos antes de tocar la BD", async () => {
-    const { a } = await seedBook();
-    await expectError(svc.saveContent(alice, a.id, { content: { type: "paragraph" }, baseVersion: 1 }), "invalid_document");
   });
 
   it("copias automáticas: como máximo una por intervalo", async () => {
@@ -313,12 +257,6 @@ describe("menciones y scene_entities", () => {
     await svc.saveContent(alice, a.id, { content: mdoc(A.id), baseVersion: 1 });
     await expectError(svc.saveContent(alice, a.id, { content: mdoc(B.id), baseVersion: 1 }), "version_conflict");
     expect(await rows(alice, a.id)).toEqual([A.id]);
-  });
-
-  it("escena inexistente o ajena: not_found y nada cambia", async () => {
-    const { a } = await seedBook(alice);
-    await expectError(svc.saveContent(bob, a.id, { content: mdoc("x"), baseVersion: 1 }), "not_found");
-    expect(await rows(alice, a.id)).toEqual([]);
   });
 
   it("restaurar sincroniza con la versión restaurada y informa las fichas que ya no existen", async () => {

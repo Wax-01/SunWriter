@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { saveTemplateSchema } from "../../server/entities/schemas";
 import type { Template } from "./client";
 import {
-  addField, changeField, isDirty, MAX_FIELDS, moveField, rebaseTemplate, removeField, saveTemplateDraft, toDraft, toPayload,
+  addField, changeField, isDirty, MAX_FIELDS, MAX_LABEL, moveField, rebaseTemplate, removeField, saveTemplateDraft, toDraft, toPayload,
   validate, type DraftField,
 } from "./template-draft";
 
@@ -39,6 +40,16 @@ describe("borrador de plantilla", () => {
     let fields: DraftField[] = [];
     for (let i = 0; i <= MAX_FIELDS; i++) fields = addField(fields, String(i));
     expect(fields).toHaveLength(50);
+  });
+
+  it("el servidor admite exactamente los topes del cliente", () => {
+    const accepts = (labels: string[]) =>
+      saveTemplateSchema.safeParse({ baseVersion: 0, fields: labels.map((label) => ({ label, type: "text" })) }).success;
+    const names = (count: number) => Array.from({ length: count }, (_, i) => `Campo ${i}`);
+    expect(accepts(names(MAX_FIELDS))).toBe(true);
+    expect(accepts(names(MAX_FIELDS + 1))).toBe(false);
+    expect(accepts(["x".repeat(MAX_LABEL)])).toBe(true);
+    expect(accepts(["x".repeat(MAX_LABEL + 1)])).toBe(false);
   });
 });
 

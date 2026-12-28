@@ -52,7 +52,7 @@ export function SearchPanel({ search, dict, errors, inputRef, onBack, onOpen }: 
         <ArrowLeft aria-hidden="true" size={16} />
         {t.back}
       </button>
-      <h2 className="text-lg font-semibold">{t.title}</h2>
+      <h2 className="heading-title text-lg font-semibold">{t.title}</h2>
       <form
         role="search"
         onSubmit={(event) => {

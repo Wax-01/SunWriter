@@ -1,7 +1,9 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, scryptSync } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { base32Decode } from "./base32";
+import { needsRehash } from "./password";
+import { upsertPendingMfa } from "./repository";
 import { parseKeyring } from "./secret-box";
 import { AuthError, createAuthService, type AuthService } from "./service";
 import { hotp, timeStep } from "./totp";
@@ -41,14 +43,52 @@ async function expectAuthError(p: Promise<unknown>, code: AuthError["code"]) {
   await expect(p).rejects.toSatisfy((e) => e instanceof AuthError && e.code === code);
 }
 
-/** Usuario con 2FA activo; devuelve su secreto y códigos de respaldo. */
+/** Usuario con 2FA activo; devuelve su secreto, sus códigos de respaldo y la sesión completa con la que lo activó. */
 async function userWithMfa(auth: AuthService) {
   const email = newEmail();
   const { session } = await auth.register({ email, name: "Autora", password: PASSWORD, ip: IP });
   const { secret } = await auth.startEnrollment(session.token);
   const { backupCodes } = await auth.activateEnrollment(session.token, codeFor(secret));
   tick(); // el código de activación ya se usó; el siguiente login necesita uno nuevo
-  return { email, secret, backupCodes };
+  return { email, secret, backupCodes, token: session.token };
+}
+
+const mfaRow = async (email: string) => {
+  const [row] = await owner<{ user_id: string; sealed: string; status: string; step: string | null }[]>`
+    SELECT m.user_id, m.totp_secret_sealed AS sealed, m.status, m.last_used_step AS step
+    FROM sunwriter.mfa_configs m JOIN sunwriter.users u ON u.id = m.user_id WHERE u.email = ${email}`;
+  return row;
+};
+
+/** Espera a que haya `n` consultas paradas en un bloqueo: así el orden de la prueba no depende del azar. */
+async function waitForBlocked(n: number) {
+  for (let i = 0; i < 50; i++) {
+    const [{ count }] = await owner<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    if (count >= n) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`No llegaron a esperar ${n} consultas`);
+}
+
+/** Retiene las filas que bloquee `lock` hasta que todo lo que lanza `start` esté esperando por ellas. */
+async function raceOnLock<T>(lock: (tx: postgres.TransactionSql) => PromiseLike<unknown>, start: () => Promise<T>[]) {
+  let settled: Promise<PromiseSettledResult<T>[]> | undefined;
+  await owner.begin(async (tx) => {
+    await lock(tx);
+    const pending = start();
+    settled = Promise.allSettled(pending);
+    await waitForBlocked(pending.length);
+  });
+  return settled!;
+}
+
+/** De dos peticiones simultáneas, una entra y la otra falla con `code`. */
+function expectSingleWinner(results: PromiseSettledResult<{ stage: string }>[], code: AuthError["code"]) {
+  const won = results.flatMap((r) => (r.status === "fulfilled" ? [r.value.stage] : []));
+  const lost = results.flatMap((r) => (r.status === "rejected" ? [(r.reason as AuthError).code] : []));
+  expect({ won, lost }).toEqual({ won: ["full"], lost: [code] });
 }
 
 describe("registro y login", () => {
@@ -93,6 +133,22 @@ describe("registro y login", () => {
     expect(tokens.map((t) => t.token_hash)).not.toContain(session.token);
   });
 
+  it("al ingresar, un hash con parámetros antiguos se guarda con los actuales y la contraseña sigue sirviendo", async () => {
+    const auth = service();
+    const email = newEmail();
+    const { user } = await auth.register({ email, name: "A", password: PASSWORD, ip: IP });
+    const salt = randomBytes(16);
+    const key = scryptSync(PASSWORD.normalize("NFKC"), salt, 32, { N: 2 ** 14, r: 8, p: 1 });
+    const old = `scrypt$${2 ** 14}$8$1$${salt.toString("base64url")}$${key.toString("base64url")}`;
+    await owner`UPDATE sunwriter.users SET password_hash = ${old} WHERE id = ${user.id}`;
+
+    await auth.login({ email, password: PASSWORD, ip: IP });
+    const [{ password_hash }] = await owner<{ password_hash: string }[]>`
+      SELECT password_hash FROM sunwriter.users WHERE id = ${user.id}`;
+    expect(needsRehash(password_hash)).toBe(false);
+    expect((await auth.login({ email, password: PASSWORD, ip: IP })).session.stage).toBe("full");
+  });
+
   it("cerrar sesión invalida el token", async () => {
     const auth = service();
     const { session } = await auth.register({ email: newEmail(), name: "A", password: PASSWORD, ip: IP });
@@ -132,12 +188,40 @@ describe("2FA: aprovisionamiento", () => {
     expect((await auth.login({ email, password: PASSWORD, ip: IP })).session.stage).toBe("full");
   });
 
-  it("un 2FA activo no se puede re-aprovisionar", async () => {
+  it("con 2FA activo, una sesión intermedia no permite re-aprovisionar: falta el segundo factor", async () => {
     const auth = service();
     const { email } = await userWithMfa(auth);
     const pending = await auth.login({ email, password: PASSWORD, ip: IP });
     // Con sesión mfa_pending ni siquiera se llega: falta el segundo factor.
     await expectAuthError(auth.startEnrollment(pending.session.token), "mfa_required");
+  });
+
+  it("con 2FA activo, una sesión completa tampoco: mfa_already_active y el secreto no cambia", async () => {
+    const auth = service();
+    const { email, token } = await userWithMfa(auth);
+    const before = await mfaRow(email);
+    await expectAuthError(auth.startEnrollment(token), "mfa_already_active");
+    expect(await mfaRow(email)).toEqual(before);
+  });
+
+  it("la escritura en SQL no reemplaza un 2FA activo, aunque se llame directamente", async () => {
+    const { email } = await userWithMfa(service());
+    const before = await mfaRow(email);
+    expect(await upsertPendingMfa(sql, before.user_id, "v1.otro-secreto")).toBe(false);
+    expect(await mfaRow(email)).toEqual(before);
+  });
+
+  it("verificar o activar sin el paso previo da mfa_not_pending", async () => {
+    const auth = service();
+    const { session } = await auth.register({ email: newEmail(), name: "A", password: PASSWORD, ip: IP });
+    await expectAuthError(auth.verifySecondFactor(session.token, "totp", "000000"), "mfa_not_pending");
+    await expectAuthError(auth.activateEnrollment(session.token, "000000"), "mfa_not_pending"); // sin haber pedido el QR
+  });
+
+  it("desactivar sin 2FA da mfa_not_active", async () => {
+    const auth = service();
+    const { session } = await auth.register({ email: newEmail(), name: "A", password: PASSWORD, ip: IP });
+    await expectAuthError(auth.disableMfa(session.token, PASSWORD), "mfa_not_active");
   });
 
   it("el secreto TOTP queda cifrado y atado al usuario; los códigos de respaldo, hasheados", async () => {
@@ -197,6 +281,44 @@ describe("2FA: login en dos pasos (step-up)", () => {
     expect((await auth.verifySecondFactor(a.session.token, "backup", backupCodes[0].toLowerCase())).stage).toBe("full");
     const b = await auth.login({ email, password: PASSWORD, ip: IP });
     await expectAuthError(auth.verifySecondFactor(b.session.token, "backup", backupCodes[0]), "invalid_code");
+  });
+
+  it("dos verificaciones simultáneas del mismo código TOTP: solo una entra", async () => {
+    const auth = service();
+    const { email, secret } = await userWithMfa(auth);
+    const a = await auth.login({ email, password: PASSWORD, ip: IP });
+    const b = await auth.login({ email, password: PASSWORD, ip: IP });
+    const { user_id } = await mfaRow(email);
+    const code = codeFor(secret);
+    const results = await raceOnLock(
+      (tx) => tx`SELECT 1 FROM sunwriter.mfa_configs WHERE user_id = ${user_id} FOR UPDATE`,
+      () => [a, b].map((p) => auth.verifySecondFactor(p.session.token, "totp", code)),
+    );
+    expectSingleWinner(results, "code_reused");
+  });
+
+  it("dos usos simultáneos del mismo código de respaldo: solo uno entra", async () => {
+    const auth = service();
+    const { email, backupCodes } = await userWithMfa(auth);
+    const a = await auth.login({ email, password: PASSWORD, ip: IP });
+    const b = await auth.login({ email, password: PASSWORD, ip: IP });
+    const { user_id } = await mfaRow(email);
+    const results = await raceOnLock(
+      (tx) => tx`SELECT 1 FROM sunwriter.backup_codes WHERE user_id = ${user_id} FOR UPDATE`,
+      () => [a, b].map((p) => auth.verifySecondFactor(p.session.token, "backup", backupCodes[0])),
+    );
+    expectSingleWinner(results, "invalid_code");
+  });
+
+  it("la sesión intermedia dura 5 minutos y, vencida, no acepta ni el código correcto", async () => {
+    const auth = service();
+    const { email, secret } = await userWithMfa(auth);
+    const { session } = await auth.login({ email, password: PASSWORD, ip: IP });
+    expect(session.expiresAt.getTime() - clock).toBe(5 * 60 * 1000);
+    const { user_id } = await mfaRow(email);
+    await owner`UPDATE sunwriter.sessions SET expires_at = now() - interval '1 second'
+      WHERE user_id = ${user_id} AND stage = 'mfa_pending'`;
+    await expectAuthError(auth.verifySecondFactor(session.token, "totp", codeFor(secret)), "unauthenticated");
   });
 
   it("tras 5 intentos fallidos la sesión intermedia se invalida", async () => {
@@ -261,6 +383,19 @@ describe("límite de intentos", () => {
     );
     expect((await auth.login({ email, password: PASSWORD, ip: freshIp() })).session.stage).toBe("full");
   });
+
+  it("los fallos de un email desde IP distintas bloquean ese email, pero no otro", async () => {
+    const auth = service({ limits: { loginEmail: { max: 2, windowSeconds: 900 } } });
+    const email = newEmail();
+    const other = newEmail();
+    await auth.register({ email, name: "A", password: PASSWORD, ip: freshIp() });
+    await auth.register({ email: other, name: "B", password: PASSWORD, ip: freshIp() });
+    for (let i = 0; i < 2; i++) {
+      await expectAuthError(auth.login({ email, password: "mala", ip: freshIp() }), "invalid_credentials");
+    }
+    await expectAuthError(auth.login({ email, password: PASSWORD, ip: freshIp() }), "rate_limited");
+    expect((await auth.login({ email: other, password: PASSWORD, ip: freshIp() })).session.stage).toBe("full");
+  }, 15_000);
 
   it("los logins correctos no consumen el límite", async () => {
     const auth = service({ limits: { loginIpEmail: { max: 2, windowSeconds: 900 } } });

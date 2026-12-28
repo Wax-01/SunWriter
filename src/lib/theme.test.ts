@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { isThemeChoice, parseThemeCookie, themeInitScript } from "./theme";
+import { isThemeChoice, parseThemeCookie, themeInitScript, toggledTheme } from "./theme";
 
 describe("tema", () => {
+  it("al alternar da el contrario de lo que se ve: sin elección manda el sistema", () => {
+    expect(toggledTheme("system", false)).toBe("dark");
+    expect(toggledTheme("system", true)).toBe("light");
+    expect(toggledTheme("light", true)).toBe("dark");
+    expect(toggledTheme("dark", false)).toBe("light");
+  });
+
   it("lee light y dark de la cookie y, sin cookie válida, system", () => {
     expect(parseThemeCookie("sw_theme=dark")).toBe("dark");
     expect(parseThemeCookie("a=1; sw_theme=light; b=2")).toBe("light");

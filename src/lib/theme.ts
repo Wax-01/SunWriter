@@ -15,6 +15,12 @@ export function parseThemeCookie(cookie: string): ThemeChoice {
   return m ? (m[1] as ThemeChoice) : "system";
 }
 
+/** El tema contrario al que se está viendo. Sin elección, lo que se ve es lo que diga el sistema. */
+export function toggledTheme(choice: ThemeChoice, systemDark: boolean): "light" | "dark" {
+  const dark = choice === "system" ? systemDark : choice === "dark";
+  return dark ? "light" : "dark";
+}
+
 /** Script que pone `data-theme` en <html> antes de pintar. Sin cookie, no hace nada y manda el sistema. */
 export const themeInitScript = `(function(){try{var m=document.cookie.match(/(?:^|; )${themeCookieName}=(light|dark)(?:;|$)/);if(m)document.documentElement.setAttribute("data-theme",m[1]);}catch(e){}})();`;
 

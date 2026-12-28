@@ -29,7 +29,7 @@ async function Entities({ params }: { params: Promise<{ projectId: string }> }) 
       <Link href={`/${lang}/projects`} className="self-start rounded-control text-accent underline underline-offset-4">
         {t.backToProjects}
       </Link>
-      <h1 className="text-xl font-semibold break-words">{fill(t.listTitle, { title: project.title })}</h1>
+      <h1 className="heading-display text-xl font-semibold break-words">{fill(t.listTitle, { title: project.title })}</h1>
       <EntityList key={project.id} lang={lang} projectId={project.id} dict={t} errors={dict.errors} />
     </div>
   );

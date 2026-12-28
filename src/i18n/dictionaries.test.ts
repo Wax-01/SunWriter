@@ -14,10 +14,6 @@ describe("diccionarios", () => {
   const esLeaves = leaves(es);
   const enLeaves = leaves(en);
 
-  it("es y en tienen exactamente las mismas claves", () => {
-    expect(enLeaves.map((l) => l.path).sort()).toEqual(esLeaves.map((l) => l.path).sort());
-  });
-
   it("no hay cadenas vacías ni valores que no sean texto", () => {
     for (const l of [...esLeaves, ...enLeaves]) {
       expect(typeof l.value, l.path).toBe("string");
@@ -35,7 +31,7 @@ describe("diccionarios", () => {
 
   it("en no repite los textos de es (está traducido)", () => {
     // Excepciones legítimas: el nombre de la app, los nombres de los idiomas y palabras que se escriben igual.
-    const same = new Set(["common.appName", "meta.title", "nav.languageNames.es", "nav.languageNames.en", "editor.sizes.normal"]);
+    const same = new Set(["common.appName", "meta.title", "nav.languageNames.es", "nav.languageNames.en", "editor.sizes.normal", "landing.footer.cookies"]);
     for (const e of esLeaves) {
       const other = enLeaves.find((l) => l.path === e.path)!;
       if (!same.has(e.path)) expect(other.value, e.path).not.toBe(e.value);

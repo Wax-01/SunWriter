@@ -81,7 +81,7 @@ export function MentionPicker({ listId, options, active, status, creating, error
       ref={box}
       // El clic no debe quitar el foco ni mover el cursor.
       onMouseDown={(event) => event.preventDefault()}
-      className="fixed top-0 left-0 z-50 flex w-72 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto rounded-control border border-border bg-sheet p-1 text-sm shadow-lg"
+      className="fixed top-0 left-0 z-50 flex w-72 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto rounded-control border border-border bg-sheet p-1 text-sm"
       style={{ visibility: "hidden" }}
     >
       {message && <p className="px-2 py-1.5 text-text-muted">{message}</p>}

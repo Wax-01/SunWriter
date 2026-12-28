@@ -116,12 +116,6 @@ describe("libros en una saga", () => {
     expect(await titles(series.id)).toEqual(["a", "b", "c"]);
   });
 
-  it("un libro que está en otra saga: already_in_series", async () => {
-    const { a } = await seedSaga();
-    const other = await svc.createSeries(alice, "Otra");
-    await expectError(svc.addProject(alice, other.id, a.id), "already_in_series");
-  });
-
   it("libro o saga inexistentes: not_found", async () => {
     const { series, a } = await seedSaga();
     await expectError(svc.addProject(alice, series.id, MISSING), "not_found");

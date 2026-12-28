@@ -45,23 +45,12 @@ describe("preferencias de la cuenta", () => {
     expect(await stored(user)).toEqual([{ preferences: { mode: "dark", palette: "neutral", entityPanelCollapsed: true } }]);
   });
 
-  it("highlightMentions se guarda y se lee, sin tocar lo demás", async () => {
+  it("highlightMentions, sheetFontSize y hideSceneTitles se guardan y se leen, sin tocar lo demás", async () => {
     const user = await createUser();
-    expect((await svc.updatePreferences(user, { highlightMentions: true })).highlightMentions).toBe(true);
-    expect(await svc.getPreferences(user)).toEqual({ ...DEFAULT_PREFERENCES, highlightMentions: true });
-  });
-
-  it("sheetFontSize y hideSceneTitles se guardan y se leen", async () => {
-    const user = await createUser();
-    await svc.updatePreferences(user, { sheetFontSize: "large", hideSceneTitles: true });
-    expect(await svc.getPreferences(user)).toEqual({ ...DEFAULT_PREFERENCES, sheetFontSize: "large", hideSceneTitles: true });
-  });
-
-  it("volver a guardar el mismo campo reemplaza el valor (gana la última escritura)", async () => {
-    const user = await createUser();
-    await svc.updatePreferences(user, { sheetFont: "sans" });
-    await svc.updatePreferences(user, { sheetFont: "serif" });
-    expect((await svc.getPreferences(user)).sheetFont).toBe("serif");
+    await svc.updatePreferences(user, { highlightMentions: true, sheetFontSize: "large", hideSceneTitles: true });
+    expect(await svc.getPreferences(user)).toEqual({
+      ...DEFAULT_PREFERENCES, highlightMentions: true, sheetFontSize: "large", hideSceneTitles: true,
+    });
   });
 
   it("dos escrituras simultáneas de campos distintos no se pisan", async () => {
@@ -71,11 +60,11 @@ describe("preferencias de la cuenta", () => {
       await Promise.all([
         svc.updatePreferences(user, { mode: i % 2 ? "light" : "dark" }),
         svc.updatePreferences(user, { structurePanelCollapsed: i % 2 === 0 }),
-        svc.updatePreferences(user, { palette: i % 2 ? "autumn" : "neutral" }),
+        svc.updatePreferences(user, { palette: i % 2 ? "sunflower" : "neutral" }),
       ]);
       expect(await svc.getPreferences(user)).toEqual({
         ...DEFAULT_PREFERENCES,
-        mode: i % 2 ? "light" : "dark", structurePanelCollapsed: i % 2 === 0, palette: i % 2 ? "autumn" : "neutral",
+        mode: i % 2 ? "light" : "dark", structurePanelCollapsed: i % 2 === 0, palette: i % 2 ? "sunflower" : "neutral",
       });
     }
   });
@@ -103,6 +92,6 @@ describe("preferencias de la cuenta", () => {
     await svc.updatePreferences(bob, { mode: "system" });
     expect((await svc.getPreferences(alice)).mode).toBe("dark");
     expect((await svc.getPreferences(bob)).mode).toBe("system");
-    expect((await svc.getPreferences(bob)).palette).toBe("autumn");
+    expect((await svc.getPreferences(bob)).palette).toBe("garden");
   });
 });

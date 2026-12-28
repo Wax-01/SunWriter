@@ -258,7 +258,7 @@ export function Structure({ outline, openId, editingId, draftTitles, liveWords, 
                   data-row-main
                   tabIndex={-1}
                   onDoubleClick={() => actions.onEdit(chapter.id)}
-                  className="min-w-0 flex-1 rounded-control px-2 text-sm font-semibold break-words"
+                  className="heading-title min-w-0 flex-1 rounded-control px-2 text-sm font-semibold break-words"
                 >
                   {chapterTitle(chapter)}
                 </h2>
@@ -290,7 +290,7 @@ export function Structure({ outline, openId, editingId, draftTitles, liveWords, 
                           data-row-main
                           aria-current={scene.id === openId ? "true" : undefined}
                           onClick={() => actions.onSelect(scene.id)}
-                          className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-control px-2 text-left text-sm hover:bg-sheet active:bg-divider aria-[current=true]:bg-sheet aria-[current=true]:font-semibold aria-[current=true]:underline aria-[current=true]:underline-offset-4"
+                          className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-control px-2 text-left text-sm hover:bg-sheet active:bg-divider aria-[current=true]:bg-selected aria-[current=true]:font-semibold aria-[current=true]:underline aria-[current=true]:underline-offset-4"
                         >
                           <span className="min-w-0 break-words">{sceneTitle(scene)}</span>
                           <span className="shrink-0 text-text-muted">

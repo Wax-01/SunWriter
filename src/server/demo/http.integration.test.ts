@@ -172,7 +172,10 @@ describe("crear una demo", () => {
       const rows = await owner<{ scenes: number; cards: number }[]>`
         SELECT count(DISTINCT m.scene_id)::int AS scenes, count(DISTINCT m.entity_id)::int AS cards
         FROM sunwriter.scene_entities m JOIN sunwriter.scenes s ON s.id = m.scene_id WHERE s.owner_id = ${userId}`;
-      expect(rows[0]).toEqual({ scenes: 6, cards: 5 });
+      expect(rows[0]).toEqual({
+        scenes: content.chapters.flatMap((c) => c.scenes).length,
+        cards: content.characters.length + content.places.length,
+      });
     });
   }
 

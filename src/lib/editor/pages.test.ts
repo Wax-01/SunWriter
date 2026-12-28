@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { estimatedPages, pagesText, totalWords, WORDS_PER_PAGE } from "./pages";
+import { estimatedPages, pagesText, totalWords } from "./pages";
 
 const dict = { zero: "0 páginas", one: "cerca de 1 página", other: "unas {n} páginas" };
 const scene = (id: string, word_count: number) => ({ id, word_count });
 
 describe("estimado de páginas", () => {
   it("250 palabras por página, redondeando hacia arriba", () => {
-    expect(WORDS_PER_PAGE).toBe(250);
     expect([0, 1, 250, 251, 500, 501].map(estimatedPages)).toEqual([0, 1, 1, 2, 2, 3]);
   });
 

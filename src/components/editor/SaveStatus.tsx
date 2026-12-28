@@ -41,7 +41,7 @@ export function SaveStatus({ status, dict }: { status: Status; dict: Dictionary[
     <div
       className={`flex shrink-0 items-center gap-1 rounded-control border px-2 py-1 text-sm font-medium ${bad ? "border-error bg-error-surface" : "border-border bg-sheet"}`}
     >
-      <Icon aria-hidden="true" size={16} className={bad ? "text-error" : "text-accent"} />
+      <Icon aria-hidden="true" size={16} className={bad ? "text-error" : status === "saved" ? "text-success" : "text-text-muted"} />
       {/* En estrecho no cabe: queda el icono, y el texto se sigue anunciando desde la región de abajo. */}
       <span aria-hidden="true" className="max-sm:hidden">
         {dict[status]}

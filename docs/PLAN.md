@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-24 (SW-17: panel de fichas y resaltado por ficha; SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
+> Última actualización: 2026-12-28 (SW-19: landing y estilos Jardín, Girasol, Faro, Atardecer y Neutra; SW-18: criterios para las pruebas; SW-17: panel de fichas y resaltado por ficha; SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
 > PDF; SW-8: editor de escenas; SW-10: demo temporal y mantenimiento periódico)
 
 ## Estado de las decisiones
@@ -30,8 +30,10 @@
 | Editor de escenas (UI) | Escenas seguidas en un solo desplazamiento, con una hoja por capítulo; se edita una a la vez (ADR 0010); estructura del libro y menciones con `@` en la v1. Brief en `.impeccable/surfaces/editor-de-escenas.md` | Decidido |
 | Preferencias del usuario | Modo, paleta, letra y tamaño de letra de la hoja, títulos de escenas ocultos, resaltado de menciones y paneles plegados se guardan **en la cuenta**: tabla `user_preferences` (`jsonb` validado con zod), `GET`/`PATCH /api/me/preferences` y `getCurrentPreferences()` para leerlas en el servidor sin parpadeo. Idioma: en una cookie (SW-6). Backend hecho en SW-7 (ADR 0008); UI de la letra de la hoja y del panel de estructura en SW-8. El modo sigue en la cookie y no se sincroniza | Decidido |
 | Borrar capítulos y escenas | **Papelera de 7 días**: borrado suave (`deleted_at`), restaurar, listar la papelera por libro y limpieza perezosa por usuario. Lo vivo se lee por las vistas `live_chapters` / `live_scenes`. Backend hecho en SW-7 (ADR 0008) y UI en SW-8 (ADR 0010). A quien no vuelve lo limpia el mantenimiento periódico (ADR 0009) | Decidido |
-| Demo para reclutadores | Cuenta propia por visitante con contenido de ejemplo, 24 horas, sin 2FA y sin topes de contenido; 5 por hora y por IP (ADR 0009, SW-10). UI: botón en la portada, aviso de cuenta temporal y demo vencida (ADR 0015, SW-16) | Decidido |
+| Landing y estilo | Landing «Un día de escritura» con «Crear cuenta» como acción principal; estilos Jardín (inicial), Girasol, Faro, Atardecer y Neutra, guardados en la cuenta y en una cookie (ADR 0018, SW-19) | Decidido |
+| Demo para reclutadores | Cuenta propia por visitante con contenido de ejemplo, 24 horas, sin 2FA y sin topes de contenido; 5 por hora y por IP (ADR 0009, SW-10). UI: botón en la landing, aviso de cuenta temporal y demo vencida (ADR 0015, SW-16) | Decidido |
 | Mantenimiento periódico | `GET /api/cron/maintenance` cada hora con Vercel Schedules y `CRON_SECRET`; en local, `npm run maintenance` (ADR 0009, SW-10) | Decidido |
+| Pruebas | Cada caso se prueba en la capa más baja que lo tiene; cada ruta conserva su prueba de aislamiento; lo protegido solo se fusiona o se quita con equivalencia demostrada (ADR 0017, SW-18) | Decidido |
 | Escaleta | Se definirá tras entrevistar a una escritora | **Pendiente** |
 
 ## Autenticación (portada desde MFA)
@@ -113,8 +115,7 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 - Mantenimiento (ADR 0009): al desplegar, poner `CRON_SECRET` en Vercel y comprobar que el schedule dispara (está en
   beta) y que el borrado en cascada funciona en Supabase. Si crecen las cuentas, limpiar la papelera con un rol de
   mantenimiento en vez de recorrerlas una a una.
-- Demo (ADR 0009 y 0015): no tiene 2FA ni topes de contenido. El botón "Probar la demo" está en la portada; hay que
-  moverlo a la landing cuando exista.
+- Demo (ADR 0009 y 0015): no tiene 2FA ni topes de contenido. El botón "Probar la demo" está en la landing (SW-19).
 - Cuenta (ADR 0015): las estadísticas de hábitos de escritura; regenerar los códigos de respaldo (no hay ruta); y
   limitar los intentos de contraseña en `POST /api/auth/2fa/disable`, que hoy no tiene límite (requiere backend).
 - Exportación (ADR 0011, SW-14): la interfaz no tiene todavía dirección visual, y no ve el texto sin guardar de otras
@@ -128,6 +129,10 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
   visual y las pruebas de componentes y de extremo a extremo.
 - Editor (SW-8): faltan pruebas de componentes y de extremo a extremo (Playwright, ticket aparte) y sincronizar el tema
   con la cuenta.
+- Landing (SW-19, ADR 0018): faltan las ilustraciones y el logo. Al desplegar, poner `SITE_URL` y comprobar la vista
+  previa al compartir el enlace (LinkedIn u otra).
+  Quedan además: los vídeos de las funciones; la mini escaleta interactiva, cuyo diseño depende de la entrevista; y las
+  páginas «Acerca de» y legales con su contenido (otro ticket).
 - Panel de fichas (SW-17): pendiente de diseño un color de resaltado por personaje, la jerarquía del panel y sus iconos (ADR 0016).
 - Menciones (SW-9): sin probar en Android, con Pinyin en Mac ni en Firefox (ADR 0010, límites conocidos).
 - Fichas (SW-13): faltan «mover a la saga», la UI de sagas y la dirección visual. El botón «atrás» no avisa de los cambios
@@ -220,6 +225,7 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
 5. **Exportación** *(hecho: ADR 0011, SW-11 y SW-14)*: cola, conversores DOCX/PDF, estado y descarga.
 6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), demo con usuario temporal.
    - *Backend de la demo y del mantenimiento periódico hecho (SW-10, ADR 0009). UI de la demo hecha (SW-16, ADR 0015). Falta configurar el despliegue.*
+   - *Landing y estilos hechos (SW-19, ADR 0018); la URL pública está por decidir.*
 7. **Portafolio:** README (+ resumen en inglés), `docs/enunciado.md`, ADRs en `docs/adr/`, guion del video.
 
 ## Guía para la entrevista con la escritora

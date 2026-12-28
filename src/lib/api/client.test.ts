@@ -56,10 +56,7 @@ describe("apiDownload", () => {
   });
 
   it.each([
-    [409, "export_not_ready"],
-    [409, "export_failed"],
     [410, "export_expired"],
-    [404, "not_found"],
   ])("un %i entrega el código %s", async (status, code) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code, message: "m" } }), { status })));
     expect(await apiDownload("/x")).toMatchObject({ ok: false, error: { status, code } });

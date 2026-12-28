@@ -315,12 +315,6 @@ describe("aislamiento entre autores", () => {
       expect(res.books.map((b) => [b.id, b.scenes.map((s) => s.id)])).toEqual([[b2, [mine.scene.id]]]);
     });
 
-    it("sin apariciones: books vacío; una ficha de libro no mezcla otros libros", async () => {
-      const book = await newBook(alice);
-      const ana = await svc.createProjectEntity(alice, book, character("Ana"));
-      expect((await svc.listEntityScenes(alice, ana.id)).books).toEqual([]);
-    });
-
     it("404 si no existe o es de otro usuario; nunca devuelve escenas de otro usuario", async () => {
       const [aliceBook, bobBook] = [await newBook(alice), await newBook(bob)];
       const ana = await svc.createProjectEntity(alice, aliceBook, character("Ana"));

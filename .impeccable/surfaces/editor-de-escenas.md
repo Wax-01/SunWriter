@@ -1,8 +1,8 @@
 ---
 version: 1
 slug: "editor-de-escenas"
-primary_target: "editor-de-escenas"
-related_targets: []
+primary_target: "src/components/editor/EditorApp.tsx"
+related_targets: ["src/app/[lang]/(editor)/projects/[projectId]/page.tsx"]
 ---
 
 # Editor de escenas
@@ -24,10 +24,10 @@ Editorial moderno, con la escritura entendida como arte. Referencias locales en 
 
 - **Barra superior, de NOISEFRACTURE:** una sola línea. A la izquierda el título del libro; las secciones en texto, en mayúsculas y sin cajas; una única línea fina debajo de toda la barra. Como mucho un elemento destacado, que aquí es el estado de guardado.
 - **Dos voces tipográficas, de NOISEFRACTURE:** grotesca alta y condensada en mayúsculas para la barra, los capítulos y los títulos; sans pequeña para los metadatos, con etiquetas como "Capítulo 03 / Escena 2". La letra del texto de la hoja es aparte y la elige quien escribe.
-- **Color, de Kanso:** paleta otoñal como tema inicial, con hueso o papel, madera y espresso, ámbar como luz y acento, y musgo como secundario. **No** la paleta neutra de NOISEFRACTURE.
-- **Hoja tranquila, entorno vivo:** la hoja es papel claro. Lo que la rodea (fondo, paneles laterales, barra) lleva el color y algo de textura pintada del tema. La madera es color y textura, no una foto.
-- **Claro por defecto, con versión oscura:** en el modo oscuro, el entorno pasa a madera y espresso con luz ámbar.
-- **Ilustración:** dibujo de línea de tinta con color plano (Referencia Dibujo) para iconos, notas y estados vacíos. La pintura de acuarela con tinta (Girasol) queda para la landing y la marca, fuera de esta pantalla.
+- **Color (cambiado por el usuario el 2026-12-28):** tema inicial Jardín, con verdes pálidos alrededor de una hoja blanca y verde planta como acento; en oscuro, negro con resaltados verdes. Ni madera ni ámbar como acento. Los valores y los demás temas (Girasol, Faro, Atardecer y Neutra) están en `DESIGN.md`.
+- **Hoja tranquila, entorno vivo:** la hoja es blanca. Lo que la rodea (fondo, paneles laterales, barra) lleva el color del tema.
+- **Claro por defecto, con versión oscura:** en el modo oscuro, el entorno pasa a negro y la hoja también se oscurece.
+- **Ilustración:** dibujo de línea de tinta con color plano (Referencia Dibujo) para iconos, notas y estados vacíos. La pintura de acuarela con tinta queda para la landing y la marca, fuera de esta pantalla.
 - **Lo que hay que evitar:** el aspecto retro de Scrivener y las funciones planas sin jerarquía; la versión genérica de este estilo (fondo crema, serifa grande y acento terracota).
 
 ## Alcance de la v1
@@ -62,7 +62,7 @@ Editorial moderno, con la escritura entendida como arte. Referencias locales en 
 
 ## Restricciones
 
-- Interfaz en español e inglés; WCAG 2.2 AA. El ámbar sobre madera oscura tiene que pasar el contraste, en especial en el modo oscuro.
+- Interfaz en español e inglés; WCAG 2.2 AA. Cada tema tiene que pasar el contraste en claro y en oscuro.
 - APIs existentes:
   - `GET /api/projects/[id]` para la estructura, con `word_count`;
   - `PUT /api/scenes/[id]/content` para el autoguardado, que devuelve `wordCount`;
@@ -76,6 +76,6 @@ Editorial moderno, con la escritura entendida como arte. Referencias locales en 
 ## Decisiones abiertas
 
 - Cuánto dura el plazo para deshacer un borrado.
-- Qué letras de lectura se ofrecen para la hoja, y cuál va por defecto.
+- Confirmar las letras de lectura de la hoja: la propuesta es Literata por defecto y Sofia Sans como alternativa.
 - Qué herramienta crea las ilustraciones (está decidido usar una herramienta, falta elegirla).
 - Qué secciones aparecen en la barra superior en la v1. Solo puede haber secciones de funciones que ya existan.

@@ -38,12 +38,29 @@ Las sagas y la escaleta existen o están previstas, pero el usuario no las eligi
 
 ## Capabilities and Constraints
 
-Estado al 2026-12-18. La fuente de verdad es `docs/PLAN.md`; las decisiones técnicas están en `docs/adr/`.
+Estado al 2026-12-24. La fuente de verdad es `docs/PLAN.md`; las decisiones técnicas están en `docs/adr/`.
 
-- **Hecho (backend, sin UI):** cuentas con autenticación propia y 2FA TOTP opcional con códigos de respaldo; proyectos, capítulos y escenas con orden, autoguardado con bloqueo optimista e historial de versiones; sagas (carpetas de libros ordenados que comparten fichas); fichas de personaje y de lugar con plantilla de campos propia de cada autor.
-- **Pendiente:** el editor TipTap y toda la interfaz; las menciones con `@` y la sincronización `scene_entities`; la búsqueda por texto de apariciones; la escaleta (después de la entrevista); la exportación DOCX/PDF mediante una cola de trabajos; el despliegue.
+- **Hecho, con interfaz:**
+  - **Cuentas:** autenticación propia, página de cuenta y 2FA TOTP opcional, con códigos de respaldo e ingreso en dos pasos.
+  - **Demo temporal:** dura 24 horas, no pide registro y trae un libro de ejemplo.
+  - **Biblioteca de proyectos:** desplegable, con los capítulos y las fichas de cada libro.
+  - **Editor de escenas (TipTap):** autoguardado con bloqueo optimista, copia local del texto sin guardar y papelera de 7 días.
+  - **Menciones:** se insertan con `@`; el panel de fichas va por secciones (personajes y lugares) y el resaltado se puede activar por ficha.
+  - **Fichas de personaje y de lugar:** con plantilla de campos propia de cada autor y la lista de escenas donde aparece cada una.
+  - **Búsqueda por texto:** en el libro o en la saga, sin distinguir tildes ni mayúsculas.
+  - **Exportación del libro:** a Word (DOCX) y PDF.
+  - **Landing:** «Un día de escritura», en español e inglés, todavía sin ilustraciones.
+  - **Preferencias guardadas en la cuenta:** tema, paleta, letra y tamaño de la hoja, y paneles plegados. La paleta se elige entre Jardín (inicial), Girasol, Faro, Atardecer y Neutra.
+- **Hecho solo en el backend:**
+  - sagas (carpetas de libros ordenados que comparten fichas);
+  - historial de versiones de las escenas.
+- **Pendiente:**
+  - la escaleta (después de la entrevista);
+  - las pantallas de sagas y del historial;
+  - las ilustraciones;
+  - el despliegue.
 - **Idioma de la interfaz:** español e inglés desde el inicio.
-- **Personalizable por quien escribe:** la distribución de la ventana (paneles y su disposición) y la paleta de color, con varias paletas para elegir. Los detalles se definen función a función.
+- **Personalizable por quien escribe:** la distribución de la ventana (paneles y su disposición) y la paleta de color. El tema inicial es **Jardín**, verde en claro y negro con resaltados verdes en oscuro; también se ofrecen **Girasol**, **Faro**, **Atardecer** y **Neutra**, cada uno en claro y oscuro. Los detalles se definen función a función.
 - **Restricciones técnicas:** Vercel en el plan gratuito y Supabase solo como base de datos Postgres. No hay recuperación de contraseña ni verificación de correo, porque requerirían enviar emails.
 - **Terminología:** proyecto (= libro), capítulo, escena, saga, ficha (personaje o lugar), plantilla, mención, escaleta.
 - **Sin decidir:** los campos y las relaciones de la ficha de lugar; los alias o apodos; si las sagas son de un nivel o anidadas; qué pasa con las fichas de saga al borrar la saga; cuántas versiones del historial conservar; el diseño completo de la escaleta.
@@ -53,14 +70,21 @@ Estado al 2026-12-18. La fuente de verdad es `docs/PLAN.md`; las decisiones téc
 - Nombre: **SunWriter**.
 - **La escritura es arte.** La marca es artística y viva, no la de una herramienta de oficina. La landing puede ser muy expresiva; la app, viva pero al servicio del texto.
 - **Lo contrario de Scrivener:** nada de aspecto retro, y nada de muchas funciones que se ven igual de planas, sin jerarquía, y que no explican para qué sirven.
-- Todavía no hay logo, voz de marca ni activos visuales; los SVG de `public/` son los de ejemplo de Next.js. La dirección visual la decide el autor del proyecto.
+- **Identidad (decidida el 2026-12-28):** el verde de las plantas, en la landing y en el estilo inicial de la app.
+- **Dirección visual (decidida el 2026-12-24):** la inspiración de las ilustraciones y del estilo Girasol es la portada de *El idioma de los girasoles*, con naranjas de atardecer, amarillo claro y azul; de la contraportada vienen el mar pálido y el faro blanco y rojo. El ámbar no es color de acento. Los valores y las reglas están en `DESIGN.md`.
+- **El dibujo es parte del estilo:** tinta con color plano en las ilustraciones y los detalles pequeños de la app. La hoja y los controles quedan limpios.
+- **El marrón no va en el editor:** resulta demasiado fuerte para escribir. Queda como posibilidad para la landing.
+- **Mensaje principal (landing):** un lugar tranquilo y sencillo para escribir, con todo lo necesario, que apoya al autor mientras crea su obra. La landing invita sobre todo a crear una cuenta.
+- Todavía no hay logo definitivo, voz de marca ni ilustraciones. Existen pruebas de concepto del logo, pero el icono de la aplicación va a cambiar. La dirección visual la decide el autor del proyecto.
 - Las referencias visuales de terceros viven en `Referencia/`, ignorada por git: sirven de inspiración y nunca se incluyen en el producto.
 
 ## Evidence on Hand
 
-- Documentación técnica real: `docs/PLAN.md` y los ADR de `docs/adr/` (0001–0005).
-- Pruebas automáticas del backend, incluidas las pruebas de aislamiento RLS y los vectores TOTP del RFC 6238.
-- **No hay** usuarios, testimonios, métricas de uso, capturas ni resultados de la entrevista. No deben inventarse.
+- Documentación técnica real: `docs/PLAN.md` y los ADR de `docs/adr/` (0001–0016 y 0018).
+- Pruebas automáticas unitarias y de integración, incluidas las pruebas de aislamiento RLS y los vectores TOTP del RFC 6238.
+- La app y la demo funcionan en local; todavía no están desplegadas.
+- Capturas reales de la app con el libro de la demo, en español e inglés (`public/landing/`).
+- **No hay** usuarios, testimonios, métricas de uso ni resultados de la entrevista. No deben inventarse.
 
 ## Product Principles
 
