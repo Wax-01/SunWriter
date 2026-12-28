@@ -2,9 +2,10 @@
 // valores por defecto; agregar una paleta o una letra es agregar un valor a su lista, sin migración (ADR 0008).
 // El idioma de la interfaz no es una preferencia de la cuenta: va en una cookie.
 import { z } from "zod";
+import { defaultPalette, palettes } from "../../lib/palette";
 
 export const MODES = ["light", "dark", "system"] as const;
-export const PALETTES = ["autumn", "neutral"] as const;
+export const PALETTES = palettes;
 export const SHEET_FONTS = ["serif", "sans"] as const;
 export const SHEET_FONT_SIZES = ["small", "normal", "large", "xlarge"] as const;
 
@@ -24,7 +25,7 @@ export type Preferences = {
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   mode: "light",
-  palette: "autumn",
+  palette: defaultPalette,
   sheetFont: "serif",
   structurePanelCollapsed: false,
   entityPanelCollapsed: false,

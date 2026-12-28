@@ -24,7 +24,7 @@ export function DemoNotice({ lang, userId, expiresAt, dict }: DemoNoticeProps) {
 
   return (
     <p className="flex items-start gap-2 text-sm text-text">
-      <Info aria-hidden="true" weight="regular" size={18} className="mt-px shrink-0 text-accent" />
+      <Info aria-hidden="true" weight="regular" size={18} className="mt-px shrink-0 text-text-muted" />
       <span>
         <time dateTime={expiresAt}>{fill(dict.notice, { when })}</time>{" "}
         <Link href={`/${lang}/register`} className="inline-block min-h-6 font-medium text-accent underline underline-offset-4">

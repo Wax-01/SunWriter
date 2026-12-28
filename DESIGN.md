@@ -1,55 +1,55 @@
 ---
 name: SunWriter
-description: Luz de girasol alrededor de una hoja blanca, con azul de mar para actuar.
+description: Verde de plantas alrededor de una hoja blanca; de noche, negro con resaltados verdes.
 colors:
-  surface: "#fff3dc"
-  desk: "#fbdda8"
+  surface: "#eff5ee"
+  desk: "#d5e6d1"
   sheet: "#ffffff"
-  text: "#26221f"
-  text-muted: "#5d5046"
-  border: "#806a55"
-  divider: "#eed5a8"
-  accent: "#1f5e8c"
-  accent-hover: "#194d73"
-  accent-active: "#133d5c"
+  text: "#13231a"
+  text-muted: "#34483b"
+  border: "#4f6656"
+  divider: "#c4d8c0"
+  accent: "#187a3c"
+  accent-hover: "#126230"
+  accent-active: "#0d4b24"
   on-accent: "#ffffff"
-  focus: "#26221f"
-  selected: "#fbcf6b"
-  mention-surface: "#fde6b0"
+  focus: "#13231a"
+  selected: "#b9dfa4"
+  mention-surface: "#dff0cc"
   error: "#b3261e"
   error-surface: "#fdecea"
-  success: "#2f6240"
-  success-surface: "#e8f3ea"
-  disabled-surface: "#ece6dc"
-  disabled-text: "#625a50"
-  skeleton: "#eed5a8"
-  selection: "#bcdaf0"
-  selection-text: "#26221f"
-  caret: "#1f5e8c"
-  dark-surface: "#17242f"
-  dark-desk: "#0f1922"
-  dark-sheet: "#1d2d3a"
-  dark-text: "#eeebe4"
-  dark-text-muted: "#b4c0c9"
-  dark-border: "#7f93a2"
-  dark-divider: "#2e4252"
-  dark-accent: "#93c5e8"
-  dark-accent-hover: "#aed4ef"
-  dark-accent-active: "#c8e2f5"
-  dark-on-accent: "#10222f"
-  dark-focus: "#eeebe4"
-  dark-selected: "#31506a"
-  dark-mention-surface: "#544a2c"
-  dark-error: "#ffa299"
+  success: "#1a5f58"
+  success-surface: "#e0f1ee"
+  disabled-surface: "#e1e8df"
+  disabled-text: "#4f5a51"
+  skeleton: "#c4d8c0"
+  selection: "#b4dcbc"
+  selection-text: "#13231a"
+  caret: "#187a3c"
+  dark-surface: "#141414"
+  dark-desk: "#0a0a0a"
+  dark-sheet: "#1c1e1c"
+  dark-text: "#f0f5ef"
+  dark-text-muted: "#bcc4bc"
+  dark-border: "#838c84"
+  dark-divider: "#343834"
+  dark-accent: "#7fd46b"
+  dark-accent-hover: "#9be08a"
+  dark-accent-active: "#b6eaa8"
+  dark-on-accent: "#0a1f0c"
+  dark-focus: "#f0f5ef"
+  dark-selected: "#28482b"
+  dark-mention-surface: "#34491f"
+  dark-error: "#ffb3ab"
   dark-error-surface: "#40211f"
-  dark-success: "#8ed0a3"
-  dark-success-surface: "#1a3828"
-  dark-disabled-surface: "#273744"
-  dark-disabled-text: "#a3afb8"
-  dark-skeleton: "#2e4252"
-  dark-selection: "#3d6788"
+  dark-success: "#8ad3c6"
+  dark-success-surface: "#17332f"
+  dark-disabled-surface: "#2a2e2a"
+  dark-disabled-text: "#a3ada4"
+  dark-skeleton: "#343834"
+  dark-selection: "#2f6b3a"
   dark-selection-text: "#ffffff"
-  dark-caret: "#93c5e8"
+  dark-caret: "#7fd46b"
 typography:
   display:
     fontFamily: "Sofia Sans Extra Condensed, Arial Narrow, sans-serif"
@@ -117,35 +117,36 @@ components:
     textColor: "{colors.text}"
 ---
 
-<!-- SEED: dirección acordada el 2026-12-24, antes de aplicarla. El código todavía usa los valores provisionales de src/app/globals.css (grises, azul #2557c7 y Geist). Al aplicarla, volver a ejecutar `/impeccable document` para recoger el resultado real y crear .impeccable/design.json. -->
+<!-- SEED: dirección acordada el 2026-12-24, antes de aplicarla. Los cuatro estilos se aplicaron en SW-19 (docs/adr/0018). Queda volver a ejecutar `/impeccable document` para recoger el resultado real y crear .impeccable/design.json. -->
 
 # Design System: SunWriter
 
 ## Overview
 
-**Creative North Star: "La hoja al sol"**
+**Creative North Star: "La hoja en el jardín"**
 
-Una hoja blanca sobre una mesa donde da el sol de la tarde. La luz de girasol rodea el texto sin entrar en él, y el azul del mar aparece solo cuando hay algo que hacer. De noche el sol se va y queda el mar: el entorno pasa a azul marino y la hoja también se oscurece.
+Una hoja blanca entre plantas. Un verde muy pálido rodea el texto sin entrar en él, y el verde intenso aparece solo cuando hay algo que hacer. De noche el entorno pasa a negro, la hoja también se oscurece y quedan los resaltados verdes.
 
-La inspiración principal es la portada de *El idioma de los girasoles*: naranja de atardecer, azul, trazo de tinta y acuarela. De la contraportada vienen el mar pálido y el faro blanco y rojo. Es inspiración: nunca se copian ni se incluyen sus imágenes.
+El verde de las plantas es la identidad de la app (decidido por el usuario el 2026-12-28). La inspiración de las ilustraciones y del estilo Girasol es la portada de *El idioma de los girasoles*: naranja de atardecer, azul, trazo de tinta y acuarela. De la contraportada vienen el mar pálido y el faro blanco y rojo. Es inspiración: nunca se copian ni se incluyen sus imágenes.
 
 La interfaz es editorial y moderna, con una barra de una línea y títulos altos y condensados. El dibujo de tinta con color plano le da vida en las ilustraciones y los detalles pequeños, no en los controles.
 
 **Key Characteristics:**
 - Hoja tranquila, entorno con color.
-- El azul actúa, el amarillo marca.
+- El verde intenso actúa, el verde claro marca.
 - Dos voces en la interfaz (condensada y sans) y una tercera, la de la hoja, que elige quien escribe.
 - Dibujo de línea de tinta con color plano en ilustraciones y detalles.
 - Superficies planas, separadas por color y líneas finas.
 
 ### Estado y aplicación
 
-| Parte | Estado al 2026-12-24 |
+| Parte | Estado al 2026-12-28 |
 |---|---|
-| Girasol como tema inicial, hoja oscura en modo oscuro y títulos en Sofia Sans Extra Condensed | Decidido por el autor; sin aplicar |
-| Faro, Atardecer y Neutra como temas para elegir | Decidido por el autor; sin aplicar |
+| Jardín como tema inicial, hoja oscura en modo oscuro y títulos en Sofia Sans Extra Condensed | Decidido por el autor; aplicado |
+| Girasol, Faro, Atardecer y Neutra como temas para elegir | Decidido por el autor; aplicados los cuatro |
 | Dibujo en ilustraciones y detalles | Decidido por el autor; sin ilustraciones ni herramienta elegida |
-| «La hoja al sol», Literata, Sofia Sans y los motivos de los dibujos | Propuesto; falta confirmarlo |
+| Literata y Sofia Sans | Confirmadas y aplicadas |
+| «La hoja en el jardín» y los motivos de los dibujos | Propuesto; falta confirmarlo |
 | Medidas, radios, foco, movimiento y estados de los controles | Ya en el código; se conservan |
 
 Al aplicarlo en el código:
@@ -153,44 +154,46 @@ Al aplicarlo en el código:
 - `src/app/[lang]/layout.tsx`: cambiar Geist por las letras nuevas y añadir un token para la condensada. La clave de verificación en dos pasos y los códigos de respaldo siguen en monoespaciada.
 - `src/components/editor/Structure.tsx`: marcar la escena abierta con `selected` en lugar de `sheet`.
 - `src/components/editor/MentionPicker.tsx`: quitar la sombra.
-- `src/server/preferences/schemas.ts`: la paleta guardada solo admite `autumn` (por defecto) y `neutral`. Hay que decidir si `autumn` pasa a ser Girasol o se renombra, y añadir Faro y Atardecer. Hoy ese valor se guarda, pero la interfaz no lo aplica ni tiene un selector.
+- `src/server/preferences/schemas.ts`: la paleta guardada admite `garden` (Jardín, por defecto), `sunflower` (Girasol), `lighthouse` (Faro), `sunset` (Atardecer) y `neutral`, y se elige en la cuenta y en el menú del editor.
 - Comprobar el resultado en claro, oscuro y móvil: las muestras solo se revisaron en escritorio.
 
 ### Landing
 
 Comparte marca con la app, pero es una superficie de otro tipo: puede ser muy expresiva, mientras que el editor sirve al texto. Su brief está en `.impeccable/surfaces/landing.md`: la página recorre «Un día de escritura», de la mañana de girasoles a la noche con el faro.
+- **Colores (2026-12-28):** la landing tiene los suyos, en verde planta con blanco y negro (`src/components/landing/landing.css`). Es el mismo verde del estilo Jardín, el inicial de la app, y no cambia con el estilo elegido.
 - **Decidido:** misma inspiración (girasoles, atardecer, mar y faro) y acuarela con tinta. Todas las imágenes son originales.
 - **Madera (roble y espresso):** el brief propone no usarla como paleta.
 - **Contenido:** solo lo que `PRODUCT.md` da por hecho. No hay usuarios, testimonios ni métricas que mostrar.
 
 ## Colors
 
-Amarillos y albaricoques pálidos alrededor del texto, con un azul profundo en pocas dosis. Los nombres coinciden con los tokens de `src/app/globals.css`; el prefijo `dark-` indica el valor del mismo token en modo oscuro. `selected` es **nuevo**: hoy la escena actual usa `sheet`.
+Verdes muy pálidos alrededor del texto, con un verde intenso en pocas dosis; en oscuro, negros neutros con el verde como único color. Estos son los valores de Jardín, el tema inicial. Los nombres coinciden con los tokens de `src/app/globals.css`; el prefijo `dark-` indica el valor del mismo token en modo oscuro. `selected` marca la escena actual (en Neutra vale lo mismo que `sheet`).
 
 ### Primary
-- **Azul de mar** (`accent`, #1f5e8c): botones principales, enlaces y cursor de texto. Es el azul de la portada, más profundo para que se lea sobre blanco y no choque con el naranja. De noche pasa a azul pálido (#93c5e8).
+- **Verde planta** (`accent`, #187a3c): botones principales, enlaces y cursor de texto. De noche pasa a verde brote (#7fd46b).
 
 ### Secondary
-- **Girasol** (`selected`, #fbcf6b): la escena abierta en la estructura. De noche es azul (#31506a).
-- **Girasol tenue** (`mention-surface`, #fde6b0): menciones resaltadas en la hoja. De noche, #544a2c.
+- **Hoja nueva** (`selected`, #b9dfa4): la escena abierta en la estructura. De noche, #28482b.
+- **Lima tenue** (`mention-surface`, #dff0cc): menciones resaltadas en la hoja. De noche, #34491f.
+- **Verde azulado** (`success`, #1a5f58): confirmaciones, distinto del acento y siempre con icono y texto. De noche, #8ad3c6.
 
 ### Neutral
-- **Luz de tarde** (`surface`, #fff3dc): barra, paneles y fondo de las páginas.
-- **Mesa al sol** (`desk`, #fbdda8): solo el fondo que rodea la hoja.
+- **Verde niebla** (`surface`, #eff5ee): barra, paneles y fondo de las páginas.
+- **Césped pálido** (`desk`, #d5e6d1): solo el fondo que rodea la hoja.
 - **Hoja** (`sheet`, #ffffff): el texto, los formularios y los campos.
-- **Carbón** (`text`, #26221f) y **Carbón suave** (`text-muted`, #5d5046): texto principal y secundario.
-- **Borde** (`border`, #806a55) y **Línea** (`divider`, #eed5a8): borde de los controles y separación decorativa.
+- **Verde tinta** (`text`, #13231a) y **Verde tinta suave** (`text-muted`, #34483b): texto principal y secundario.
+- **Borde** (`border`, #4f6656) y **Línea** (`divider`, #c4d8c0): borde de los controles y separación decorativa.
 
 ### Named Rules
-**The Blue Acts, Yellow Marks Rule.** El azul significa «puedes pulsar aquí» y el amarillo significa «estás aquí» o «esto está marcado». En oscuro, la escena abierta se marca con un azul apagado y las menciones siguen en amarillo. El amarillo y el ámbar nunca son color de acento.
+**The Deep Green Acts, Pale Green Marks Rule.** El verde intenso significa «puedes pulsar aquí» y el verde claro, como fondo, significa «estás aquí» o «esto está marcado». Como los dos son verdes, la escena abierta va además subrayada. En oscuro se invierte: el verde vivo actúa y el apagado marca. En Girasol actúa el azul y marca el amarillo; el ámbar nunca es color de acento.
 
 **The Quiet Sheet Rule.** Dentro de la hoja solo hay texto, menciones y selección. Ni fondos, ni texturas, ni dibujos detrás de lo que se escribe.
 
-**The Measured Contrast Rule.** Texto ≥ 4,5:1; bordes de controles, foco y cursor ≥ 3:1, en claro y en oscuro. Todos los pares de uso de Girasol están medidos y cumplen. Un tema nuevo se mide antes de publicarse.
+**The Measured Contrast Rule.** Texto ≥ 4,5:1; bordes de controles, foco y cursor ≥ 3:1, en claro y en oscuro. `src/app/globals.test.ts` mide los pares de uso de los cinco temas; uno nuevo se añade ahí.
 
 ### Temas para personalizar
 
-**Girasol** es el tema inicial. Estos son los demás que se ofrecerán; están decididos, pero sin implementar. Los colores que no aparecen (hover, fondos de error y éxito, deshabilitados, selección) se calculan al implementar cada tema.
+**Jardín** es el tema inicial. Los demás se eligen en la cuenta y en el menú del editor. Girasol, Faro y Atardecer usan las mismas letras que Jardín. Los valores de Girasol (amarillos y albaricoques con azul de mar) y de Neutra están en `globals.css`.
 
 | Token | Faro claro | Faro oscuro | Atardecer claro | Atardecer oscuro |
 |---|---|---|---|---|
@@ -202,17 +205,28 @@ Amarillos y albaricoques pálidos alrededor del texto, con un azul profundo en p
 | `border` | #5f7685 | #7d95a4 | #7d706a | #9486a0 |
 | `divider` | #c3d6e1 | #30475a | #e2dcd6 | #463c52 |
 | `accent` | #b5302a | #ff9d90 | #b3460f | #ffaa72 |
+| `accent-hover` | #942521 | #ffb5ab | #933a0c | #ffc09a |
+| `accent-active` | #751b18 | #ffcdc6 | #752d08 | #ffd5ba |
 | `on-accent` | #ffffff | #2b0f0c | #ffffff | #2e1505 |
+| `focus` | #1d2830 | #e9eff2 | #2b2523 | #f1ebe8 |
 | `selected` | #fbd98a | #304d63 | #cfe3f1 | #4a4164 |
 | `mention-surface` | #fbe6b4 | #52492f | #d9e9f4 | #36475c |
-| `success` | #2a6144 | #8ed0a3 | #2f6240 | #93d1a6 |
 | `error` | #8f1d4a | #ffa0c4 | #a3123c | #ff9db4 |
+| `error-surface` | #fbeaf1 | #42202f | #fdeaef | #45202e |
+| `success` | #2a6144 | #8ed0a3 | #2f6240 | #93d1a6 |
+| `success-surface` | #e6f3eb | #1a3a2b | #e8f3ea | #1f3a2a |
+| `disabled-surface` | #dfe6ea | #283944 | #e9e6e2 | #383142 |
+| `disabled-text` | #56626a | #a1b1bb | #5f5954 | #b3a7b5 |
+| `skeleton` | #c3d6e1 | #30475a | #e2dcd6 | #463c52 |
+| `selection` | #b5d5e8 | #3f6a86 | #fbd0ae | #7a4a35 |
+| `selection-text` | #1d2830 | #ffffff | #2b2523 | #ffffff |
+| `caret` | #b5302a | #ff9d90 | #b3460f | #ffaa72 |
 
 - **Faro:** el mar pálido de la contraportada, con el rojo del faro como acento.
 - **Atardecer:** paneles casi blancos, luz de melocotón y naranja quemado; de noche, violeta.
 - **Neutra:** los grises y el azul que tiene hoy `globals.css`, para quien no quiera color.
 
-En Faro y Atardecer el acento es cercano al color de error: los errores llevan siempre icono y texto, y no se distinguen solo por el color. La paleta de madera (roble y espresso) **no** es un tema del editor; queda como posibilidad para la landing.
+En Faro y Atardecer el acento es cercano al color de error: los errores llevan siempre icono y texto, y no se distinguen solo por el color. Los iconos informativos y el de «Guardado» no usan `accent`: en Faro parecerían un error. La paleta de madera (roble y espresso) **no** es un tema del editor; queda como posibilidad para la landing.
 
 ## Typography
 
@@ -245,7 +259,7 @@ El editor ocupa toda la ventana: barra de una línea arriba, estructura a la izq
 
 Sistema plano. La profundidad sale del color (mesa, panel, hoja) y de líneas finas de 1px. Los menús, avisos y diálogos se separan con un borde (`border`), y los diálogos además oscurecen el fondo.
 
-**The Flat Desk Rule.** Un borde o una sombra, nunca los dos. Hoy la lista de menciones (`MentionPicker`) lleva ambos: al aplicar este sistema se queda solo con el borde.
+**The Flat Desk Rule.** Un borde o una sombra, nunca los dos. La lista de menciones (`MentionPicker`) lleva solo el borde.
 
 ## Shapes
 
@@ -264,7 +278,7 @@ Esquinas suaves y discretas: 0,375rem en botones, campos y filas; 0,5rem en la h
 Claros y directos: cada control se reconoce sin explicación. El anillo de foco es siempre de 2px, separado 2px, en `focus`. Los cambios de estado duran 180ms (`ease-out`) y se anulan con `prefers-reduced-motion`.
 
 ### Buttons
-- **Primary:** fondo azul de mar y texto blanco, 2.75rem de alto. Oscurece al pasar el ratón y al pulsar.
+- **Primary:** fondo `accent` y texto `on-accent` (en Jardín, verde planta y blanco), 2.75rem de alto. Oscurece al pasar el ratón y al pulsar.
 - **Secondary:** fondo de hoja con borde; pasa a `surface` con el ratón y a `divider` al pulsar.
 - **Disabled / loading:** `disabled-surface` y `disabled-text`, sin borde. Al enviar, el texto dice qué está pasando.
 
@@ -294,7 +308,7 @@ Claros y directos: cada control se reconoce sin explicación. El anillo de foco 
 ### Don't:
 - **Don't** usar ámbar o amarillo como acento en botones o enlaces.
 - **Don't** poner marrón o madera en el entorno del editor: resulta demasiado fuerte al escribir.
-- **Don't** usar naranja y azul con la misma intensidad y el mismo tamaño: uno rodea en pálido y el otro actúa en pequeño.
+- **Don't** usar el color del entorno y el del acento con la misma intensidad y el mismo tamaño: uno rodea en pálido y el otro actúa en pequeño.
 - **Don't** acercarse al aspecto retro de Scrivener ni mostrar muchas funciones igual de planas, sin jerarquía.
 - **Don't** caer en la versión genérica del estilo editorial: fondo crema, serifa grande y acento terracota.
 - **Don't** incluir en el producto imágenes de `Referencia/`.

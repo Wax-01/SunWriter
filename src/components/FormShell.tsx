@@ -6,7 +6,7 @@ export function FormShell({ title, summary, footer, children }: { title: string;
   return (
     <div className="mx-auto w-full max-w-md px-4 py-10">
       <div className="rounded-sheet border border-divider bg-sheet p-6 sm:p-8">
-        <h1 className="mb-6 text-xl font-semibold">{title}</h1>
+        <h1 className="heading-display mb-6 text-xl font-semibold">{title}</h1>
         <div className="flex flex-col gap-5">
           {summary}
           {children}

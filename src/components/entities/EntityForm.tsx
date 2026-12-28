@@ -264,7 +264,7 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-2">
-        <h1 className="text-xl font-semibold break-words">{entity.name}</h1>
+        <h1 className="heading-display text-xl font-semibold break-words">{entity.name}</h1>
         <p className="text-sm text-text-muted">
           {entity.kind === "character" ? t.character : t.place}
           {" · "}

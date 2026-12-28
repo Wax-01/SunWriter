@@ -1,0 +1,410 @@
+/*
+ * Landing: letras de Girasol y colores propios (verde), sea cual sea el estilo elegido. Lo que aquí no se
+ * define sale de .landing-day y .landing-night (globals.css).
+ */
+.landing {
+  --ui-font: var(--font-sofia), system-ui, sans-serif;
+  --display-font: var(--font-sofia-condensed), "Arial Narrow", sans-serif;
+  font-family: var(--ui-font);
+}
+
+.moment {
+  position: relative;
+  isolation: isolate;
+  background: var(--surface);
+  color: var(--text);
+  caret-color: var(--caret);
+  /* Solo en horizontal: una ficha abierta que se arrastra puede salirse por arriba o por abajo. */
+  overflow-x: clip;
+}
+
+/* Por encima de la sección siguiente, para que esa ficha no quede tapada. */
+.moment.moment-afternoon {
+  z-index: 1;
+}
+
+/*
+ * Colores: el verde de las plantas. En claro, del blanco de la mañana al negro de la noche; en oscuro, cuatro
+ * negros, cada vez más oscuros, con el verde en los títulos y en lo que se pulsa.
+ * OJO: como en globals.css, el bloque de [data-theme="dark"] y el de la media query deben ser IGUALES.
+ */
+.moment.landing-day, .landing.landing-bar {
+  --sheet: #ffffff;
+  --text: #13231a;
+  --text-muted: #34483b;
+  --border: #4f6656;
+  --accent: #187a3c;
+  --accent-hover: #126230;
+  --accent-active: #0d4b24;
+  --on-accent: #ffffff;
+  --focus: #13231a;
+  --caret: #187a3c;
+  --error: #8f1712;
+  --error-surface: #fdecea;
+  --disabled-surface: #e6ebe4;
+  --disabled-text: #4f5a51;
+}
+
+.moment.landing-night, .landing.landing-footer {
+  --sheet: #1a1c1a;
+  --text: #f0f5ef;
+  --text-muted: #b9c7ba;
+  --border: #7f9482;
+  --accent: #7fd46b;
+  --accent-hover: #9be08a;
+  --accent-active: #b6eaa8;
+  --on-accent: #0a1f0c;
+  --focus: #f0f5ef;
+  --caret: #7fd46b;
+  --error: #ffb3ab;
+  --error-surface: #40211f;
+  --disabled-surface: #262a26;
+  --disabled-text: #a3ada4;
+}
+
+.moment.moment-morning, .landing.landing-bar { --surface: #ffffff; --divider: #d5e3d3; --title: #187a3c; }
+.moment.moment-afternoon { --surface: #eff5ee; --divider: #cfdfcd; --title: #13231a; }
+.moment.moment-evening {
+  --surface: #dfecdc;
+  --divider: #bcd2b8;
+  --title: #156d35;
+  --accent: #156d35;
+  --accent-hover: #10572a;
+  --accent-active: #0c4320;
+  --caret: #156d35;
+}
+.moment.moment-night, .landing.landing-footer { --surface: #0a0a0a; --divider: #2c3a2f; --title: #7ddb6a; }
+
+:root[data-theme="dark"] {
+  .moment.landing-day, .moment.landing-night, .landing.landing-bar, .landing.landing-footer {
+    --text: #f0f5ef;
+    --text-muted: #bcc4bc;
+    --border: #838c84;
+    --accent: #7fd46b;
+    --accent-hover: #9be08a;
+    --accent-active: #b6eaa8;
+    --on-accent: #0a1f0c;
+    --focus: #f0f5ef;
+    --caret: #7fd46b;
+    --error: #ffb3ab;
+    --error-surface: #40211f;
+    --disabled-surface: #262a26;
+    --disabled-text: #a3ada4;
+  }
+  .moment.moment-morning, .landing.landing-bar { --surface: #141414; --sheet: #212321; --divider: #343834; --title: #7ddb6a; }
+  .moment.moment-afternoon { --surface: #0f0f0f; --sheet: #1c1e1c; --divider: #303430; --title: #f2f5f1; }
+  .moment.moment-evening { --surface: #0a0a0a; --sheet: #181a18; --divider: #2c302c; --title: #7ddb6a; }
+  .moment.moment-night, .landing.landing-footer { --surface: #000000; --sheet: #121412; --divider: #282c28; --title: #f2f5f1; }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    .moment.landing-day, .moment.landing-night, .landing.landing-bar, .landing.landing-footer {
+      --text: #f0f5ef;
+      --text-muted: #bcc4bc;
+      --border: #838c84;
+      --accent: #7fd46b;
+      --accent-hover: #9be08a;
+      --accent-active: #b6eaa8;
+      --on-accent: #0a1f0c;
+      --focus: #f0f5ef;
+      --caret: #7fd46b;
+      --error: #ffb3ab;
+      --error-surface: #40211f;
+      --disabled-surface: #262a26;
+      --disabled-text: #a3ada4;
+    }
+    .moment.moment-morning, .landing.landing-bar { --surface: #141414; --sheet: #212321; --divider: #343834; --title: #7ddb6a; }
+    .moment.moment-afternoon { --surface: #0f0f0f; --sheet: #1c1e1c; --divider: #303430; --title: #f2f5f1; }
+    .moment.moment-evening { --surface: #0a0a0a; --sheet: #181a18; --divider: #2c302c; --title: #7ddb6a; }
+    .moment.moment-night, .landing.landing-footer { --surface: #000000; --sheet: #121412; --divider: #282c28; --title: #f2f5f1; }
+  }
+}
+
+.landing-brand,
+.landing-title,
+.landing-heading,
+.landing-index-name {
+  color: var(--title);
+}
+
+.landing-bar,
+.landing-footer {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* Lo que solo se ve con un tema (iconos, capturas y el botón de tema). */
+.only-dark { display: none; }
+
+:root[data-theme="dark"] {
+  .only-light { display: none; }
+  .only-dark { display: revert-layer; }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    .only-light { display: none; }
+    .only-dark { display: revert-layer; }
+  }
+}
+
+@media (scripting: none) {
+  .theme-toggle { display: none; }
+}
+
+/* Separador de libro: línea, icono y línea. */
+.moment-separator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding-block: 2rem 0;
+  color: var(--text-muted);
+}
+
+.moment-separator::before,
+.moment-separator::after {
+  content: "";
+  width: min(6rem, 25vw);
+  border-top: 1px solid var(--border);
+}
+
+/*
+ * En claro, del atardecer a la noche hay una franja de verdes, sin texto encima. En oscuro los fondos ya se
+ * oscurecen poco a poco y no la lleva.
+ */
+.moment.moment-night::before {
+  content: "";
+  display: block;
+  height: 9rem;
+  background: linear-gradient(#dfecdc, #8dbb86 25%, #3f7a4a 52%, #173a22 76%, var(--surface));
+}
+
+:root[data-theme="dark"] .moment.moment-night::before {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .moment.moment-night::before {
+    display: none;
+  }
+}
+
+/* La lista de funciones. Con JavaScript, las filas ya miden lo que medirán al cargar su código. */
+@media (scripting: enabled) {
+  div:not([data-failed]) > ul .feature-static-body { display: none; }
+}
+
+@media (scripting: none) {
+  .feature-hint,
+  .feature-handle { display: none; }
+  .feature-static-body { padding-left: 0; }
+}
+
+.landing-title,
+.landing-heading {
+  font-family: var(--display-font);
+  font-weight: 700;
+  line-height: 0.95;
+  text-transform: uppercase;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+/* El nombre de la app, con la letra de los títulos y tal como se escribe. */
+.landing-brand {
+  font-family: var(--display-font);
+  font-size: 3rem;
+  font-weight: 700;
+  line-height: 0.95;
+}
+
+.landing-title { font-size: 3rem; }
+.landing-heading { font-size: 2.5rem; }
+
+/* En pantallas estrechas y bajas «Crear cuenta» sigue a la vista sin desplazarse. */
+@media (max-width: 22.49rem) {
+  .landing-title { font-size: 2.5rem; }
+}
+
+@media (min-width: 48rem) {
+  .landing-brand { font-size: 6rem; }
+  .landing-title { font-size: 4.5rem; }
+  .landing-heading { font-size: 3.5rem; }
+}
+
+/* En ventanas anchas y bajas (portátiles) la mañana se encoge para que «Crear cuenta» quepa sin desplazarse. */
+@media (min-width: 48rem) and (max-height: 47rem) {
+  .landing-cover .landing-brand { font-size: 3.5rem; }
+  .landing-cover .landing-title { font-size: 4rem; }
+}
+
+/* La portada: como la de un libro, centrada. */
+.landing-cover { padding-block: 1.5rem 2.5rem; }
+
+@media (min-width: 48rem) and (min-height: 47.01rem) {
+  .landing-cover { padding-block: 5rem; }
+}
+
+.landing-features ul { font-size: 1.375rem; }
+
+/* El índice del atardecer: una fila por función, con el nombre a un lado y la frase al otro. */
+.landing-index-row {
+  display: grid;
+  gap: 0.25rem 2rem;
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.landing-index-row:last-child { border-bottom: 1px solid var(--border); }
+
+.landing-index-name {
+  display: flex;
+  align-items: center;
+  font-family: var(--display-font);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+@media (min-width: 48rem) {
+  .landing-index-row { grid-template-columns: 1fr 1fr; align-items: center; }
+  .landing-index-name { font-size: 2.25rem; }
+}
+
+/* La luz de la noche, detrás de «SW». No pasa por debajo de ningún texto. */
+.night-light {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.night-light::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  width: 18rem;
+  aspect-ratio: 2 / 1;
+  translate: -50% -50%;
+  background: radial-gradient(closest-side, rgb(251 207 107 / 0.45), rgb(251 207 107 / 0.12) 60%, transparent);
+  pointer-events: none;
+}
+
+/*
+ * El error de la demo va en su propia fila, debajo de los dos botones: dentro de la columna de DemoButton los
+ * descoloca. `display: contents` deja sus piezas como hijas de la fila sin tocar el componente.
+ */
+.landing-actions > div {
+  display: contents;
+}
+
+.landing-actions [aria-live] {
+  flex-basis: 100%;
+}
+
+.landing-actions [aria-live] > div {
+  max-width: 28rem;
+}
+
+.landing-night .landing-actions [aria-live] > div {
+  margin-inline: auto;
+}
+
+/* El foco que DemoButton lleva al mensaje rodea la caja, no la fila entera. */
+.landing-actions [aria-live]:focus-visible {
+  outline: none;
+}
+
+.landing-actions [aria-live]:focus-visible > div {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/*
+ * Movimiento, solo si no se pidió reducirlo y solo con JavaScript: sin él todo está ya en su sitio. Nada se
+ * atenúa: la luz de la noche la apaga y enciende un script, y la subida al desplazarse es CSS tras `scripting`.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  /* El faro se enciende una vez (lo marca NightLight). */
+  .night-light[data-lit]::before {
+    transition: opacity 1.4s ease-out, scale 1.4s ease-out;
+  }
+
+  .night-light[data-lit="false"]::before {
+    opacity: 0;
+    scale: 0.4;
+  }
+
+}
+
+/* Al desplazarse, una captura y las frases del atardecer suben hasta su sitio. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .moment-rise {
+      animation: moment-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+  }
+}
+
+/*
+ * Los títulos se escriben (TypedTitle). Solo con JavaScript y sin movimiento reducido; si no, o en un navegador
+ * que no conozca `scripting`, se ven completos y quietos. Las letras ocupan su sitio desde el principio y el
+ * cursor es un trazo posicionado aparte: nada salta ni cambia de línea. Solo en pantalla: al imprimir salen
+ * enteros.
+ */
+@media screen and (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .typed-letter {
+    position: relative;
+  }
+
+  .typed-letter::after {
+    content: "";
+    position: absolute;
+    top: 0.1em;
+    bottom: 0.1em;
+    left: 100%;
+    width: 0.06em;
+    background: currentColor;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .typed-now:not([data-typed="done"]) .typed-letter,
+  .typed-later[data-typed="run"] .typed-letter {
+    animation: typed-show 1ms step-end var(--at) backwards;
+  }
+
+  /* Sin relleno: el cursor solo se ve mientras la suya es la última letra escrita. */
+  .typed-now:not([data-typed="done"]) .typed-letter::after,
+  .typed-later[data-typed="run"] .typed-letter::after {
+    animation: typed-caret var(--hold) step-end var(--at);
+  }
+
+  /* Antes de que el script diga nada, ocultos; si no llegara a cargar, aparecen igualmente. */
+  .typed-later:not([data-typed]) .typed-letters {
+    animation: typed-show 1ms step-end 8s backwards;
+  }
+
+  .typed-later[data-typed="waiting"] .typed-letters {
+    visibility: hidden;
+  }
+}
+
+@keyframes typed-show {
+  from { visibility: hidden; }
+}
+
+@keyframes typed-caret {
+  from, to { opacity: 1; }
+}
+
+@keyframes moment-rise {
+  from { translate: 0 3rem; }
+  to { translate: 0 0; }
+}

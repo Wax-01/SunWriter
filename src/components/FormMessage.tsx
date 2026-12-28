@@ -5,7 +5,7 @@ export type MessageKind = "error" | "info" | "success";
 
 const styles: Record<MessageKind, { box: string; icon: string; Icon: typeof Info }> = {
   error: { box: "border-error bg-error-surface", icon: "text-error", Icon: WarningCircle },
-  info: { box: "border-border bg-surface", icon: "text-accent", Icon: Info },
+  info: { box: "border-border bg-surface", icon: "text-text-muted", Icon: Info },
   success: { box: "border-success bg-success-surface", icon: "text-success", Icon: CheckCircle },
 };
 

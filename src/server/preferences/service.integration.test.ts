@@ -71,11 +71,11 @@ describe("preferencias de la cuenta", () => {
       await Promise.all([
         svc.updatePreferences(user, { mode: i % 2 ? "light" : "dark" }),
         svc.updatePreferences(user, { structurePanelCollapsed: i % 2 === 0 }),
-        svc.updatePreferences(user, { palette: i % 2 ? "autumn" : "neutral" }),
+        svc.updatePreferences(user, { palette: i % 2 ? "sunflower" : "neutral" }),
       ]);
       expect(await svc.getPreferences(user)).toEqual({
         ...DEFAULT_PREFERENCES,
-        mode: i % 2 ? "light" : "dark", structurePanelCollapsed: i % 2 === 0, palette: i % 2 ? "autumn" : "neutral",
+        mode: i % 2 ? "light" : "dark", structurePanelCollapsed: i % 2 === 0, palette: i % 2 ? "sunflower" : "neutral",
       });
     }
   });
@@ -103,6 +103,6 @@ describe("preferencias de la cuenta", () => {
     await svc.updatePreferences(bob, { mode: "system" });
     expect((await svc.getPreferences(alice)).mode).toBe("dark");
     expect((await svc.getPreferences(bob)).mode).toBe("system");
-    expect((await svc.getPreferences(bob)).palette).toBe("autumn");
+    expect((await svc.getPreferences(bob)).palette).toBe("garden");
   });
 });

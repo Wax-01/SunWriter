@@ -4,9 +4,9 @@ import {
 } from "./schemas";
 
 describe("valores por defecto", () => {
-  it("modo claro, paleta otoñal, letra con serifa, los dos paneles abiertos y las menciones sin resaltar", () => {
+  it("modo claro, estilo Jardín, letra con serifa, los dos paneles abiertos y las menciones sin resaltar", () => {
     expect(DEFAULT_PREFERENCES).toEqual({
-      mode: "light", palette: "autumn", sheetFont: "serif", structurePanelCollapsed: false, entityPanelCollapsed: false,
+      mode: "light", palette: "garden", sheetFont: "serif", structurePanelCollapsed: false, entityPanelCollapsed: false,
       highlightMentions: false, sheetFontSize: "normal", hideSceneTitles: false,
     });
   });
@@ -33,9 +33,9 @@ describe("valores por defecto", () => {
     expect(SHEET_FONTS).toContain(DEFAULT_PREFERENCES.sheetFont);
   });
 
-  it("las listas de hoy: tres modos, dos paletas y dos letras", () => {
+  it("las listas de hoy: tres modos, cuatro paletas y dos letras", () => {
     expect([...MODES]).toEqual(["light", "dark", "system"]);
-    expect([...PALETTES]).toEqual(["autumn", "neutral"]);
+    expect([...PALETTES]).toEqual(["garden", "sunflower", "lighthouse", "sunset", "neutral"]);
     expect([...SHEET_FONTS]).toEqual(["serif", "sans"]);
   });
 });
@@ -61,6 +61,12 @@ describe("resolvePreferences", () => {
     })).toEqual(DEFAULT_PREFERENCES);
     // Los campos válidos no se pierden por uno obsoleto.
     expect(resolvePreferences({ palette: "violeta", mode: "dark" })).toEqual({ ...DEFAULT_PREFERENCES, mode: "dark" });
+  });
+
+  it("un `autumn` guardado antes del cambio de nombre se lee como Jardín", () => {
+    expect(resolvePreferences({ palette: "autumn", mode: "dark" })).toEqual({
+      ...DEFAULT_PREFERENCES, mode: "dark", palette: "garden",
+    });
   });
 
   it("ignora campos desconocidos guardados", () => {
@@ -93,7 +99,7 @@ describe("esquema del PATCH", () => {
   it("rechaza un valor desconocido, con el campo y las opciones", () => {
     const e = errors({ palette: "violeta" });
     expect(Object.keys(e!)).toEqual(["palette"]);
-    expect(e!.palette).toContain("autumn, neutral");
+    expect(e!.palette).toContain("garden, sunflower, lighthouse, sunset, neutral");
   });
 
   it("rechaza un campo que no existe, nombrándolo", () => {

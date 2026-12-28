@@ -232,7 +232,7 @@ export function ExportControl(props: ExportControlProps) {
         className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet active:bg-divider max-md:hidden lg:px-2"
       >
         <Icon aria-hidden="true" size={18} className={active ? "text-accent" : undefined} />
-        <span aria-hidden="true" className="max-lg:hidden">
+        <span aria-hidden="true" className="heading-title max-lg:hidden">
           {t.button}
         </span>
       </button>

@@ -6,11 +6,13 @@ import { LogoutButton } from "@/components/auth/LogoutButton";
 import { DemoNotice } from "@/components/demo/DemoNotice";
 import { NewProjectForm } from "@/components/library/NewProjectForm";
 import { ProjectRow } from "@/components/library/ProjectRow";
+import { PaletteSync } from "@/components/PaletteSync";
 import { Skeleton } from "@/components/Skeleton";
 import { getDictionary, getLocale } from "@/i18n/get-dictionary";
 import { loginPath } from "@/lib/auth/next-path";
 import { getCurrentSession } from "@/lib/auth/session";
 import { manuscriptService } from "@/lib/manuscript/server";
+import { getCurrentPreferences } from "@/server/preferences/current";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).projects.title };
@@ -42,22 +44,24 @@ async function Library() {
   const session = await getCurrentSession();
   if (!session || session.stage !== "full") redirect(loginPath(lang, `/${lang}/projects`));
   const projects = await manuscriptService().listProjects(session.user.id);
+  const { palette } = await getCurrentPreferences();
   const t = dict.projects;
   const demoExpiresAt = session.user.demoExpiresAt;
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-4 py-10">
+      <PaletteSync palette={palette} />
       {demoExpiresAt && (
         <DemoNotice lang={lang} userId={session.user.id} expiresAt={demoExpiresAt.toISOString()} dict={dict.demo} />
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">{t.title}</h1>
+        <h1 className="heading-display text-xl font-semibold">{t.title}</h1>
         <Link href={`/${lang}/account`} className="inline-flex min-h-10 items-center rounded-control text-accent underline underline-offset-4">
           {t.account}
         </Link>
       </div>
       {projects.length === 0 ? (
         <div className="flex flex-col gap-2">
-          <h2 className="text-lg font-semibold">{t.emptyTitle}</h2>
+          <h2 className="heading-title text-lg font-semibold">{t.emptyTitle}</h2>
           <p className="text-base text-text-muted">{t.emptyBody}</p>
         </div>
       ) : (
@@ -78,7 +82,7 @@ async function Library() {
         </ul>
       )}
       <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-semibold">{t.newTitle}</h2>
+        <h2 className="heading-title text-lg font-semibold">{t.newTitle}</h2>
         <NewProjectForm lang={lang} dict={t} errors={dict.errors} />
       </section>
       <div className="self-start">

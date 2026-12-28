@@ -111,7 +111,7 @@ export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, 
         <ArrowLeft aria-hidden="true" size={16} />
         {t.back}
       </button>
-      <h2 className="text-lg font-semibold">{dict.trash}</h2>
+      <h2 className="heading-title text-lg font-semibold">{dict.trash}</h2>
       <p className="text-sm text-text-muted">{t.body}</p>
       <div role="status" className="text-sm">
         {message && <p className="rounded-control border border-error bg-error-surface p-2">{message}</p>}

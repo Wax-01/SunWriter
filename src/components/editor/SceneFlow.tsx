@@ -181,7 +181,7 @@ export function SceneFlow({ outline, openId, texts, hideTitles, liveWords, child
   return outline.chapters.map((chapter) => (
     <section key={chapter.id} aria-label={chapter.title || t.untitledChapter} className={`${paperClasses} flex flex-col gap-6`}>
       <div>
-        <h2 className="text-lg font-semibold break-words">{chapter.title || t.untitledChapter}</h2>
+        <h2 className="heading-display text-lg font-semibold break-words">{chapter.title || t.untitledChapter}</h2>
         {/* Sin `role="status"`: cambia al escribir y no se anuncia. */}
         <p className="text-sm text-text-muted">{pagesText(totalWords(chapter.scenes, liveWords), shared.dict.pages)}</p>
       </div>

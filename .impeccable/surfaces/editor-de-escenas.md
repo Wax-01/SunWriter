@@ -24,10 +24,10 @@ Editorial moderno, con la escritura entendida como arte. Referencias locales en 
 
 - **Barra superior, de NOISEFRACTURE:** una sola línea. A la izquierda el título del libro; las secciones en texto, en mayúsculas y sin cajas; una única línea fina debajo de toda la barra. Como mucho un elemento destacado, que aquí es el estado de guardado.
 - **Dos voces tipográficas, de NOISEFRACTURE:** grotesca alta y condensada en mayúsculas para la barra, los capítulos y los títulos; sans pequeña para los metadatos, con etiquetas como "Capítulo 03 / Escena 2". La letra del texto de la hoja es aparte y la elige quien escribe.
-- **Color (cambiado por el usuario el 2026-12-24):** tema inicial Girasol, con amarillos y albaricoques pálidos alrededor de una hoja blanca y azul de mar como acento. Ni madera ni ámbar como acento. Los valores y los demás temas (Faro, Atardecer y Neutra) están en `DESIGN.md`.
+- **Color (cambiado por el usuario el 2026-12-28):** tema inicial Jardín, con verdes pálidos alrededor de una hoja blanca y verde planta como acento; en oscuro, negro con resaltados verdes. Ni madera ni ámbar como acento. Los valores y los demás temas (Girasol, Faro, Atardecer y Neutra) están en `DESIGN.md`.
 - **Hoja tranquila, entorno vivo:** la hoja es blanca. Lo que la rodea (fondo, paneles laterales, barra) lleva el color del tema.
-- **Claro por defecto, con versión oscura:** en el modo oscuro, el entorno pasa a azul marino y la hoja también se oscurece.
-- **Ilustración:** dibujo de línea de tinta con color plano (Referencia Dibujo) para iconos, notas y estados vacíos. La pintura de acuarela con tinta (Girasol) queda para la landing y la marca, fuera de esta pantalla.
+- **Claro por defecto, con versión oscura:** en el modo oscuro, el entorno pasa a negro y la hoja también se oscurece.
+- **Ilustración:** dibujo de línea de tinta con color plano (Referencia Dibujo) para iconos, notas y estados vacíos. La pintura de acuarela con tinta queda para la landing y la marca, fuera de esta pantalla.
 - **Lo que hay que evitar:** el aspecto retro de Scrivener y las funciones planas sin jerarquía; la versión genérica de este estilo (fondo crema, serifa grande y acento terracota).
 
 ## Alcance de la v1

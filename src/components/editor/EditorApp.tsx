@@ -28,6 +28,8 @@ import { keepTargetFor, requestTarget } from "@/lib/search/target";
 import { countWords, docToText } from "@/server/manuscript/content";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { LanguageSwitcher } from "../LanguageSwitcher";
+import { PaletteSwitcher } from "../PaletteSwitcher";
+import { PaletteSync } from "../PaletteSync";
 import { Menu, menuItemClasses } from "../Menu";
 import { ThemeSwitcher } from "../ThemeSwitcher";
 import { Toast } from "../Toast";
@@ -973,6 +975,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
   return (
     <MentionProvider value={{ store: mentionStore, activate, unavailable: t.mentions.unavailable }}>
     <div data-sheet-font={font} data-sheet-size={fontSize} className="flex h-dvh flex-col">
+      <PaletteSync palette={initialPreferences.palette} />
       <header className="flex items-center border-b border-divider px-1 py-1.5 sm:gap-2 sm:px-2">
         <button
           ref={mobileToggle}
@@ -995,9 +998,9 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
         </button>
         <Link href={`/${lang}/projects`} className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet sm:px-2">
           <ArrowLeft aria-hidden="true" size={18} />
-          <span className="sr-only sm:not-sr-only">{t.projects}</span>
+          <span className="heading-title sr-only sm:not-sr-only">{t.projects}</span>
         </Link>
-        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{outline.project.title}</h1>
+        <h1 className="heading-headline min-w-0 flex-1 truncate text-base font-semibold">{outline.project.title}</h1>
         <button
           ref={searchButton}
           type="button"
@@ -1007,7 +1010,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
           className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet aria-pressed:bg-sheet sm:px-2"
         >
           <MagnifyingGlass aria-hidden="true" size={18} />
-          <span className="sr-only sm:not-sr-only">{t.search.button}</span>
+          <span className="heading-title sr-only sm:not-sr-only">{t.search.button}</span>
         </button>
         <button
           type="button"
@@ -1021,7 +1024,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
           className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-sm hover:bg-sheet aria-pressed:bg-sheet max-md:hidden sm:px-2"
         >
           <Trash aria-hidden="true" size={18} />
-          <span className="sr-only sm:not-sr-only">{t.trash}</span>
+          <span className="heading-title sr-only sm:not-sr-only">{t.trash}</span>
         </button>
         {ready && (
           <>
@@ -1105,6 +1108,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
               </button>
               <LanguageSwitcher current={lang} dict={dict.nav} />
               <ThemeSwitcher dict={dict.nav} />
+              <PaletteSwitcher dict={dict.nav} onSelect={(palette) => void savePreference({ palette })} />
               <fieldset className="flex flex-col gap-1">
                 <legend className="text-sm font-medium">{t.fontLabel}</legend>
                 {(["serif", "sans"] as const).map((value) => (
