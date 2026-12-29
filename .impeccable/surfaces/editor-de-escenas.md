@@ -50,7 +50,7 @@ Editorial moderno, con la escritura entendida como arte. Referencias locales en 
 - **Reordenar:** con `409 stale_move` se recarga la estructura y se avisa.
 - **Borrar** un capítulo o una escena: pide confirmación y **se puede deshacer durante un tiempo**. Borrar un capítulo también borra sus escenas, y la confirmación lo dice.
 - **Menciones:** sin resultados (con la opción de crear la ficha) y con las fichas de la saga incluidas.
-- **Conteo de palabras:** el de la escena va junto al estado de guardado y el de cada escena en la estructura.
+- **Conteo de palabras:** junto al estado de guardado va el del libro o el del capítulo actual, a elegir; el de cada escena, en la estructura.
 
 ## Interacción y distribución
 

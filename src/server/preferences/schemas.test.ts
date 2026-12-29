@@ -8,7 +8,7 @@ describe("valores por defecto", () => {
     expect(DEFAULT_PREFERENCES).toEqual({
       mode: "light", palette: "neutral", sheetFont: "serif", structurePanelCollapsed: false, entityPanelCollapsed: false,
       highlightMentions: false, sheetFontSize: "normal", hideSceneTitles: false, autoDash: false, sceneSeparator: "* * *",
-      spaceBetweenScenes: false,
+      spaceBetweenScenes: false, wordCountScope: "book",
     });
   });
 
@@ -20,6 +20,12 @@ describe("valores por defecto", () => {
     expect(updatePreferencesSchema.safeParse({ spaceBetweenScenes: true }).success).toBe(true);
     expect(updatePreferencesSchema.safeParse({ spaceBetweenScenes: "true" }).success).toBe(false);
     expect(resolvePreferences({ spaceBetweenScenes: 1 }).spaceBetweenScenes).toBe(false);
+  });
+
+  it("wordCountScope solo admite el libro o el capítulo", () => {
+    for (const wordCountScope of ["book", "chapter"]) expect(updatePreferencesSchema.safeParse({ wordCountScope }).success).toBe(true);
+    expect(updatePreferencesSchema.safeParse({ wordCountScope: "scene" }).success).toBe(false);
+    expect(resolvePreferences({ wordCountScope: "scene" }).wordCountScope).toBe("book");
   });
 
   it("autoDash solo admite booleanos", () => {

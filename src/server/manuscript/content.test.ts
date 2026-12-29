@@ -69,6 +69,14 @@ describe("docToText y countWords", () => {
     expect(countWords("¿Quién está ahí? —preguntó Ana.\n  Nadie respondió.")).toBe(7);
     expect(countWords("   ")).toBe(0);
   });
+
+  it("solo cuenta como palabra lo que tenga alguna letra o cifra", () => {
+    expect(countWords("— Hola")).toBe(1);
+    expect(countWords("—Hola")).toBe(1);
+    expect(countWords("¿ ? ... * * * « »")).toBe(0);
+    expect(countWords("é ñ 1990 Ⅻ")).toBe(4);
+    expect(countWords("½ ²")).toBe(0);
+  });
 });
 
 describe("extractMentionIds", () => {

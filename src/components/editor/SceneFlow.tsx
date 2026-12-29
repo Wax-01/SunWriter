@@ -5,7 +5,7 @@ import { fill } from "@/i18n/format";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import type { ApiError } from "@/i18n/auth-errors";
 import { caretFromPoint, type CaretAt } from "@/lib/editor/caret";
-import { pagesText, totalWords } from "@/lib/editor/pages";
+import { pagesText, totalWords, type LiveCounts } from "@/lib/editor/pages";
 import { manuscriptApi, type DocNode, type Outline, type SceneMeta } from "@/lib/manuscript/client";
 import { Skeleton } from "../Skeleton";
 import { DocPreview } from "./DocPreview";
@@ -171,8 +171,8 @@ type SceneFlowProps = Shared & {
   hideTitles: boolean;
   /** Entre escenas va solo un espacio, sin separador. */
   spaceOnly: boolean;
-  /** Palabras en vivo de la escena abierta. */
-  liveWords: { sceneId: string; count: number } | null;
+  /** Palabras en vivo de las escenas con texto sin guardar y de la abierta. */
+  liveWords: LiveCounts;
   children: ReactNode;
 };
 

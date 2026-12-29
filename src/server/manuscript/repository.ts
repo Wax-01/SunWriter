@@ -23,8 +23,9 @@ export type DeletedSceneRow = {
 export type NeighborRow = { id: string; parent_id: string; position: string; deleted: boolean };
 
 // Palabras del texto plano derivado; en SQL para no traer el contenido completo solo para contar.
-const WORD_COUNT = `CASE WHEN btrim(s.content_text) = '' THEN 0
-  ELSE cardinality(regexp_split_to_array(btrim(s.content_text), '\\s+')) END`;
+// La misma regla que `countWords`: solo cuenta lo que tenga alguna letra o cifra. Estos cinco espacios separan
+// palabras en JavaScript y no en Postgres (el primero es habitual al pegar de Word): se cambian antes por un espacio.
+const WORD_COUNT = `regexp_count(translate(s.content_text, E'\\u00A0\\u1680\\u2007\\u202F\\uFEFF', '     '), '\\S*[[:alnum:]]\\S*')`;
 
 // JSONB: se envía con tx.json(). Ojo: JSON.stringify(doc) + ::jsonb en postgres.js v4 guarda un
 // *string* JSON (no el objeto); lo detectaron las pruebas de integración.
