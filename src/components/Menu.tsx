@@ -8,6 +8,8 @@ type MenuProps = {
   trigger: ReactNode;
   children: (close: () => void) => ReactNode;
   className?: string;
+  /** El panel se cerró, por cualquier vía. */
+  onClose?: () => void;
 };
 
 export const menuItemClasses =
@@ -16,7 +18,7 @@ export const menuItemClasses =
 
 // Panel flotante sobre `popover`: va en la capa superior (ningún contenedor lo recorta) y el navegador lo cierra
 // con Escape o al pulsar fuera. Dentro van botones normales, que se recorren con Tab.
-export function Menu({ label, trigger, children, className = "" }: MenuProps) {
+export function Menu({ label, trigger, children, className = "", onClose }: MenuProps) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -27,9 +29,10 @@ export function Menu({ label, trigger, children, className = "" }: MenuProps) {
   }, []);
 
   function place(event: ToggleEvent<HTMLDivElement>) {
+    if (event.newState === "closed") return onClose?.();
     const element = panel.current;
     const anchor = button.current?.getBoundingClientRect();
-    if (event.newState !== "open" || !element || !anchor) return;
+    if (!element || !anchor) return;
     const { offsetWidth: width, offsetHeight: height } = element;
     element.style.left = `${Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8))}px`;
     element.style.top = `${anchor.bottom + height + 8 > window.innerHeight ? Math.max(8, anchor.top - height - 4) : anchor.bottom + 4}px`;

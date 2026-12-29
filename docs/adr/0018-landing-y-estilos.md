@@ -1,6 +1,8 @@
 # ADR 0018 — Landing «Un día de escritura» y estilos Jardín, Girasol, Faro, Atardecer y Neutra
 
 - **Estado:** aceptada (2026-12-24; estilo inicial cambiado el 2026-12-28)
+- **Nota (ADR 0019):** quedan sustituidos el estilo inicial (ahora Neutra), las letras y títulos propios de cada estilo
+  (un estilo cambia solo colores) y el selector. La landing no cambia: conserva sus verdes y sus letras.
 - **Código:** `src/app/[lang]/(landing)/`, `src/components/landing/`, `src/app/[lang]/opengraph-image.tsx`,
   `src/lib/palette.ts`, `src/lib/site-url.ts`, `src/components/PaletteSwitcher.tsx` y `PaletteSync.tsx`,
   `src/app/globals.css`.

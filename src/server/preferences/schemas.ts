@@ -2,11 +2,13 @@
 // valores por defecto; agregar una paleta o una letra es agregar un valor a su lista, sin migración (ADR 0008).
 // El idioma de la interfaz no es una preferencia de la cuenta: va en una cookie.
 import { z } from "zod";
+import { DEFAULT_SEPARATOR, isValidSeparator, isVisible, SEPARATOR_MAX } from "../../lib/editor/separator";
 import { defaultPalette, palettes } from "../../lib/palette";
 
 export const MODES = ["light", "dark", "system"] as const;
 export const PALETTES = palettes;
-export const SHEET_FONTS = ["serif", "sans"] as const;
+/** `serif` es Georgia y `sans`, la letra del sistema: así lo guardado antes sigue valiendo. */
+export const SHEET_FONTS = ["serif", "literata", "geist", "sans"] as const;
 export const SHEET_FONT_SIZES = ["small", "normal", "large", "xlarge"] as const;
 
 export type Preferences = {
@@ -21,6 +23,12 @@ export type Preferences = {
   sheetFontSize: (typeof SHEET_FONT_SIZES)[number];
   /** En la hoja no se ven los títulos de las escenas. */
   hideSceneTitles: boolean;
+  /** Al teclear, el guion corto se convierte en raya. */
+  autoDash: boolean;
+  /** Lo que se dibuja en cada separador de escena, también en lo exportado. */
+  sceneSeparator: string;
+  /** Entre escenas va solo un espacio, sin separador; los escritos a mano se mantienen. */
+  spaceBetweenScenes: boolean;
 };
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
@@ -32,11 +40,20 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   highlightMentions: false,
   sheetFontSize: "normal",
   hideSceneTitles: false,
+  autoDash: false,
+  sceneSeparator: DEFAULT_SEPARATOR,
+  spaceBetweenScenes: false,
 };
 
 const oneOf = <const T extends readonly [string, ...string[]]>(values: T) =>
   z.enum(values, { error: `Valor no válido. Usa uno de: ${values.join(", ")}.` });
 const flag = z.boolean({ error: "Debe ser true o false." });
+
+/** Sin espacios en los extremos; vacío o sin nada visible es el inicial. */
+const separator = z
+  .string({ error: "Debe ser un texto." })
+  .transform((value) => (isVisible(value) ? value.trim() : DEFAULT_SEPARATOR))
+  .refine(isValidSeparator, `Usa como máximo ${SEPARATOR_MAX} caracteres, en una sola línea.`);
 
 /** Un esquema por preferencia: sirve para validar el PATCH y para leer lo guardado campo a campo. */
 const fields = {
@@ -48,6 +65,9 @@ const fields = {
   highlightMentions: flag,
   sheetFontSize: oneOf(SHEET_FONT_SIZES),
   hideSceneTitles: flag,
+  autoDash: flag,
+  sceneSeparator: separator,
+  spaceBetweenScenes: flag,
 } satisfies { [K in keyof Preferences]: z.ZodType<Preferences[K]> };
 
 /**

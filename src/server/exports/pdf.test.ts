@@ -58,6 +58,14 @@ describe("toPdf", () => {
     ]);
   });
 
+  it("usa el separador elegido y vuelve a `* * *` si la fuente no tiene algún símbolo", async () => {
+    const hr = { type: "horizontalRule" };
+    const chapters = [{ title: "c", scenes: [{ content: doc(p("uno"), hr, p("dos")) }, { content: doc(p("tres")) }] }];
+    const lines = async (separator: string) => (await open({ chapters, separator })).pages[1].lines;
+    expect(await lines("• • •")).toEqual(["c", "uno", "• • •", "dos", "• • •", "tres", "1"]);
+    expect(await lines("• ⁂")).toEqual(["c", "uno", "* * *", "dos", "* * *", "tres", "1"]);
+  });
+
   it("incrusta Liberation Serif, también en negrita y cursiva", async () => {
     const { pages } = await open();
     const fontOfText = (value: string) => pages[1].fontOf(pages[1].items.find((i) => i.str.trim() === value)!);
@@ -141,7 +149,7 @@ describe("toPdf con secuencias sin espacios", () => {
   /** El texto del cuerpo (sin título de capítulo ni número de página) y hasta dónde llega por la derecha. */
   async function body(runs: ReturnType<typeof run>[]) {
     const buffer = await toPdf({
-      title: "t", author: null, chapters: [{ heading: "c", blocks: [{ type: "paragraph", runs }] }],
+      title: "t", author: null, separator: "* * *", chapters: [{ heading: "c", blocks: [{ type: "paragraph", runs }] }],
     });
     const pdf = await getDocumentProxy(new Uint8Array(buffer));
     let value = "";

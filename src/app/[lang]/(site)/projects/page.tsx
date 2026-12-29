@@ -54,14 +54,14 @@ async function Library() {
         <DemoNotice lang={lang} userId={session.user.id} expiresAt={demoExpiresAt.toISOString()} dict={dict.demo} />
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="heading-display text-xl font-semibold">{t.title}</h1>
+        <h1 className="text-xl font-semibold">{t.title}</h1>
         <Link href={`/${lang}/account`} className="inline-flex min-h-10 items-center rounded-control text-accent underline underline-offset-4">
           {t.account}
         </Link>
       </div>
       {projects.length === 0 ? (
         <div className="flex flex-col gap-2">
-          <h2 className="heading-title text-lg font-semibold">{t.emptyTitle}</h2>
+          <h2 className="text-lg font-semibold">{t.emptyTitle}</h2>
           <p className="text-base text-text-muted">{t.emptyBody}</p>
         </div>
       ) : (
@@ -82,7 +82,7 @@ async function Library() {
         </ul>
       )}
       <section className="flex flex-col gap-3">
-        <h2 className="heading-title text-lg font-semibold">{t.newTitle}</h2>
+        <h2 className="text-lg font-semibold">{t.newTitle}</h2>
         <NewProjectForm lang={lang} dict={t} errors={dict.errors} />
       </section>
       <div className="self-start">

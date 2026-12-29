@@ -28,9 +28,9 @@
 | Búsqueda por texto | En el libro y en la saga, sin tildes ni mayúsculas, "contiene" y sin erratas; columna generada con `unaccent`, sin índice de trigramas (ADR 0012, SW-12). UI en el editor, con total de escenas y salto a la coincidencia (ADR 0014, SW-15) | Decidido |
 | Accesibilidad | Objetivo WCAG 2.2 AA (contraste, teclado, lectores de pantalla) | Decidido |
 | Editor de escenas (UI) | Escenas seguidas en un solo desplazamiento, con una hoja por capítulo; se edita una a la vez (ADR 0010); estructura del libro y menciones con `@` en la v1. Brief en `.impeccable/surfaces/editor-de-escenas.md` | Decidido |
-| Preferencias del usuario | Modo, paleta, letra y tamaño de letra de la hoja, títulos de escenas ocultos, resaltado de menciones y paneles plegados se guardan **en la cuenta**: tabla `user_preferences` (`jsonb` validado con zod), `GET`/`PATCH /api/me/preferences` y `getCurrentPreferences()` para leerlas en el servidor sin parpadeo. Idioma: en una cookie (SW-6). Backend hecho en SW-7 (ADR 0008); UI de la letra de la hoja y del panel de estructura en SW-8. El modo sigue en la cookie y no se sincroniza | Decidido |
+| Preferencias del usuario | Modo, paleta, letra y tamaño de letra de la hoja, guion a raya, separador de escena o solo un espacio entre escenas, títulos de escenas ocultos, resaltado de menciones y paneles plegados se guardan **en la cuenta**: tabla `user_preferences` (`jsonb` validado con zod), `GET`/`PATCH /api/me/preferences` y `getCurrentPreferences()` para leerlas en el servidor sin parpadeo. Idioma: en una cookie (SW-6). Backend hecho en SW-7 (ADR 0008); UI de la letra de la hoja y del panel de estructura en SW-8. El modo sigue en la cookie y no se sincroniza | Decidido |
 | Borrar capítulos y escenas | **Papelera de 7 días**: borrado suave (`deleted_at`), restaurar, listar la papelera por libro y limpieza perezosa por usuario. Lo vivo se lee por las vistas `live_chapters` / `live_scenes`. Backend hecho en SW-7 (ADR 0008) y UI en SW-8 (ADR 0010). A quien no vuelve lo limpia el mantenimiento periódico (ADR 0009) | Decidido |
-| Landing y estilo | Landing «Un día de escritura» con «Crear cuenta» como acción principal; estilos Jardín (inicial), Girasol, Faro, Atardecer y Neutra, guardados en la cuenta y en una cookie (ADR 0018, SW-19) | Decidido |
+| Landing y estilo | Landing «Un día de escritura» con «Crear cuenta» como acción principal; estilos Neutra (inicial), Jardín, Girasol, Faro y Atardecer, que cambian solo colores, guardados en la cuenta y en una cookie (ADR 0018 y 0019, SW-19 y SW-20) | Decidido |
 | Demo para reclutadores | Cuenta propia por visitante con contenido de ejemplo, 24 horas, sin 2FA y sin topes de contenido; 5 por hora y por IP (ADR 0009, SW-10). UI: botón en la landing, aviso de cuenta temporal y demo vencida (ADR 0015, SW-16) | Decidido |
 | Mantenimiento periódico | `GET /api/cron/maintenance` cada hora con Vercel Schedules y `CRON_SECRET`; en local, `npm run maintenance` (ADR 0009, SW-10) | Decidido |
 | Pruebas | Cada caso se prueba en la capa más baja que lo tiene; cada ruta conserva su prueba de aislamiento; lo protegido solo se fusiona o se quita con equivalencia demostrada (ADR 0017, SW-18) | Decidido |
@@ -226,6 +226,7 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
 6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), demo con usuario temporal.
    - *Backend de la demo y del mantenimiento periódico hecho (SW-10, ADR 0009). UI de la demo hecha (SW-16, ADR 0015). Falta configurar el despliegue.*
    - *Landing y estilos hechos (SW-19, ADR 0018); la URL pública está por decidir.*
+   - *Estilo inicial y ayudas al escribir (SW-20, ADR 0019). Pendiente: rehacer, si se quiere, las capturas de la landing, hechas con Jardín.*
 7. **Portafolio:** README (+ resumen en inglés), `docs/enunciado.md`, ADRs en `docs/adr/`, guion del video.
 
 ## Guía para la entrevista con la escritora

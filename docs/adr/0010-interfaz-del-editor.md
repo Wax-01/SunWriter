@@ -47,8 +47,8 @@
   total del libro va en la estructura y el de cada capítulo bajo su título, contando lo que se escribe en la escena
   abierta. Se dice que es aproximado y no se anuncia al escribir.
 - **Tamaño de letra** (`sheetFontSize`): `small`, `normal`, `large`, `xlarge`, en `rem`, solo para el texto de la hoja.
-- **Títulos de escenas ocultos** (`hideSceneTitles`): solo en la hoja, con una raya corta entre escenas del mismo
-  capítulo, decorativa. El título sigue para el lector de pantalla, y el botón para entrar en la escena aparece al
+- **Títulos de escenas ocultos** (`hideSceneTitles`): solo en la hoja, con el separador elegido (o solo un espacio, ADR 0019) entre escenas del mismo
+  capítulo, decorativo. El título sigue para el lector de pantalla, y el botón para entrar en la escena aparece al
   recibir el foco. Los de capítulo y el aviso de guardado con problemas se ven siempre.
 
 ## Autoguardado

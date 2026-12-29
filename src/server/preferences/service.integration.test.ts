@@ -92,6 +92,6 @@ describe("preferencias de la cuenta", () => {
     await svc.updatePreferences(bob, { mode: "system" });
     expect((await svc.getPreferences(alice)).mode).toBe("dark");
     expect((await svc.getPreferences(bob)).mode).toBe("system");
-    expect((await svc.getPreferences(bob)).palette).toBe("garden");
+    expect((await svc.getPreferences(bob)).palette).toBe("neutral");
   });
 });

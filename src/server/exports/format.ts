@@ -1,6 +1,8 @@
 // Formato del manuscrito y textos fijos del archivo (ADR 0011). Todo lo que se quiera ajustar tras hablar con
 // escritoras está aquí; los conversores solo lo aplican.
 
+import { DEFAULT_SEPARATOR } from "../../lib/editor/separator";
+
 export const EXPORT_FORMATS = ["docx", "pdf"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
@@ -30,7 +32,8 @@ export const LAYOUT = {
   docxFont: "Times New Roman",
 } as const;
 
-export const SCENE_SEPARATOR = "* * *";
+/** El separador de quien no eligió otro, y el del PDF cuando su letra no tiene algún símbolo del elegido. */
+export const SCENE_SEPARATOR = DEFAULT_SEPARATOR;
 
 export const TEXTS: Record<ExportLocale, { chapter: (n: number) => string; fileName: string }> = {
   es: { chapter: (n) => `Capítulo ${n}`, fileName: "manuscrito" },

@@ -169,6 +169,8 @@ type SceneFlowProps = Shared & {
   openId: string | null;
   texts: Readonly<Record<string, SceneText>>;
   hideTitles: boolean;
+  /** Entre escenas va solo un espacio, sin separador. */
+  spaceOnly: boolean;
   /** Palabras en vivo de la escena abierta. */
   liveWords: { sceneId: string; count: number } | null;
   children: ReactNode;
@@ -176,20 +178,25 @@ type SceneFlowProps = Shared & {
 
 // El libro seguido: todas las escenas en orden de lectura. Solo la abierta tiene editor y autoguardado en marcha; las
 // demás son texto, y pasan a ser la abierta al pulsar en ellas.
-export function SceneFlow({ outline, openId, texts, hideTitles, liveWords, children, ...shared }: SceneFlowProps) {
+export function SceneFlow({ outline, openId, texts, hideTitles, spaceOnly, liveWords, children, ...shared }: SceneFlowProps) {
   const t = shared.dict.structure;
   return outline.chapters.map((chapter) => (
     <section key={chapter.id} aria-label={chapter.title || t.untitledChapter} className={`${paperClasses} flex flex-col gap-6`}>
       <div>
-        <h2 className="heading-display text-lg font-semibold break-words">{chapter.title || t.untitledChapter}</h2>
+        <h2 className="text-lg font-semibold break-words">{chapter.title || t.untitledChapter}</h2>
         {/* Sin `role="status"`: cambia al escribir y no se anuncia. */}
         <p className="text-sm text-text-muted">{pagesText(totalWords(chapter.scenes, liveWords), shared.dict.pages)}</p>
       </div>
       {chapter.scenes.length === 0 && <p className="text-base text-text-muted">{t.emptyChapter}</p>}
       {chapter.scenes.map((scene, index) => (
         <Fragment key={scene.id}>
-          {/* Sin títulos, una raya corta separa las escenas. No es el «* * *» que escribe la persona. */}
-          {hideTitles && index > 0 && <div aria-hidden="true" data-scene-divider className="mx-auto w-16 border-t border-border" />}
+          {/* Sin títulos, entre escenas va el separador elegido, o su hueco: oculto ocupa lo mismo y nada se mueve.
+              Si una escena ya trae uno escrito a mano junto al borde, el CSS lo oculta (globals.css). */}
+          {hideTitles && index > 0 && (
+            <div aria-hidden="true" data-scene-divider className={`sheet-text select-none ${spaceOnly ? "invisible" : ""}`}>
+              <hr />
+            </div>
+          )}
           <FlowScene {...shared} scene={scene} known={texts[scene.id]} open={scene.id === openId} hideTitle={hideTitles}>
             {scene.id === openId ? children : null}
           </FlowScene>

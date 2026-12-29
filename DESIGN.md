@@ -1,84 +1,83 @@
 ---
 name: SunWriter
-description: Verde de plantas alrededor de una hoja blanca; de noche, negro con resaltados verdes.
+description: Grises alrededor de una hoja blanca, con azul para actuar; de noche, negro con resaltados azules.
 colors:
-  surface: "#eff5ee"
-  desk: "#d5e6d1"
+  surface: "#f4f4f2"
+  desk: "#e4e4df"
   sheet: "#ffffff"
-  text: "#13231a"
-  text-muted: "#34483b"
-  border: "#4f6656"
-  divider: "#c4d8c0"
-  accent: "#187a3c"
-  accent-hover: "#126230"
-  accent-active: "#0d4b24"
+  text: "#1a1a1a"
+  text-muted: "#55554f"
+  border: "#6f6f6a"
+  divider: "#d8d8d3"
+  accent: "#2557c7"
+  accent-hover: "#1d479f"
+  accent-active: "#163a85"
   on-accent: "#ffffff"
-  focus: "#13231a"
-  selected: "#b9dfa4"
-  mention-surface: "#dff0cc"
+  focus: "#1a1a1a"
+  selected: "#ffffff"
+  mention-surface: "#e4ecfc"
   error: "#b3261e"
-  error-surface: "#fdecea"
-  success: "#1a5f58"
-  success-surface: "#e0f1ee"
-  disabled-surface: "#e1e8df"
-  disabled-text: "#4f5a51"
-  skeleton: "#c4d8c0"
-  selection: "#b4dcbc"
-  selection-text: "#13231a"
-  caret: "#187a3c"
+  error-surface: "#fceeed"
+  success: "#1b6a38"
+  success-surface: "#e8f5ec"
+  disabled-surface: "#e6e6e1"
+  disabled-text: "#5c5c57"
+  skeleton: "#e3e3de"
+  selection: "#bcd0f7"
+  selection-text: "#101010"
+  caret: "#1a56db"
   dark-surface: "#141414"
-  dark-desk: "#0a0a0a"
-  dark-sheet: "#1c1e1c"
-  dark-text: "#f0f5ef"
-  dark-text-muted: "#bcc4bc"
-  dark-border: "#838c84"
-  dark-divider: "#343834"
-  dark-accent: "#7fd46b"
-  dark-accent-hover: "#9be08a"
-  dark-accent-active: "#b6eaa8"
-  dark-on-accent: "#0a1f0c"
-  dark-focus: "#f0f5ef"
-  dark-selected: "#28482b"
-  dark-mention-surface: "#34491f"
-  dark-error: "#ffb3ab"
-  dark-error-surface: "#40211f"
-  dark-success: "#8ad3c6"
-  dark-success-surface: "#17332f"
-  dark-disabled-surface: "#2a2e2a"
-  dark-disabled-text: "#a3ada4"
-  dark-skeleton: "#343834"
-  dark-selection: "#2f6b3a"
+  dark-desk: "#0b0b0b"
+  dark-sheet: "#1e1e1e"
+  dark-text: "#ececec"
+  dark-text-muted: "#adadaa"
+  dark-border: "#8c8c88"
+  dark-divider: "#363634"
+  dark-accent: "#8fb1ff"
+  dark-accent-hover: "#a9c3ff"
+  dark-accent-active: "#c2d4ff"
+  dark-on-accent: "#0b1a3a"
+  dark-focus: "#ececec"
+  dark-selected: "#1e1e1e"
+  dark-mention-surface: "#26324d"
+  dark-error: "#ff9d95"
+  dark-error-surface: "#3a1a18"
+  dark-success: "#7fd69b"
+  dark-success-surface: "#15301d"
+  dark-disabled-surface: "#2a2a28"
+  dark-disabled-text: "#a0a09c"
+  dark-skeleton: "#2e2e2c"
+  dark-selection: "#3a548f"
   dark-selection-text: "#ffffff"
-  dark-caret: "#7fd46b"
+  dark-caret: "#9dbaff"
 typography:
   display:
-    fontFamily: "Sofia Sans Extra Condensed, Arial Narrow, sans-serif"
-    fontSize: "3rem"
-    fontWeight: 700
-    lineHeight: 1
-  headline:
-    fontFamily: "Sofia Sans Extra Condensed, Arial Narrow, sans-serif"
+    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
     fontSize: "1.5rem"
-    fontWeight: 700
-    lineHeight: 1
+    fontWeight: 600
+    lineHeight: 1.4
+  headline:
+    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 600
+    lineHeight: 1.5
   title:
-    fontFamily: "Sofia Sans Extra Condensed, Arial Narrow, sans-serif"
-    fontSize: "1.125rem"
-    fontWeight: 700
-    lineHeight: 1.1
-    letterSpacing: "0.02em"
+    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 600
+    lineHeight: 1.43
   body:
-    fontFamily: "Sofia Sans, system-ui, sans-serif"
+    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
     fontSize: "1rem"
     fontWeight: 400
     lineHeight: 1.5
   label:
-    fontFamily: "Sofia Sans, system-ui, sans-serif"
+    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.45
   sheet:
-    fontFamily: "Literata, Georgia, serif"
+    fontFamily: "Georgia, Times New Roman, serif"
     fontSize: "1.125rem"
     fontWeight: 400
     lineHeight: 1.7
@@ -123,18 +122,18 @@ components:
 
 ## Overview
 
-**Creative North Star: "La hoja en el jardín"**
+**Creative North Star: "La hoja sobre la mesa"**
 
-Una hoja blanca entre plantas. Un verde muy pálido rodea el texto sin entrar en él, y el verde intenso aparece solo cuando hay algo que hacer. De noche el entorno pasa a negro, la hoja también se oscurece y quedan los resaltados verdes.
+Una hoja blanca sobre una mesa gris. Un gris muy claro rodea el texto sin entrar en él, y el azul aparece sobre todo cuando hay algo que hacer. De noche el entorno pasa a negro, la hoja también se oscurece y quedan los resaltados azules.
 
-El verde de las plantas es la identidad de la app (decidido por el usuario el 2026-12-28). La inspiración de las ilustraciones y del estilo Girasol es la portada de *El idioma de los girasoles*: naranja de atardecer, azul, trazo de tinta y acuarela. De la contraportada vienen el mar pálido y el faro blanco y rojo. Es inspiración: nunca se copian ni se incluyen sus imágenes.
+El verde de las plantas es la identidad de la landing y del estilo Jardín (decidido por el usuario el 2026-12-28). La inspiración de las ilustraciones y del estilo Girasol es la portada de *El idioma de los girasoles*: naranja de atardecer, azul, trazo de tinta y acuarela. De la contraportada vienen el mar pálido y el faro blanco y rojo. Es inspiración: nunca se copian ni se incluyen sus imágenes.
 
-La interfaz es editorial y moderna, con una barra de una línea y títulos altos y condensados. El dibujo de tinta con color plano le da vida en las ilustraciones y los detalles pequeños, no en los controles.
+La interfaz es editorial y moderna, con una barra de una línea. El dibujo de tinta con color plano le da vida en las ilustraciones y los detalles pequeños, no en los controles.
 
 **Key Characteristics:**
-- Hoja tranquila, entorno con color.
-- El verde intenso actúa, el verde claro marca.
-- Dos voces en la interfaz (condensada y sans) y una tercera, la de la hoja, que elige quien escribe.
+- Hoja tranquila, entorno gris.
+- El acento actúa, los fondos suaves marcan.
+- Una voz en la interfaz (sans) y otra, la de la hoja, que elige quien escribe.
 - Dibujo de línea de tinta con color plano en ilustraciones y detalles.
 - Superficies planas, separadas por color y líneas finas.
 
@@ -142,50 +141,51 @@ La interfaz es editorial y moderna, con una barra de una línea y títulos altos
 
 | Parte | Estado al 2026-12-28 |
 |---|---|
-| Jardín como tema inicial, hoja oscura en modo oscuro y títulos en Sofia Sans Extra Condensed | Decidido por el autor; aplicado |
-| Girasol, Faro, Atardecer y Neutra como temas para elegir | Decidido por el autor; aplicados los cuatro |
+| Neutra como tema inicial y hoja oscura en modo oscuro | Decidido por el autor; aplicado |
+| Jardín, Girasol, Faro y Atardecer como temas para elegir | Decidido por el autor; aplicados los cuatro |
 | Dibujo en ilustraciones y detalles | Decidido por el autor; sin ilustraciones ni herramienta elegida |
-| Literata y Sofia Sans | Confirmadas y aplicadas |
-| «La hoja en el jardín» y los motivos de los dibujos | Propuesto; falta confirmarlo |
+| Geist en la interfaz; Georgia, Literata, Geist o la del sistema en la hoja; Sofia Sans en la landing | Decidido por el autor; aplicado |
+| «La hoja sobre la mesa» | Confirmado por el autor el 2026-12-28 |
+| Los motivos de los dibujos | Propuesto; falta confirmarlo |
 | Medidas, radios, foco, movimiento y estados de los controles | Ya en el código; se conservan |
 
 Al aplicarlo en el código:
 - `src/app/globals.css`: cambiar los valores de los tokens en claro y en los dos bloques oscuros, y añadir `selected`.
-- `src/app/[lang]/layout.tsx`: cambiar Geist por las letras nuevas y añadir un token para la condensada. La clave de verificación en dos pasos y los códigos de respaldo siguen en monoespaciada.
+- `src/app/[lang]/layout.tsx`: Geist es la letra de la app; las de la landing se cargan en su layout. La clave de verificación en dos pasos y los códigos de respaldo siguen en monoespaciada.
 - `src/components/editor/Structure.tsx`: marcar la escena abierta con `selected` en lugar de `sheet`.
 - `src/components/editor/MentionPicker.tsx`: quitar la sombra.
-- `src/server/preferences/schemas.ts`: la paleta guardada admite `garden` (Jardín, por defecto), `sunflower` (Girasol), `lighthouse` (Faro), `sunset` (Atardecer) y `neutral`, y se elige en la cuenta y en el menú del editor.
+- `src/server/preferences/schemas.ts`: la paleta guardada admite `neutral` (Neutra, por defecto), `garden` (Jardín), `sunflower` (Girasol), `lighthouse` (Faro) y `sunset` (Atardecer), y se elige en la cuenta y en el menú del editor.
 - Comprobar el resultado en claro, oscuro y móvil: las muestras solo se revisaron en escritorio.
 
 ### Landing
 
 Comparte marca con la app, pero es una superficie de otro tipo: puede ser muy expresiva, mientras que el editor sirve al texto. Su brief está en `.impeccable/surfaces/landing.md`: la página recorre «Un día de escritura», de la mañana de girasoles a la noche con el faro.
-- **Colores (2026-12-28):** la landing tiene los suyos, en verde planta con blanco y negro (`src/components/landing/landing.css`). Es el mismo verde del estilo Jardín, el inicial de la app, y no cambia con el estilo elegido.
+- **Colores (2026-12-28):** la landing tiene los suyos, en verde planta con blanco y negro (`src/components/landing/landing.css`). Es el mismo verde del estilo Jardín y no cambia con el estilo elegido.
 - **Decidido:** misma inspiración (girasoles, atardecer, mar y faro) y acuarela con tinta. Todas las imágenes son originales.
 - **Madera (roble y espresso):** el brief propone no usarla como paleta.
 - **Contenido:** solo lo que `PRODUCT.md` da por hecho. No hay usuarios, testimonios ni métricas que mostrar.
 
 ## Colors
 
-Verdes muy pálidos alrededor del texto, con un verde intenso en pocas dosis; en oscuro, negros neutros con el verde como único color. Estos son los valores de Jardín, el tema inicial. Los nombres coinciden con los tokens de `src/app/globals.css`; el prefijo `dark-` indica el valor del mismo token en modo oscuro. `selected` marca la escena actual (en Neutra vale lo mismo que `sheet`).
+Grises muy claros alrededor del texto, con un azul en pocas dosis; en oscuro, negros neutros con el azul como acento. Estos son los valores de Neutra. Los nombres coinciden con los tokens de `src/app/globals.css`; el prefijo `dark-` indica el valor del mismo token en modo oscuro. `selected` marca la escena actual (en Neutra vale lo mismo que `sheet`).
 
 ### Primary
-- **Verde planta** (`accent`, #187a3c): botones principales, enlaces y cursor de texto. De noche pasa a verde brote (#7fd46b).
+- **Azul** (`accent`, #2557c7): botones principales y enlaces. De noche pasa a azul claro (#8fb1ff). El cursor de texto (`caret`) es #1a56db, y de noche #9dbaff.
 
 ### Secondary
-- **Hoja nueva** (`selected`, #b9dfa4): la escena abierta en la estructura. De noche, #28482b.
-- **Lima tenue** (`mention-surface`, #dff0cc): menciones resaltadas en la hoja. De noche, #34491f.
-- **Verde azulado** (`success`, #1a5f58): confirmaciones, distinto del acento y siempre con icono y texto. De noche, #8ad3c6.
+- **Blanco de hoja** (`selected`, #ffffff): la escena abierta en la estructura. De noche, #1e1e1e.
+- **Azul pálido** (`mention-surface`, #e4ecfc): menciones resaltadas en la hoja. De noche, #26324d.
+- **Verde** (`success`, #1b6a38): confirmaciones, distinto del acento y siempre con icono y texto. De noche, #7fd69b.
 
 ### Neutral
-- **Verde niebla** (`surface`, #eff5ee): barra, paneles y fondo de las páginas.
-- **Césped pálido** (`desk`, #d5e6d1): solo el fondo que rodea la hoja.
+- **Gris claro** (`surface`, #f4f4f2): barra, paneles y fondo de las páginas.
+- **Gris de mesa** (`desk`, #e4e4df): solo el fondo que rodea la hoja.
 - **Hoja** (`sheet`, #ffffff): el texto, los formularios y los campos.
-- **Verde tinta** (`text`, #13231a) y **Verde tinta suave** (`text-muted`, #34483b): texto principal y secundario.
-- **Borde** (`border`, #4f6656) y **Línea** (`divider`, #c4d8c0): borde de los controles y separación decorativa.
+- **Tinta** (`text`, #1a1a1a) y **Tinta suave** (`text-muted`, #55554f): texto principal y secundario.
+- **Borde** (`border`, #6f6f6a) y **Línea** (`divider`, #d8d8d3): borde de los controles y separación decorativa.
 
 ### Named Rules
-**The Deep Green Acts, Pale Green Marks Rule.** El verde intenso significa «puedes pulsar aquí» y el verde claro, como fondo, significa «estás aquí» o «esto está marcado». Como los dos son verdes, la escena abierta va además subrayada. En oscuro se invierte: el verde vivo actúa y el apagado marca. En Girasol actúa el azul y marca el amarillo; el ámbar nunca es color de acento.
+**The Accent Acts, Soft Backgrounds Mark Rule.** El acento significa «puedes pulsar aquí» y un fondo suave significa «estás aquí» o «esto está marcado». La escena abierta va además subrayada: en Neutra su fondo es el de la hoja y en Jardín es un verde, como el acento. En Girasol actúa el azul y marca el amarillo; el ámbar nunca es color de acento.
 
 **The Quiet Sheet Rule.** Dentro de la hoja solo hay texto, menciones y selección. Ni fondos, ni texturas, ni dibujos detrás de lo que se escribe.
 
@@ -193,7 +193,7 @@ Verdes muy pálidos alrededor del texto, con un verde intenso en pocas dosis; en
 
 ### Temas para personalizar
 
-**Jardín** es el tema inicial. Los demás se eligen en la cuenta y en el menú del editor. Girasol, Faro y Atardecer usan las mismas letras que Jardín. Los valores de Girasol (amarillos y albaricoques con azul de mar) y de Neutra están en `globals.css`.
+**Neutra** es el tema inicial. Los demás se eligen en la cuenta y en el menú del editor. Los cinco usan las mismas letras y medidas: cambian solo los colores. Los valores de Jardín (verdes) y de Girasol (amarillos y albaricoques con azul de mar) están en `globals.css`.
 
 | Token | Faro claro | Faro oscuro | Atardecer claro | Atardecer oscuro |
 |---|---|---|---|---|
@@ -224,28 +224,27 @@ Verdes muy pálidos alrededor del texto, con un verde intenso en pocas dosis; en
 
 - **Faro:** el mar pálido de la contraportada, con el rojo del faro como acento.
 - **Atardecer:** paneles casi blancos, luz de melocotón y naranja quemado; de noche, violeta.
-- **Neutra:** los grises y el azul que tiene hoy `globals.css`, para quien no quiera color.
+- **Neutra:** los grises y el azul que tiene hoy `globals.css`, el tema inicial.
 
 En Faro y Atardecer el acento es cercano al color de error: los errores llevan siempre icono y texto, y no se distinguen solo por el color. Los iconos informativos y el de «Guardado» no usan `accent`: en Faro parecerían un error. La paleta de madera (roble y espresso) **no** es un tema del editor; queda como posibilidad para la landing.
 
 ## Typography
 
-**Display Font:** Sofia Sans Extra Condensed (con Arial Narrow)
-**Body Font:** Sofia Sans (con system-ui)
-**Sheet Font:** Literata (con Georgia); alternativa sin remates: Sofia Sans
+**Display y Body Font:** Geist (con system-ui)
+**Sheet Font:** Georgia; alternativas: Literata, Geist y la del sistema
 
-La condensada alta en mayúsculas da la voz editorial; la sans de la misma familia lleva los controles y los datos. Literata está hecha para leer textos largos.
+Geist lleva los títulos, los controles y los datos. La condensada y Sofia Sans quedan solo en la landing.
 
 ### Hierarchy
-- **Display** (700, 3rem, 1, mayúsculas): título del capítulo en la hoja y títulos de página.
-- **Headline** (700, 1.5rem, 1, mayúsculas): título del libro en la barra.
-- **Title** (700, 1.125rem, 1.1, 0.02em, mayúsculas): capítulos en la estructura y encabezados de panel.
+- **Display** (600, 1.5rem): títulos de página. El título del capítulo en la hoja va a 1.25rem.
+- **Headline** (600, 1rem): título del libro en la barra.
+- **Title** (600, 0.875rem): capítulos en la estructura y encabezado del panel de fichas.
 - **Body** (400, 1rem, 1.5): formularios, avisos y botones (peso 500).
 - **Label** (400, 0.875rem, 1.45): menús, escenas, conteos y ubicación («Capítulo 3 / Escena 2»). Los números van con cifras tabulares.
 - **Sheet** (400, 1.125rem, 1.7, máximo 65ch): el texto del manuscrito. Quien escribe elige entre 1, 1.125, 1.3125 y 1.5rem.
 
 ### Named Rules
-**The Author's Voice Rule.** La condensada nunca se usa para el texto del manuscrito, y las mayúsculas son solo de presentación (CSS): el título guardado conserva lo que escribió el autor.
+**The Author's Voice Rule.** La letra del texto del manuscrito la elige quien escribe. La condensada es solo de la landing.
 
 ## Layout
 
@@ -278,7 +277,7 @@ Esquinas suaves y discretas: 0,375rem en botones, campos y filas; 0,5rem en la h
 Claros y directos: cada control se reconoce sin explicación. El anillo de foco es siempre de 2px, separado 2px, en `focus`. Los cambios de estado duran 180ms (`ease-out`) y se anulan con `prefers-reduced-motion`.
 
 ### Buttons
-- **Primary:** fondo `accent` y texto `on-accent` (en Jardín, verde planta y blanco), 2.75rem de alto. Oscurece al pasar el ratón y al pulsar.
+- **Primary:** fondo `accent` y texto `on-accent` (en Neutra, azul y blanco), 2.75rem de alto. Oscurece al pasar el ratón y al pulsar.
 - **Secondary:** fondo de hoja con borde; pasa a `surface` con el ratón y a `divider` al pulsar.
 - **Disabled / loading:** `disabled-surface` y `disabled-text`, sin borde. Al enviar, el texto dice qué está pasando.
 
@@ -287,14 +286,14 @@ Claros y directos: cada control se reconoce sin explicación. El anillo de foco 
 - El borde pasa a `text` con el ratón y a 2px en `error` si hay un error.
 
 ### Navigation
-- **Barra del editor:** título del libro y secciones en condensada, sin cajas, con una sola línea debajo. Solo el estado de guardado puede destacar.
+- **Barra del editor:** título del libro y secciones sin cajas, con una sola línea debajo. Solo el estado de guardado puede destacar.
 - **Estructura:** filas de 2.25rem como mínimo. La escena abierta va en `selected` y con peso 600, no solo con color.
 
 ### Messages
 - Borde y fondo del color de su tipo, icono y texto que dice qué pasó y cómo seguir. Radio de 0,375rem.
 
 ### Sheet (componente propio)
-- Una hoja blanca por capítulo sobre la mesa. El separador de escena es `* * *` centrado en `text-muted`.
+- Una hoja blanca por capítulo sobre la mesa. El separador de escena es el que elija quien escribe (`* * *` si no elige) centrado en `text-muted`. Entre escenas, con los títulos ocultos, se ve el mismo separador, o solo un espacio si así se elige.
 - **Menciones:** se leen como texto normal. Resaltadas, llevan fondo `mention-surface`; si falta la ficha, subrayado punteado.
 
 ## Do's and Don'ts

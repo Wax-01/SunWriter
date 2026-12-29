@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useSyncExternalStore } from "react";
+import { Check } from "@phosphor-icons/react/ssr";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { applyPalette, defaultPalette, paletteChangeEvent, palettes, parsePaletteCookie, type Palette } from "@/lib/palette";
 import { chosenHere } from "./palette-choice";
@@ -25,14 +26,15 @@ export function PaletteSwitcher({ dict, onSelect }: { dict: Dictionary["nav"]; o
     neutral: dict.paletteNeutral,
   };
   return (
-    <fieldset className="flex min-w-0 items-center">
+    <fieldset className="w-full min-w-0">
       <legend className="sr-only">{dict.paletteLabel}</legend>
-      {/* El inicial arriba y los demás de dos en dos: no caben en una fila en el menú del editor ni en un móvil. */}
-      <div className="grid grid-cols-2 rounded-control border border-border bg-sheet">
+      {/* El inicial arriba, a todo el ancho, y los demás de dos en dos: así caben en el menú del editor y en un móvil. */}
+      <div className="grid grid-cols-2 gap-1.5">
         {palettes.map((palette) => (
           <label
             key={palette}
-            className="relative inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center px-3 text-sm transition-colors duration-(--duration-state) ease-(--ease-state) nth-1:col-span-2 nth-1:rounded-t-[0.3rem] nth-4:rounded-bl-[0.3rem] nth-5:rounded-br-[0.3rem] hover:bg-surface has-checked:bg-accent has-checked:text-on-accent has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus"
+            // El elegido lleva marca, borde doble y negrita: no se distingue solo por el color.
+            className="relative flex min-h-10 min-w-24 cursor-pointer flex-col gap-1 rounded-control border border-border bg-sheet p-1.5 text-sm transition-colors duration-(--duration-state) ease-(--ease-state) nth-1:col-span-2 hover:bg-surface has-checked:border-text has-checked:font-semibold has-checked:ring-1 has-checked:ring-text has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus"
           >
             <input
               type="radio"
@@ -48,7 +50,17 @@ export function PaletteSwitcher({ dict, onSelect }: { dict: Dictionary["nav"]; o
               onClick={() => current === palette && onSelect(palette)}
               className="absolute inset-0 size-full cursor-pointer opacity-0"
             />
-            {labels[palette]}
+            {/* Muestra: fondo, hoja, texto y acento del estilo, en el modo activo (globals.css, `data-swatch`). */}
+            <span data-swatch={palette} aria-hidden="true" className="flex rounded-sm border border-divider bg-surface p-1">
+              <span className="flex h-6 w-full items-center justify-between gap-2 rounded-sm bg-sheet px-2">
+                <span className="h-1 w-3/5 rounded-full bg-text" />
+                <span className="size-3 shrink-0 rounded-full bg-accent" />
+              </span>
+            </span>
+            <span className="flex items-center justify-center gap-1">
+              {current === palette && <Check aria-hidden="true" size={14} weight="bold" />}
+              {labels[palette]}
+            </span>
           </label>
         ))}
       </div>

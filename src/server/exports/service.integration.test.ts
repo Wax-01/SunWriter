@@ -5,6 +5,7 @@ import postgres, { type TransactionSql } from "postgres";
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import { createEntityService } from "../entities/service";
 import { createManuscriptService } from "../manuscript/service";
+import { createPreferencesService } from "../preferences/service";
 import { doc, mention, p } from "./fixtures";
 import { createExportProcessor, type ProcessorDeps } from "./processor";
 import type { ExportOptions } from "./repository";
@@ -159,6 +160,40 @@ describe("procesar", () => {
 
     expect(await service.get(userId, plain.id)).toMatchObject({ status: "done", downloadable: true, error: null });
     expect(await row(plain.id)).toMatchObject({ attempts: 1, ttl: 24 * 60 * 60 });
+  });
+
+  it("usa el separador que guardó su dueño, no el de otra cuenta", async () => {
+    const preferences = createPreferencesService({ sql });
+    const mine = await setup();
+    const other = await setup();
+    await preferences.updatePreferences(mine.userId, { sceneSeparator: "~" });
+    const textOf = async ({ userId, projectId }: typeof mine) => {
+      const chapter = await manuscript.createChapter(userId, projectId, "Uno");
+      await addScene(userId, chapter.id, p("a"));
+      await addScene(userId, chapter.id, p("b"));
+      const { id } = await service.enqueue(userId, projectId, DOCX);
+      await processor().processJob(id, userId);
+      return docxText(userId, id);
+    };
+
+    expect(await textOf(mine)).toEqual(["Novela", "Uno", "a", "~", "b"]);
+    expect(await textOf(other)).toEqual(["Novela", "Uno", "a", "* * *", "b"]);
+  });
+
+  it("con solo espacio deja una línea en blanco entre escenas", async () => {
+    const { userId, projectId } = await setup();
+    await createPreferencesService({ sql }).updatePreferences(userId, { spaceBetweenScenes: true });
+    const chapter = await manuscript.createChapter(userId, projectId, "Uno");
+    await addScene(userId, chapter.id, p("a"));
+    await addScene(userId, chapter.id, p("b"));
+    const { id } = await service.enqueue(userId, projectId, DOCX);
+    await processor().processJob(id, userId);
+
+    // La línea en blanco es un párrafo sin texto (puede salir como <w:p/>): se mira párrafo a párrafo.
+    const { file } = await service.download(userId, id);
+    const paragraphs = strFromU8(unzipSync(file)["word/document.xml"]).split(/<\/w:p>|<w:p\/>/)
+      .map((xml) => [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join(""));
+    expect(paragraphs.slice(paragraphs.indexOf("a"), paragraphs.indexOf("b") + 1)).toEqual(["a", "", "b"]);
   });
 
   it("lee el libro en un solo momento: lo guardado a mitad de la lectura no entra", async () => {

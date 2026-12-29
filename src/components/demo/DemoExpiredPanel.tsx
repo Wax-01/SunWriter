@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { getDraftStore } from "@/components/editor/session";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
-import { pendingDemoText, storedDemo } from "@/lib/demo/pending";
+import { pendingDemoText, storedDemo, storedDemoSeparator } from "@/lib/demo/pending";
 import { FormMessage } from "../FormMessage";
 import { DemoButton } from "./DemoButton";
 import { PendingText } from "./PendingText";
@@ -19,7 +19,8 @@ export function DemoExpiredPanel({ lang, dict, errors }: DemoExpiredPanelProps) 
   useEffect(() => {
     let cancelled = false;
     const userId = storedDemo(() => window.localStorage);
-    void (userId ? pendingDemoText(getDraftStore(), userId) : Promise.resolve([])).then((found) => {
+    const separator = userId ? storedDemoSeparator(() => window.localStorage, userId) : undefined;
+    void (userId ? pendingDemoText(getDraftStore(), userId, separator) : Promise.resolve([])).then((found) => {
       if (!cancelled) setTexts(found);
     });
     return () => {

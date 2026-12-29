@@ -104,6 +104,12 @@ describe("buildBook", () => {
     ]);
   });
 
+  it("lleva el separador elegido y, sin él, `* * *`", () => {
+    const input = { title: "t", author: null, locale: "es" as const, chapters, names: NONE };
+    expect(buildBook(input).separator).toBe("* * *");
+    expect(buildBook({ ...input, separator: "~" }).separator).toBe("~");
+  });
+
   it("en inglés: Chapter N", () => {
     const book = buildBook({ title: "t", author: "Autora", locale: "en", chapters, names: NONE });
     expect(book.chapters[1].heading).toBe("Chapter 2");
@@ -185,6 +191,16 @@ describe("separador entre escenas", () => {
     expect(blocks(doc(p("uno"), hr, p()), two)).toEqual(["uno", sep, "dos"]);
     expect(blocks(one, doc(p(), hr, p("dos")))).toEqual(["uno", sep, "dos"]);
     expect(blocks(one, doc(hr, p()), two)).toEqual(["uno", sep, "dos"]); // una escena que solo tiene "***"
+  });
+
+  it("con solo espacio va una línea en blanco, y los del autor se mantienen", () => {
+    const spaced = (...scenes: DocNode[]) => show(buildBook({
+      title: "t", author: null, locale: "es", names: NONE, spaceBetweenScenes: true,
+      chapters: [{ title: "c", scenes: scenes.map((content) => ({ content })) }],
+    }).chapters[0].blocks);
+    expect(spaced(one, two)).toEqual(["uno", "", "dos"]);
+    expect(spaced(doc(p("uno"), hr, p()), two)).toEqual(["uno", sep, "dos"]); // sin hueco de más junto al suyo
+    expect(spaced(doc(p("uno"), hr, p("dos")))).toEqual(["uno", sep, "dos"]);
   });
 
   it("los del autor no se tocan", () => {

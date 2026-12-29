@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Literata, Sofia_Sans, Sofia_Sans_Extra_Condensed } from "next/font/google";
+import { Geist, Geist_Mono, Literata } from "next/font/google";
 import { InlineScript } from "@/components/InlineScript";
 import { hasLocale, locales } from "@/i18n/config";
 import { getDictionary, getLocale, loadDictionary } from "@/i18n/get-dictionary";
@@ -8,14 +8,12 @@ import { siteUrl } from "@/lib/site-url";
 import { themeInitScript } from "@/lib/theme";
 import "../globals.css";
 
-// Letras de los estilos (los tokens están en globals.css). Solo se precargan las del estilo inicial que se ven al
-// entrar; las demás se descargan cuando algo las usa: Literata en la hoja y Geist con Neutra.
-const sofia = Sofia_Sans({ variable: "--font-sofia", subsets: ["latin"] });
-const sofiaCondensed = Sofia_Sans_Extra_Condensed({ variable: "--font-sofia-condensed", subsets: ["latin"] });
+// Letras de la app (los tokens están en globals.css). Se precarga Geist, la de la interfaz; las demás se descargan
+// cuando algo las usa: Literata si se elige para la hoja. Las de la landing las carga su layout.
 const literata = Literata({ variable: "--font-literata", subsets: ["latin"], style: ["normal", "italic"], preload: false });
-const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"], preload: false });
+const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"], preload: false });
-const fontVariables = [sofia, sofiaCondensed, literata, geistSans, geistMono].map((font) => font.variable).join(" ");
+const fontVariables = [literata, geistSans, geistMono].map((font) => font.variable).join(" ");
 
 export function generateStaticParams() {
   return locales.map((lang) => ({ lang }));
