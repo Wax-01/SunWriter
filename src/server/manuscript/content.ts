@@ -95,9 +95,12 @@ export function mentionNames(names: ReadonlyMap<string, string>): (node: DocNode
   };
 }
 
+/** Una letra o una cifra. No `\p{N}`: Postgres no toma «½» ni «²» por cifras. */
+const WORD_CHARACTER = /[\p{L}\p{Nd}\p{Nl}]/u;
+
+/** Lo separado por espacios que tenga alguna letra o cifra: una raya o un signo sueltos no son una palabra. */
 export function countWords(text: string): number {
-  const trimmed = text.trim();
-  return trimmed ? trimmed.split(/\s+/u).length : 0;
+  return text.split(/\s+/u).filter((part) => WORD_CHARACTER.test(part)).length;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

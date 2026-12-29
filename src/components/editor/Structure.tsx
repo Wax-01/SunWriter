@@ -14,7 +14,7 @@ import {
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { ArrowDown, ArrowUp, DotsSixVertical, DotsThree, PencilSimple, Plus, Trash } from "@phosphor-icons/react/ssr";
 import { fill } from "@/i18n/format";
-import { pagesText, totalWords } from "@/lib/editor/pages";
+import { pagesText, totalWords, type LiveCounts } from "@/lib/editor/pages";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import type { Outline, OutlineChapter, SceneMeta } from "@/lib/manuscript/client";
 import { Button } from "../Button";
@@ -40,8 +40,8 @@ type StructureProps = StructureActions & {
   editingId: string | null;
   /** Lo escrito en los títulos que no se pudieron guardar: el campo se reabre con ello. */
   draftTitles: ReadonlyMap<string, { title: string }>;
-  /** Palabras en vivo de la escena abierta. */
-  liveWords: { sceneId: string; count: number } | null;
+  /** Palabras en vivo de las escenas con texto sin guardar y de la abierta. */
+  liveWords: LiveCounts;
   dict: Dictionary["editor"];
 };
 
@@ -224,7 +224,7 @@ export function Structure({ outline, openId, editingId, draftTitles, liveWords, 
   const sceneTitle = (s: SceneMeta) => s.title || t.untitledScene;
   const chapterIds = outline.chapters.map((c) => c.id);
   const typed = (id: string) => draftTitles.get(id)?.title;
-  const words = (scene: SceneMeta) => (liveWords?.sceneId === scene.id ? liveWords.count : scene.word_count);
+  const words = (scene: SceneMeta) => liveWords.get(scene.id) ?? scene.word_count;
 
   return (
     <nav aria-label={t.title} className="flex flex-col gap-3 p-2">

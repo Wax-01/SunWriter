@@ -6,6 +6,11 @@ export function fill(template: string, values: Record<string, string | number>):
   return template.replace(/\{(\w+)\}/g, (m, key: string) => (key in values ? String(values[key]) : m));
 }
 
+/** Con separador de miles según el idioma, también con cuatro cifras («2.150», «2,150»). */
+export function formatNumber(value: number, lang: string): string {
+  return new Intl.NumberFormat(lang, { useGrouping: "always" }).format(value);
+}
+
 /** "45 segundos", "1 minuto", "3 minutos": redondea hacia arriba para no decir un tiempo menor al real. */
 export function formatWait(seconds: number, time: Dictionary["errors"]["time"]): string {
   const s = Math.max(1, Math.ceil(seconds));

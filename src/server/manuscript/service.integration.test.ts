@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { withUser } from "../db/with-user";
 import { createEntitySchema } from "../entities/schemas";
 import { createEntityService } from "../entities/service";
-import type { DocNode } from "./content";
+import { countWords, docToText, type DocNode } from "./content";
 import { createManuscriptService, ManuscriptError, type ManuscriptService } from "./service";
 
 const sql = postgres(inject("appDbUrl"), { onnotice: () => {} });
@@ -139,6 +139,18 @@ describe("autoguardado", () => {
     const scene = await svc.getScene(alice, a.id);
     expect(scene.content).toEqual(doc("Era una noche oscura.", "Llovía."));
     expect(scene.word_count).toBe(5);
+  });
+
+  it("el conteo en SQL sigue la misma regla que countWords", async () => {
+    const { a } = await seedBook();
+    const texts = ["— Hola", "—Hola", "¿ ? ... * * * « »", "é ñ ¿Él? 1990 Ⅻ", "½ ²", "franco-alemán don't", "uno\tdos\u00a0tres\u1680cuatro\u2007cinco\u202fseis\ufeffsiete"];
+    let version = 1;
+    for (const text of texts) {
+      const content = doc(text);
+      const expected = countWords(docToText(content));
+      expect((await svc.saveContent(alice, a.id, { content, baseVersion: version++ })).wordCount, text).toBe(expected);
+      expect((await svc.getScene(alice, a.id)).word_count, text).toBe(expected); // este sale del SQL
+    }
   });
 
   it("bloqueo optimista: un guardado con versión vieja no sobrescribe", async () => {

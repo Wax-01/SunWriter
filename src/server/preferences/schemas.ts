@@ -10,6 +10,8 @@ export const PALETTES = palettes;
 /** `serif` es Georgia y `sans`, la letra del sistema: así lo guardado antes sigue valiendo. */
 export const SHEET_FONTS = ["serif", "literata", "geist", "sans"] as const;
 export const SHEET_FONT_SIZES = ["small", "normal", "large", "xlarge"] as const;
+/** Qué total enseña el contador de palabras. */
+export const WORD_COUNT_SCOPES = ["book", "chapter"] as const;
 
 export type Preferences = {
   mode: (typeof MODES)[number];
@@ -29,6 +31,8 @@ export type Preferences = {
   sceneSeparator: string;
   /** Entre escenas va solo un espacio, sin separador; los escritos a mano se mantienen. */
   spaceBetweenScenes: boolean;
+  /** El contador de la barra: el total del libro o el del capítulo actual. */
+  wordCountScope: (typeof WORD_COUNT_SCOPES)[number];
 };
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
@@ -43,6 +47,7 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   autoDash: false,
   sceneSeparator: DEFAULT_SEPARATOR,
   spaceBetweenScenes: false,
+  wordCountScope: "book",
 };
 
 const oneOf = <const T extends readonly [string, ...string[]]>(values: T) =>
@@ -68,6 +73,7 @@ const fields = {
   autoDash: flag,
   sceneSeparator: separator,
   spaceBetweenScenes: flag,
+  wordCountScope: oneOf(WORD_COUNT_SCOPES),
 } satisfies { [K in keyof Preferences]: z.ZodType<Preferences[K]> };
 
 /**

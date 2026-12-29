@@ -22,6 +22,8 @@ export type SceneMeta = {
 export type Scene = SceneMeta & { content: DocNode };
 export type OutlineChapter = Chapter & { scenes: SceneMeta[] };
 export type Outline = { project: Project; chapters: OutlineChapter[] };
+/** El libro entero con sus textos, en orden de lectura. */
+export type Manuscript = { project: Project; chapters: (Chapter & { scenes: Scene[] })[] };
 
 export type SavedContent = {
   version: number;
@@ -47,6 +49,7 @@ export const manuscriptApi = {
   listProjects: () => apiRequest<{ projects: Project[] }>("GET", "/api/projects"),
   createProject: (title: string) => apiRequest<Project>("POST", "/api/projects", { title }),
   getOutline: (projectId: string) => apiRequest<Outline>("GET", `/api/projects/${projectId}`),
+  getManuscript: (projectId: string) => apiRequest<Manuscript>("GET", `/api/projects/${projectId}/manuscript`),
   listTrash: (projectId: string) => apiRequest<Trash>("GET", `/api/projects/${projectId}/trash`),
 
   createChapter: (projectId: string, title = "") => apiRequest<Chapter>("POST", `/api/projects/${projectId}/chapters`, { title }),

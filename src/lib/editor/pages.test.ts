@@ -16,12 +16,13 @@ describe("estimado de páginas", () => {
   });
 
   it("suma palabras y no páginas ya redondeadas", () => {
-    expect(estimatedPages(totalWords([scene("a", 10), scene("b", 10), scene("c", 10)], null))).toBe(1);
+    expect(estimatedPages(totalWords([scene("a", 10), scene("b", 10), scene("c", 10)], new Map()))).toBe(1);
   });
 
-  it("la escena abierta cuenta con lo escrito en vivo", () => {
-    const scenes = [scene("a", 100), scene("b", 200)];
-    expect(totalWords(scenes, { sceneId: "b", count: 260 })).toBe(360);
-    expect(totalWords(scenes, { sceneId: "otra", count: 999 })).toBe(300);
+  it("las escenas con texto sin guardar cuentan con lo escrito en vivo, también si quedan en cero", () => {
+    const scenes = [scene("a", 100), scene("b", 200), scene("c", 50)];
+    expect(totalWords(scenes, new Map([["b", 260]]))).toBe(410);
+    expect(totalWords(scenes, new Map([["a", 0], ["b", 260]]))).toBe(310);
+    expect(totalWords(scenes, new Map([["otra", 999]]))).toBe(350);
   });
 });
