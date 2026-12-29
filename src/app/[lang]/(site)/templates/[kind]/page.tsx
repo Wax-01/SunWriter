@@ -5,6 +5,7 @@ import { PageSkeleton } from "@/components/entities/PageSkeleton";
 import { TemplateEditor } from "@/components/entities/TemplateEditor";
 import { GuardedLink } from "@/components/leave-guard";
 import { getDictionary } from "@/i18n/get-dictionary";
+import { BASIC_FIELDS } from "@/lib/editor/entity-fields";
 import { requirePage } from "@/lib/entities/server";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -25,6 +26,8 @@ async function TemplateGate({ params }: { params: Promise<{ kind: string }> }) {
   const { lang, dict } = await requirePage(`/templates/${kind}`);
   if (kind !== "character" && kind !== "place") notFound();
   const t = dict.templates;
+  // Los nombres que la ficha ya trae, para avisar si se pegan como campo extra.
+  const basicNames = [dict.entities.nameLabel, ...BASIC_FIELDS[kind].map((id) => dict.entities.fields[id])];
   const link = "inline-flex min-h-10 items-center rounded-control px-3 hover:bg-sheet active:bg-divider aria-[current=page]:bg-divider aria-[current=page]:font-semibold aria-[current=page]:underline aria-[current=page]:underline-offset-4";
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-10">
@@ -46,7 +49,7 @@ async function TemplateGate({ params }: { params: Promise<{ kind: string }> }) {
         ))}
       </nav>
       <p className="rounded-control border border-border bg-surface p-3">{t.notice}</p>
-      <TemplateEditor key={kind} kind={kind} dict={t} errors={dict.errors} />
+      <TemplateEditor key={kind} kind={kind} dict={t} errors={dict.errors} basicNames={basicNames} />
     </div>
   );
 }

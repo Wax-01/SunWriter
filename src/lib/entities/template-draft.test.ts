@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { saveTemplateSchema } from "../../server/entities/schemas";
 import type { Template } from "./client";
 import {
-  addField, changeField, isDirty, MAX_FIELDS, MAX_LABEL, moveField, rebaseTemplate, removeField, saveTemplateDraft, toDraft, toPayload,
+  addField, addFields, changeField, isDirty, MAX_FIELDS, MAX_LABEL, moveField, rebaseTemplate, removeField, saveTemplateDraft, toDraft, toPayload,
   validate, type DraftField,
 } from "./template-draft";
 
@@ -40,6 +40,14 @@ describe("borrador de plantilla", () => {
     let fields: DraftField[] = [];
     for (let i = 0; i <= MAX_FIELDS; i++) fields = addField(fields, String(i));
     expect(fields).toHaveLength(50);
+  });
+
+  it("agrega varios en orden, como texto largo y sin pasar de 50", () => {
+    const added = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `new-${i}`, label: `Nuevo ${i}` }));
+    const fields = addFields(toDraft(base), added(2));
+    expect(labels(fields)).toEqual(["Oficio", "Mote", "Miedo", "Nuevo 0", "Nuevo 1"]);
+    expect(fields.slice(3).map((f) => [f.id, f.type, f.key])).toEqual([["new-0", "long_text", undefined], ["new-1", "long_text", undefined]]);
+    expect(addFields(toDraft(base), added(60))).toHaveLength(MAX_FIELDS);
   });
 
   it("el servidor admite exactamente los topes del cliente", () => {

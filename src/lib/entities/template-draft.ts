@@ -17,6 +17,12 @@ export function addField(fields: readonly DraftField[], id: string): DraftField[
   return fields.length >= MAX_FIELDS ? [...fields] : [...fields, { id, label: "", type: "text" }];
 }
 
+/** Agrega de una vez los nombres pegados, como texto largo y sin pasar del máximo. */
+export function addFields(fields: readonly DraftField[], added: readonly { id: string; label: string }[]): DraftField[] {
+  const fits = added.slice(0, Math.max(0, MAX_FIELDS - fields.length));
+  return [...fields, ...fits.map(({ id, label }): DraftField => ({ id, label, type: "long_text" }))];
+}
+
 export const removeField = (fields: readonly DraftField[], id: string) => fields.filter((f) => f.id !== id);
 
 export const changeField = (fields: readonly DraftField[], id: string, patch: Partial<Pick<DraftField, "label" | "type">>) =>

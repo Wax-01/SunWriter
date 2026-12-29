@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-28 (SW-20: Neutra como estilo inicial, letra de la hoja en la barra, guion a raya y separador a elegir o solo un espacio entre escenas; SW-19: landing y estilos Jardín, Girasol, Faro, Atardecer y Neutra; SW-18: criterios para las pruebas; SW-17: panel de fichas y resaltado por ficha; SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
+> Última actualización: 2026-12-28 (SW-26: pegar varios campos en las plantillas; SW-19: landing y estilos Jardín, Girasol, Faro, Atardecer y Neutra; SW-18: criterios para las pruebas; SW-17: panel de fichas y resaltado por ficha; SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
 > PDF; SW-8: editor de escenas; SW-10: demo temporal y mantenimiento periódico)
 
 ## Estado de las decisiones
@@ -20,7 +20,7 @@
 | Archivos exportados | `bytea` temporal en Postgres con `expires_at` | Decidido |
 | Editor | TipTap, solo párrafo, negrita, cursiva, separador y menciones (ADR 0010, SW-8 y SW-9) | Decidido |
 | Menciones | Nodo de mención de TipTap, invisible fuera del editor; al guardar se sincroniza `scene_entities` y las inválidas se ignoran e informan en `ignoredMentions` (ADR 0006, SW-5). UI: buscador de `@`, crear ficha, nombre actual y panel de la ficha (ADR 0010, SW-9) | Decidido |
-| Fichas | Campos básicos + `extra jsonb` + plantilla por autor; API de personajes y lugares (ADR 0004). UI: lista, alta, ficha, apariciones, borrado y plantillas; biblioteca desplegable con capítulos y fichas (ADR 0013, SW-13) | Decidido (lugar provisional) |
+| Fichas | Campos básicos + `extra jsonb` + plantilla por autor; API de personajes y lugares (ADR 0004). UI: lista, alta, ficha, apariciones, borrado y plantillas; biblioteca desplegable con capítulos y fichas (ADR 0013, SW-13); pegar varios campos en una plantilla (ADR 0013, SW-26) | Decidido (lugar provisional) |
 | Sagas | Carpetas que agrupan proyectos (libros) en orden y comparten fichas (ADR 0005) | Decidido (detalle abajo) |
 | Orden en el manuscrito | Mover capítulos y escenas exige vecinos contiguos, como en sagas; si no, `409 stale_move` (ADR 0003, SW-4) | Decidido |
 | Idioma de la interfaz | Español e inglés desde el inicio; prefijo en la ruta (`/es`, `/en`), diccionarios propios y cookie de idioma (ADR 0007, SW-6) | Decidido |
@@ -73,7 +73,7 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 
 ## Fichas y plantillas por autor
 
-*Backend hecho en SW-3 (ADR 0004). UI hecha en SW-13 (ADR 0013).*
+*Backend hecho en SW-3 (ADR 0004). UI hecha en SW-13 (ADR 0013). En SW-26 se añadió pegar varios campos a la vez.*
 
 - **Personaje:** nombre, edad, apariencia, personalidad y origen. La edad es **texto** (máx. 100), para admitir "unos 300 años" o "desconocida".
 - **Lugar** (provisional): nombre, descripción y campos extra. La API es genérica por tipo desde ya, para no rehacerla cuando se definan los lugares.
