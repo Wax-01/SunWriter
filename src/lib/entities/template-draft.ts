@@ -1,17 +1,34 @@
-// Borrador de la plantilla de un tipo de ficha: agregar, quitar, mover, validar y volver a aplicar lo cambiado sobre la
-// versión que guardó otro. Sin navegador.
-import { outcomeUnknown } from "../api/client";
+// Borrador de la plantilla de un grupo o de un tipo: agregar, quitar, mover, validar y volver a aplicar lo cambiado sobre
+// la versión que guardó otro. Sin navegador.
+import { outcomeUnknown, type ApiResult } from "../api/client";
 import type { ApiError } from "@/i18n/auth-errors";
-import type { EntityEditApi, EntityKind, Template, TemplateField, TemplateFieldInput } from "./client";
+import type { FieldBuiltin, Template, TemplateField, TemplateFieldInput } from "./client";
+import { fieldName, type BuiltinNames } from "./groups";
 
 /** Los mismos límites que el servidor (src/server/entities/schemas.ts, que no se puede importar en el navegador). */
 export const MAX_FIELDS = 50;
 export const MAX_LABEL = 100;
 
-/** `id` identifica la fila en pantalla: la `key`, o uno provisional en los campos nuevos (sin `key`). */
-export type DraftField = { id: string; key?: string; label: string; type: TemplateField["type"] };
+/**
+ * `id` identifica la fila en pantalla: la `key`, o uno provisional en los campos nuevos (sin `key`). `label` null: un
+ * campo por defecto sin renombrar, que se muestra traducido.
+ */
+export type DraftField = { id: string; key?: string; label: string | null; builtin?: FieldBuiltin; type: TemplateField["type"] };
 
 export const toDraft = (template: Template): DraftField[] => template.fields.map((f) => ({ id: f.key, ...f }));
+
+/**
+ * Lo que queda en `label` al escribir `typed`: volver a poner el nombre traducido de un campo que seguía sin renombrar
+ * no lo fija, así se sigue traduciendo.
+ */
+export function typedLabel(base: Template, field: DraftField, typed: string, names: BuiltinNames): string | null {
+  const before = base.fields.find((f) => f.key === field.key);
+  return before?.label === null && typed === names.fields[before.builtin!] ? null : typed;
+}
+
+/** Las keys guardadas que el borrador ya no tiene. */
+export const removedKeys = (base: Template, draft: readonly DraftField[]) =>
+  base.fields.map((f) => f.key).filter((key) => !draft.some((f) => f.key === key));
 
 export function addField(fields: readonly DraftField[], id: string): DraftField[] {
   return fields.length >= MAX_FIELDS ? [...fields] : [...fields, { id, label: "", type: "text" }];
@@ -40,32 +57,41 @@ export function moveField(fields: readonly DraftField[], id: string, by: -1 | 1)
 
 export type LabelError = "required" | "tooLong" | "duplicate";
 
-/** Errores por fila. La repetida es la segunda, sin distinguir mayúsculas (como en el servidor). */
-export function validate(fields: readonly DraftField[]): Record<string, LabelError> {
+/**
+ * Errores por fila, sin distinguir mayúsculas. Como el servidor, un nombre repetido solo cuenta si lo trae un campo
+ * nuevo o renombrado: lo que dejó una migración o una unión se puede conservar.
+ */
+export function validate(base: Template, fields: readonly DraftField[], names: BuiltinNames): Record<string, LabelError> {
+  const before = new Map(base.fields.map((f) => [f.key, f.label]));
   const errors: Record<string, LabelError> = {};
-  const seen = new Set<string>();
-  for (const { id, label } of fields) {
-    const clean = label.trim();
-    if (!clean) errors[id] = "required";
-    else if (clean.length > MAX_LABEL) errors[id] = "tooLong";
-    else if (seen.has(clean.toLowerCase())) errors[id] = "duplicate";
-    seen.add(clean.toLowerCase());
+  const seen = new Map<string, { id: string; changed: boolean }>();
+  for (const field of fields) {
+    const clean = (fieldName(field, names) ?? "").trim();
+    const changed = !field.key || before.get(field.key) !== (field.label === null ? null : field.label.trim());
+    if (!clean) errors[field.id] = "required";
+    else if (clean.length > MAX_LABEL) errors[field.id] = "tooLong";
+    const same = seen.get(clean.toLowerCase());
+    if (clean && same && (changed || same.changed)) errors[changed ? field.id : same.id] = "duplicate";
+    if (!same) seen.set(clean.toLowerCase(), { id: field.id, changed });
   }
   return errors;
 }
 
+/** Lo que se envía: solo key, label y type (`builtin` no lo admite la API). */
 export const toPayload = (fields: readonly DraftField[]): TemplateFieldInput[] =>
-  fields.map(({ key, label, type }) => ({ ...(key ? { key } : {}), label: label.trim(), type }));
+  fields.map(({ key, label, type }) => ({ ...(key ? { key } : {}), label: label === null ? null : label.trim(), type }));
+
+const clean = (label: string | null) => (label === null ? null : label.trim());
 
 export function isDirty(base: Template, fields: readonly DraftField[]): boolean {
   return (
     base.fields.length !== fields.length ||
-    base.fields.some((f, i) => f.key !== fields[i].key || f.label !== fields[i].label.trim() || f.type !== fields[i].type)
+    base.fields.some((f, i) => f.key !== fields[i].key || f.label !== clean(fields[i].label) || f.type !== fields[i].type)
   );
 }
 
-const sameNew = (a: { label: string; type: string }, b: { label: string; type: string }) =>
-  a.label.trim().toLowerCase() === b.label.trim().toLowerCase() && a.type === b.type;
+const sameNew = (a: { label: string | null; type: string }, b: { label: string | null; type: string }) =>
+  clean(a.label)?.toLowerCase() === clean(b.label)?.toLowerCase() && a.type === b.type;
 
 /**
  * Aplica sobre `saved` lo que se cambió respecto a `base`. Lo que no se tocó queda como lo dejó el otro. `lost`: campos
@@ -77,7 +103,7 @@ export function rebaseTemplate(base: Template, draft: readonly DraftField[], sav
   const inSaved = new Set(saved.fields.map((f) => f.key));
   const changedHere = (f: DraftField) => {
     const old = before.get(f.key!);
-    return !!old && (f.label.trim() !== old.label || f.type !== old.type);
+    return !!old && (clean(f.label) !== old.label || f.type !== old.type);
   };
 
   let result: DraftField[] = toDraft(saved)
@@ -88,7 +114,7 @@ export function rebaseTemplate(base: Template, draft: readonly DraftField[], sav
       if (!edited || !old) return f;
       return {
         ...f,
-        label: edited.label.trim() !== old.label ? edited.label : f.label,
+        label: clean(edited.label) !== old.label ? edited.label : f.label,
         type: edited.type !== old.type ? edited.type : f.type,
       };
     });
@@ -113,7 +139,7 @@ export function rebaseTemplate(base: Template, draft: readonly DraftField[], sav
     result.splice(at, 0, field);
   });
 
-  const lost = draft.filter((f) => f.key && !inSaved.has(f.key) && changedHere(f)).map((f) => f.label);
+  const lost = draft.filter((f) => f.key && !inSaved.has(f.key) && changedHere(f));
   return { fields: result, lost };
 }
 
@@ -123,18 +149,17 @@ export type TemplateSaveResult =
   | { kind: "error"; error: ApiError };
 
 export async function saveTemplateDraft(
-  api: Pick<EntityEditApi, "getTemplate" | "saveTemplate">,
-  entityKind: EntityKind,
+  api: { read: () => Promise<ApiResult<Template>>; save: (patch: { baseVersion: number; fields: TemplateFieldInput[] }) => Promise<ApiResult<Template>> },
   baseVersion: number,
   fields: readonly DraftField[],
 ): Promise<TemplateSaveResult> {
-  const result = await api.saveTemplate(entityKind, baseVersion, toPayload(fields));
+  const result = await api.save({ baseVersion, fields: toPayload(fields) });
   if (result.ok) return { kind: "saved", template: result.data };
   const { error } = result;
   const unsure = outcomeUnknown(error);
   if (error.code !== "version_conflict" && !unsure) return { kind: "error", error };
 
-  const current = await api.getTemplate(entityKind);
+  const current = await api.read();
   if (!current.ok) return { kind: "error", error };
   // Sin respuesta clara: si lo guardado es lo que se envió, llegó.
   if (unsure && !isDirty(current.data, fields.map((f, i) => ({ ...f, key: f.key ?? current.data.fields[i]?.key })))) {

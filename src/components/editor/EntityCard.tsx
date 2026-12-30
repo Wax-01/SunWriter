@@ -180,6 +180,8 @@ function CardAppearances({ lang, entityId, dict, errors, structure, onOpenScene 
 
 type CardProps = {
   entity: Entity;
+  /** El nombre de su tipo, si tiene. */
+  type: string | undefined;
   expanded: boolean;
   highlighted: boolean;
   dict: Dictionary["editor"];
@@ -189,7 +191,7 @@ type CardProps = {
   children: ReactNode;
 };
 
-export function EntityCard({ entity, expanded, highlighted, dict, onToggle, onHighlight, children }: CardProps) {
+export function EntityCard({ entity, type, expanded, highlighted, dict, onToggle, onHighlight, children }: CardProps) {
   const bodyId = useId();
   const highlightLabel = fill(dict.entityPanel.highlightOne, { name: entity.name });
 
@@ -209,7 +211,7 @@ export function EntityCard({ entity, expanded, highlighted, dict, onToggle, onHi
           >
             {expanded ? <CaretDown aria-hidden="true" size={14} className="shrink-0" /> : <CaretRight aria-hidden="true" size={14} className="shrink-0" />}
             <span className={`min-w-0 break-words ${expanded ? "font-semibold" : ""}`}>{entity.name}</span>
-            {entity.source === "series" && <span className="ml-auto shrink-0 text-sm text-text-muted">{dict.mentions.fromSeries}</span>}
+            {type && <span className="ml-auto max-w-1/2 shrink-0 text-sm break-words text-text-muted">{type}</span>}
           </button>
         </h4>
         <button

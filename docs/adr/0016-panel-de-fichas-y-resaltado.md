@@ -5,6 +5,8 @@
   `mention-highlight.ts`, `src/lib/entities/appearances.ts`.
 - **Contexto:** el panel solo enseñaba la ficha de la mención pulsada y el resaltado era un interruptor en la cabecera
   (ADR 0010). Sustituye esas dos partes de aquel ADR. Sin cambios en el backend, migraciones ni dependencias.
+- **Cambios (SW-27, ADR 0020):** hay una sección por grupo (la primera abierta), cada ficha muestra su tipo en vez de
+  «De la saga» y el alta se preselecciona con `?group=`. El resto sigue igual.
 
 ## Panel
 

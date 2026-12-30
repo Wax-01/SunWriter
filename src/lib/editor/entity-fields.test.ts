@@ -2,27 +2,30 @@ import { describe, expect, it } from "vitest";
 import type { Entity, TemplateField } from "@/lib/entities/client";
 import { visibleFields } from "./entity-fields";
 
-const labels = { age: "Edad", appearance: "Apariencia", personality: "Personalidad", origin: "Origen", description: "Descripción" };
+const names = {
+  builtinGroups: { characters: "Personajes", places: "Lugares" },
+  fields: { age: "Edad", appearance: "Apariencia", personality: "Personalidad", origin: "Origen", description: "Descripción" },
+};
 const template: TemplateField[] = [
-  { key: "f_aaaaaaaaaa", label: "Oficio", type: "text" },
-  { key: "f_bbbbbbbbbb", label: "Miedos", type: "long_text" },
+  { key: "f_edad", label: null, builtin: "age", type: "text" },
+  { key: "f_origen", label: "Cuna", builtin: "origin", type: "text" },
+  { key: "f_oficio", label: "Oficio", type: "text" },
+  { key: "f_miedos", label: "Miedos", type: "long_text" },
 ];
-const character: Entity = {
-  id: "a", name: "Ana", kind: "character", project_id: "p", series_id: null, version: 1,
-  age: "30", appearance: null, personality: "  ", origin: "Costa",
-  // `f_zzzzzzzzzz` es de un campo que ya no está en la plantilla.
-  extra: { f_aaaaaaaaaa: "Cartógrafa", f_zzzzzzzzzz: "huérfano" },
+const entity: Entity = {
+  id: "a", name: "Ana", group_id: "g", type_id: null, project_id: "p", series_id: null, version: 1, surplus: [],
+  // `f_viejo` es de un campo que la ficha ya no tiene.
+  extra: { f_edad: "30", f_origen: "Costa", f_miedos: "  ", f_oficio: "Cartógrafa", f_viejo: "huérfano" },
 };
 
 describe("campos de la ficha", () => {
-  it("básicos y de plantilla con contenido, sin vacíos ni huérfanos", () => {
-    expect(visibleFields(character, template, labels).map((f) => [f.label, f.value])).toEqual([
-      ["Edad", "30"], ["Origen", "Costa"], ["Oficio", "Cartógrafa"],
+  it("los de la plantilla con contenido, en su orden, sin vacíos ni sobrantes", () => {
+    expect(visibleFields(entity, template, names).map((f) => [f.label, f.value])).toEqual([
+      ["Edad", "30"], ["Cuna", "Costa"], ["Oficio", "Cartógrafa"],
     ]);
   });
 
-  it("un lugar usa su descripción", () => {
-    const place: Entity = { id: "l", name: "Puerto", kind: "place", project_id: "p", series_id: null, version: 1, description: "Niebla", extra: {} };
-    expect(visibleFields(place, [], labels)).toEqual([{ key: "description", label: "Descripción", value: "Niebla" }]);
+  it("sin plantilla no hay nada que enseñar", () => {
+    expect(visibleFields(entity, [], names)).toEqual([]);
   });
 });

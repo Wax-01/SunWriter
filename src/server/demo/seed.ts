@@ -1,7 +1,7 @@
 // Siembra el contenido de ejemplo de una demo con los mismos servicios que usa la API, para que se
 // apliquen las reglas de orden, versiones y menciones. Cada servicio abre su transacción: si algo
 // falla a mitad, quien llama borra la cuenta.
-import { createEntitySchema } from "../entities/schemas";
+import { createEntitySchema, type FieldBuiltin, type TemplateField } from "../entities/schemas";
 import type { EntityService } from "../entities/service";
 import type { DocNode } from "../manuscript/content";
 import type { ManuscriptService } from "../manuscript/service";
@@ -9,7 +9,11 @@ import { DEMO_CONTENT, splitMentions, type DemoLocale } from "./sample-content";
 
 export type SeedServices = {
   manuscript: Pick<ManuscriptService, "createProject" | "createChapter" | "createScene" | "updateSceneMeta" | "saveContent">;
-  entities: Pick<EntityService, "createProjectEntity">;
+  entities: Pick<
+    EntityService,
+    "createProjectEntity" | "listProjectGroups" | "createProjectPlacesGroup" | "createProjectGroup" | "updateGroup" |
+    "createType" | "updateType"
+  >;
 };
 
 export async function seedDemo(
@@ -19,13 +23,45 @@ export async function seedDemo(
   const project = await manuscript.createProject(userId, content.projectTitle);
 
   const mentionable = new Map<string, { id: string; name: string }>();
-  const cards = [
-    ...content.characters.map((c) => ({ ...c, kind: "character" })),
-    ...content.places.map((p) => ({ ...p, kind: "place" })),
-  ];
-  for (const { key, ...card } of cards) {
-    const entity = await entities.createProjectEntity(userId, project.id, createEntitySchema.parse(card));
+  async function card(key: string, name: string, groupId: string, extra: Record<string, string>, typeId?: string) {
+    const entity = await entities.createProjectEntity(
+      userId, project.id, createEntitySchema.parse({ name, groupId, typeId, extra }));
     mentionable.set(key, { id: entity.id, name: entity.name });
+  }
+  /** Los valores de los campos por defecto, por la key que tienen en este libro. */
+  const basics = (group: { fields: TemplateField[] }, values: Partial<Record<FieldBuiltin, string>>) =>
+    Object.fromEntries(group.fields.flatMap((f) => (f.builtin && values[f.builtin] ? [[f.key, values[f.builtin]!]] : [])));
+  const newFields = (labels: string[]) => labels.map((label) => ({ label, type: "long_text" as const }));
+
+  const [characters] = await entities.listProjectGroups(userId, project.id);
+  const places = await entities.createProjectPlacesGroup(userId, project.id);
+
+  const types = new Map<string, { typeId: string; extra: Record<string, string> }>();
+  for (const { name, fields, members } of content.types) {
+    let type = await entities.createType(userId, characters.id, name);
+    if (fields.length > 0) {
+      type = await entities.updateType(userId, type.id, { baseVersion: type.version, fields: newFields(fields) });
+    }
+    for (const [key, values] of Object.entries(members)) {
+      const extra = Object.fromEntries(values.map((value, i) => [type.fields[i].key, value]));
+      types.set(key, { typeId: type.id, extra });
+    }
+  }
+
+  for (const { key, name, ...values } of content.characters) {
+    const type = types.get(key);
+    await card(key, name, characters.id, { ...basics(characters, values), ...type?.extra }, type?.typeId);
+  }
+  for (const { key, name, ...values } of content.places) {
+    await card(key, name, places.id, basics(places, values));
+  }
+
+  const created = await entities.createProjectGroup(userId, project.id, content.group.name);
+  const own = await entities.updateGroup(userId, created.id, {
+    baseVersion: created.version, fields: newFields([content.group.field]),
+  });
+  for (const { key, name, value } of content.group.cards) {
+    await card(key, name, own.id, { [own.fields[0].key]: value });
   }
 
   const paragraph = (text: string): DocNode => ({

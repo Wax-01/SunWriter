@@ -62,7 +62,7 @@ Estado al 2026-12-24. La fuente de verdad es `docs/PLAN.md`; las decisiones téc
 - **Idioma de la interfaz:** español e inglés desde el inicio.
 - **Personalizable por quien escribe:** la distribución de la ventana (paneles y su disposición) y la paleta de color. El tema inicial es **Neutra**; también se ofrecen **Jardín**, verde en claro y negro con resaltados verdes en oscuro, **Girasol**, **Faro** y **Atardecer**, cada uno en claro y oscuro. Los detalles se definen función a función.
 - **Restricciones técnicas:** Vercel en el plan gratuito y Supabase solo como base de datos Postgres. No hay recuperación de contraseña ni verificación de correo, porque requerirían enviar emails.
-- **Terminología:** proyecto (= libro), capítulo, escena, saga, ficha (personaje o lugar), plantilla, mención, escaleta.
+- **Terminología:** proyecto (= libro), capítulo, escena, saga, ficha (un personaje, un lugar u otro elemento del mundo, dentro de un grupo propio), plantilla, mención, escaleta.
 - **Sin decidir:** los campos y las relaciones de la ficha de lugar; los alias o apodos; si las sagas son de un nivel o anidadas; qué pasa con las fichas de saga al borrar la saga; cuántas versiones del historial conservar; el diseño completo de la escaleta.
 
 ## Brand Commitments

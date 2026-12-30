@@ -121,8 +121,6 @@ La columna generada además duplica el texto plano en disco.
 ## Límites conocidos
 - **Sin probar en Supabase:** permisos sobre `extensions` con un dueño que no es superusuario. Si `unaccent` ya
   estuviera instalada en otro esquema, la migración fallaría. Comprobarlo antes de desplegar.
-- Un libro que sale de una saga, se renombra una ficha de la saga y vuelve a entrar conserva el nombre viejo en la
-  búsqueda hasta guardar la escena o volver a renombrar. Arreglarlo al entrar invertiría el orden de bloqueo.
 - Los nombres que ya estaban viejos antes de la migración se corrigen al guardar o renombrar (no hay datos reales).
 - Si se borra una ficha renombrada, el siguiente guardado usa el `label` que traiga el documento.
 - Las apariciones de una ficha no se paginan, y su trabajo en JavaScript (palabra entera sobre cada documento) no tiene

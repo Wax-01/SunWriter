@@ -4,6 +4,9 @@
 - **Código:** `src/app/[lang]/(site)/projects/`, `(site)/templates/`, `src/components/entities/`,
   `src/components/library/`, `src/lib/entities/`, `src/lib/library/`.
 - **Contexto:** el backend ya existía (ADR 0004, 0005 y 0006). Sin cambios en el backend ni migraciones.
+- **Cambios (SW-27, ADR 0020):** `?kind=` pasa a `?group=`; `/templates/[kind]` se sustituye por
+  `/projects/[projectId]/groups`; los valores de campos quitados se muestran con su nombre; todos los campos son
+  editables. El guardado, los conflictos y el pegado de campos siguen como aquí.
 
 ## Rutas
 

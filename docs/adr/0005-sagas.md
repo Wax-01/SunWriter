@@ -2,6 +2,8 @@
 
 - **Estado:** aceptada (2026-12-13)
 - **Código:** `src/server/series/`, rutas en `src/app/api/series/`, migración `db/migrations/0004_series_order.sql`
+- **Cambios (SW-27, ADR 0020):** al entrar un libro, sus fichas pasan a la saga y los grupos de igual nombre se unen; al
+  salir se lleva copia de los grupos. Borrar una saga con fichas responde 409 `series_not_empty` en vez de borrarlas.
 
 ## API
 
@@ -60,4 +62,4 @@ debe recargar. Sin esta comprobación, la clave calculada podía coincidir con l
 - La limpieza de la migración corre como dueño de las tablas con `FORCE ROW LEVEL SECURITY`: si el dueño no
   es superusuario (Supabase) no ve filas, y el CHECK fallaría si existieran filas incoherentes. Hoy no hay
   despliegue ni API anterior que pudiera crearlas.
-- Borrar una saga borra en cascada sus fichas de saga (ya definido en la 0001).
+- La BD sigue borrando en cascada las fichas de una saga; el servicio lo impide antes (ADR 0020).

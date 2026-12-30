@@ -73,6 +73,7 @@ async function Library() {
               project={{ id: project.id, title: project.title, updatedAt: project.updated_at.toISOString() }}
               dict={{
                 library: dict.library,
+                entities: dict.entities,
                 updated: t.updated,
                 untitledChapter: dict.editor.structure.untitledChapter,
                 errors: dict.errors,

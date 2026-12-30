@@ -1,15 +1,19 @@
-// Capa HTTP de fichas y plantillas. Exige sesión completa en todas las rutas.
+// Capa HTTP de fichas, grupos y tipos. Exige sesión completa en todas las rutas.
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import type { CurrentSession } from "../auth/service";
 import { createHandlerFactory, errorResponse, HttpError, readBody } from "../http/common";
 import { searchLimitResponse } from "../search/http";
 import { SearchLimitError } from "../search/limits";
-import { createEntitySchema, kindSchema, saveTemplateSchema, updateEntitySchema, type EntityKind } from "./schemas";
+import {
+  copyGroupsSchema, createEntitySchema, createGroupSchema, createTypeSchema, moveSchema, updateEntitySchema,
+  updateTemplateSchema,
+} from "./schemas";
 import { EntityError, type EntityErrorCode, type EntityService } from "./service";
 
 const STATUS: Record<EntityErrorCode, number> = {
   not_found: 404, version_conflict: 409, invalid_input: 400, invalid_extra: 400, invalid_template: 400,
+  duplicate_name: 409, limit_reached: 409, last_group: 409, group_not_empty: 409, invalid_move: 400, stale_move: 409,
 };
 
 const uuid = z.uuid();
@@ -24,22 +28,14 @@ async function idFrom<K extends string>(ctx: Params<K>, key: K): Promise<string>
   return value;
 }
 
-/** El tipo en la ruta identifica un recurso: uno desconocido no existe (404). */
-async function kindFromPath(ctx: Params<"kind">): Promise<EntityKind> {
-  const parsed = kindSchema.safeParse((await ctx.params).kind);
-  if (!parsed.success) throw notFound();
-  return parsed.data;
-}
-
-/** El filtro ?kind= es una entrada del cliente: uno desconocido es un error (400). */
-function kindFilter(req: NextRequest): EntityKind | undefined {
-  const value = req.nextUrl.searchParams.get("kind");
+/** Parámetro de consulta opcional que debe ser un id: lo demás es un error del cliente (400). */
+function idQuery(req: NextRequest, field: string): string | undefined {
+  const value = req.nextUrl.searchParams.get(field);
   if (value === null) return undefined;
-  const parsed = kindSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new HttpError(400, "invalid_input", "Datos inválidos.", [{ field: "kind", message: "Usa character o place." }]);
+  if (!uuid.safeParse(value).success) {
+    throw new HttpError(400, "invalid_input", "Datos inválidos.", [{ field, message: "Debe ser un id." }]);
   }
-  return parsed.data;
+  return value.toLowerCase();
 }
 
 export function createEntityHandlers(
@@ -59,7 +55,7 @@ export function createEntityHandlers(
     listProjectEntities: handler(async (req, ctx: Params<"projectId">) => {
       const userId = await userOf(req);
       const id = await idFrom(ctx, "projectId");
-      return NextResponse.json({ entities: await service.listProjectEntities(userId, id, kindFilter(req)) });
+      return NextResponse.json({ entities: await service.listProjectEntities(userId, id, idQuery(req, "groupId")) });
     }, read),
     createProjectEntity: handler(async (req, ctx: Params<"projectId">) => {
       const userId = await userOf(req);
@@ -68,18 +64,11 @@ export function createEntityHandlers(
       return NextResponse.json(await service.createProjectEntity(userId, id, input), { status: 201 });
     }),
 
-    // /api/projects/[projectId]/entities/available
-    listAvailableEntities: handler(async (req, ctx: Params<"projectId">) => {
-      const userId = await userOf(req);
-      const id = await idFrom(ctx, "projectId");
-      return NextResponse.json({ entities: await service.listAvailableEntities(userId, id, kindFilter(req)) });
-    }, read),
-
     // /api/series/[seriesId]/entities
     listSeriesEntities: handler(async (req, ctx: Params<"seriesId">) => {
       const userId = await userOf(req);
       const id = await idFrom(ctx, "seriesId");
-      return NextResponse.json({ entities: await service.listSeriesEntities(userId, id, kindFilter(req)) });
+      return NextResponse.json({ entities: await service.listSeriesEntities(userId, id, idQuery(req, "groupId")) });
     }, read),
     createSeriesEntity: handler(async (req, ctx: Params<"seriesId">) => {
       const userId = await userOf(req);
@@ -105,16 +94,87 @@ export function createEntityHandlers(
       return new NextResponse(null, { status: 204 });
     }),
 
-    // /api/templates/[kind]
-    getTemplate: handler(async (req, ctx: Params<"kind">) => {
+    // /api/projects/[projectId]/groups
+    listProjectGroups: handler(async (req, ctx: Params<"projectId">) => {
       const userId = await userOf(req);
-      return NextResponse.json(await service.getTemplate(userId, await kindFromPath(ctx)));
+      return NextResponse.json({ groups: await service.listProjectGroups(userId, await idFrom(ctx, "projectId")) });
     }, read),
-    saveTemplate: handler(async (req, ctx: Params<"kind">) => {
+    createProjectGroup: handler(async (req, ctx: Params<"projectId">) => {
       const userId = await userOf(req);
-      const kind = await kindFromPath(ctx);
-      const input = await readBody(req, saveTemplateSchema);
-      return NextResponse.json(await service.saveTemplate(userId, kind, input));
+      const id = await idFrom(ctx, "projectId");
+      const { name } = await readBody(req, createGroupSchema);
+      return NextResponse.json(await service.createProjectGroup(userId, id, name), { status: 201 });
+    }),
+    // /api/projects/[projectId]/groups/copy
+    copyProjectGroups: handler(async (req, ctx: Params<"projectId">) => {
+      const userId = await userOf(req);
+      const id = await idFrom(ctx, "projectId");
+      const { fromProjectId } = await readBody(req, copyGroupsSchema);
+      return NextResponse.json({ groups: await service.copyProjectGroups(userId, id, fromProjectId) });
+    }),
+
+    // /api/series/[seriesId]/groups
+    listSeriesGroups: handler(async (req, ctx: Params<"seriesId">) => {
+      const userId = await userOf(req);
+      return NextResponse.json({ groups: await service.listSeriesGroups(userId, await idFrom(ctx, "seriesId")) });
+    }, read),
+    createSeriesGroup: handler(async (req, ctx: Params<"seriesId">) => {
+      const userId = await userOf(req);
+      const id = await idFrom(ctx, "seriesId");
+      const { name } = await readBody(req, createGroupSchema);
+      return NextResponse.json(await service.createSeriesGroup(userId, id, name), { status: 201 });
+    }),
+
+    // /api/groups/[groupId]
+    getGroup: handler(async (req, ctx: Params<"groupId">) =>
+      NextResponse.json(await service.getGroup(await userOf(req), await idFrom(ctx, "groupId"))), read),
+    updateGroup: handler(async (req, ctx: Params<"groupId">) => {
+      const userId = await userOf(req);
+      const id = await idFrom(ctx, "groupId");
+      const input = await readBody(req, updateTemplateSchema);
+      return NextResponse.json(await service.updateGroup(userId, id, input));
+    }),
+    deleteGroup: handler(async (req, ctx: Params<"groupId">) => {
+      const userId = await userOf(req);
+      const id = await idFrom(ctx, "groupId");
+      await service.deleteGroup(userId, id, idQuery(req, "moveTo"));
+      return new NextResponse(null, { status: 204 });
+    }),
+    // /api/groups/[groupId]/usage
+    getGroupUsage: handler(async (req, ctx: Params<"groupId">) =>
+      NextResponse.json(await service.getGroupUsage(await userOf(req), await idFrom(ctx, "groupId"))), read),
+    // /api/groups/[groupId]/move
+    moveGroup: handler(async (req, ctx: Params<"groupId">) => {
+      const userId = await userOf(req);
+      const id = await idFrom(ctx, "groupId");
+      const target = await readBody(req, moveSchema);
+      return NextResponse.json({ groups: await service.moveGroup(userId, id, target) });
+    }),
+    // /api/groups/[groupId]/types
+    createType: handler(async (req, ctx: Params<"groupId">) => {
+      const userId = await userOf(req);
+      const id = await idFrom(ctx, "groupId");
+      const { name } = await readBody(req, createTypeSchema);
+      return NextResponse.json(await service.createType(userId, id, name), { status: 201 });
+    }),
+
+    // /api/types/[typeId]
+    updateType: handler(async (req, ctx: Params<"typeId">) => {
+      const userId = await userOf(req);
+      const id = await idFrom(ctx, "typeId");
+      const input = await readBody(req, updateTemplateSchema);
+      return NextResponse.json(await service.updateType(userId, id, input));
+    }),
+    deleteType: handler(async (req, ctx: Params<"typeId">) => {
+      await service.deleteType(await userOf(req), await idFrom(ctx, "typeId"));
+      return new NextResponse(null, { status: 204 });
+    }),
+    // /api/types/[typeId]/move
+    moveType: handler(async (req, ctx: Params<"typeId">) => {
+      const userId = await userOf(req);
+      const id = await idFrom(ctx, "typeId");
+      const target = await readBody(req, moveSchema);
+      return NextResponse.json(await service.moveType(userId, id, target));
     }),
   };
 }

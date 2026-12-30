@@ -3,7 +3,7 @@
 import { hasLocale, type Locale } from "../../i18n/config";
 
 /** Rutas (sin el prefijo de idioma) que exigen sesión. Las usa también el proxy. */
-const protectedPaths = ["/projects", "/templates", "/account"];
+const protectedPaths = ["/projects", "/account"];
 
 export const isProtected = (path: string) => protectedPaths.some((p) => path === p || path.startsWith(`${p}/`));
 

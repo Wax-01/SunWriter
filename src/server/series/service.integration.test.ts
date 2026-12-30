@@ -1,13 +1,15 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { withUser } from "../db/with-user";
-import { createEntitySchema } from "../entities/schemas";
-import { createEntityService } from "../entities/service";
+import { createEntitySchema, updateTemplateSchema } from "../entities/schemas";
+import { createEntityService, EntityError } from "../entities/service";
+import { addProjectEntity, addSeriesEntity } from "../entities/test-fixtures";
 import { createManuscriptService } from "../manuscript/service";
 import { createSeriesService, SeriesError, type SeriesService } from "./service";
 
 const sql = postgres(inject("appDbUrl"), { onnotice: () => {} });
-afterAll(() => sql.end());
+const owner = postgres(inject("ownerDbUrl"), { onnotice: () => {} });
+afterAll(() => Promise.all([sql.end(), owner.end()]));
 
 let seq = 0;
 async function createUser(): Promise<string> {
@@ -65,6 +67,18 @@ async function seriesUpdatedAt(seriesId: string) {
 async function expectLater(later: string, earlier: string) {
   const [r] = await sql<{ ok: boolean }[]>`SELECT ${later}::text::timestamptz > ${earlier}::text::timestamptz AS ok`;
   expect(r.ok, `${later} > ${earlier}`).toBe(true);
+}
+
+/** Espera a que haya `n` consultas paradas en un bloqueo: así el orden de la prueba no depende del azar. */
+async function waitForBlocked(n: number, statement = "%") {
+  for (let i = 0; i < 200; i++) {
+    const [{ count }] = await owner<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE ${statement}`;
+    if (count >= n) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`No llegaron a esperar ${n} consultas`);
 }
 
 describe("sagas: crear, listar, renombrar y borrar", () => {
@@ -294,7 +308,6 @@ describe("concurrencia", () => {
 
 describe("menciones al meter y sacar libros", () => {
   const ents = createEntityService({ sql });
-  const character = (name: string) => createEntitySchema.parse({ kind: "character", name });
   const mdoc = (...ids: string[]) => ({
     type: "doc",
     content: [{ type: "paragraph", content: ids.map((id) => ({ type: "mention", attrs: { id, label: "X" } })) }],
@@ -305,26 +318,28 @@ describe("menciones al meter y sacar libros", () => {
         .map((r) => r.entity_id).sort());
   const sorted = (...ids: string[]) => [...ids].sort();
 
-  /** Libro en una saga, con una escena que menciona una ficha de la saga y una del libro. */
+  /** Libro que entra en una saga, con una escena que menciona una ficha que ya era de la saga y una suya. */
   async function seed() {
     const series = await svc.createSeries(alice, "Saga");
     const book = await newBook("Libro");
-    await svc.addProject(alice, series.id, book.id);
     const chapter = await books.createChapter(alice, book.id, "I");
     const scene = await books.createScene(alice, chapter.id, "escena");
-    const sagaEnt = await ents.createSeriesEntity(alice, series.id, character("De la saga"));
-    const bookEnt = await ents.createProjectEntity(alice, book.id, character("Del libro"));
+    const bookEnt = await addProjectEntity(ents, alice, book.id, "Del libro");
+    await svc.addProject(alice, series.id, book.id);
+    const sagaEnt = await addSeriesEntity(ents, alice, series.id, "De la saga");
     const content = mdoc(sagaEnt.id, bookEnt.id);
     await books.saveContent(alice, scene.id, { content, baseVersion: 1 });
     return { series, book, scene, sagaEnt, bookEnt, content };
   }
 
-  it("sacar el libro quita solo las filas de la saga y no toca el contenido; volver las restaura", async () => {
+  it("sacar el libro deja sus menciones sin fila (las fichas se quedan) y no toca el contenido; volver las restaura", async () => {
     const { series, book, scene, sagaEnt, bookEnt, content } = await seed();
     expect(await rows(scene.id)).toEqual(sorted(sagaEnt.id, bookEnt.id));
 
     await svc.removeProject(alice, series.id, book.id);
-    expect(await rows(scene.id)).toEqual([bookEnt.id]);
+    expect(await rows(scene.id)).toEqual([]);
+    expect(await ents.listProjectEntities(alice, book.id)).toEqual([]);
+    expect(await ents.listSeriesEntities(alice, series.id)).toHaveLength(2);
     expect((await books.getScene(alice, scene.id)).content).toEqual(content);
 
     await svc.addProject(alice, series.id, book.id);
@@ -332,11 +347,11 @@ describe("menciones al meter y sacar libros", () => {
   });
 
   it("meterlo en otra saga no recupera las menciones a la saga anterior", async () => {
-    const { series, book, scene, bookEnt } = await seed();
+    const { series, book, scene } = await seed();
     await svc.removeProject(alice, series.id, book.id);
     const other = await svc.createSeries(alice, "Otra");
     await svc.addProject(alice, other.id, book.id);
-    expect(await rows(scene.id)).toEqual([bookEnt.id]);
+    expect(await rows(scene.id)).toEqual([]);
   });
 
   it("agregar un libro que ya está en la saga (idempotente) no cambia nada", async () => {
@@ -345,6 +360,329 @@ describe("menciones al meter y sacar libros", () => {
     await withUser(sql, alice, (tx) => tx`DELETE FROM sunwriter.scene_entities WHERE scene_id = ${scene.id} AND entity_id = ${sagaEnt.id}`);
     expect(await svc.addProject(alice, series.id, book.id)).toMatchObject({ created: false });
     expect(await rows(scene.id)).toEqual([bookEnt.id]);
+  });
+});
+
+describe("texto y apariciones al entrar en una saga", () => {
+  const ents = createEntityService({ sql });
+  const mdoc = (...ids: string[]) => ({
+    type: "doc",
+    content: [{ type: "paragraph", content: ids.map((id) => ({ type: "mention", attrs: { id, label: "VIEJO" } })) }],
+  });
+  const sceneRow = async (id: string) => (await owner<{ content_text: string; version: number; updated_at: Date }[]>`
+    SELECT content_text, version, updated_at FROM sunwriter.scenes WHERE id = ${id}`)[0];
+  const mentioned = async (sceneId: string) => (await owner<{ entity_id: string }[]>`
+    SELECT entity_id FROM sunwriter.scene_entities WHERE scene_id = ${sceneId}`).map((r) => r.entity_id);
+  const rename = async (id: string, name: string) => ents.updateEntity(
+    alice, id, { baseVersion: (await ents.getEntity(alice, id)).version, name });
+  async function newScene(projectId: string, ...ids: string[]) {
+    const chapter = await books.createChapter(alice, projectId, "c");
+    const scene = await books.createScene(alice, chapter.id, "s");
+    await books.saveContent(alice, scene.id, { content: mdoc(...ids), baseVersion: 1 });
+    return scene.id;
+  }
+
+  it("salir, renombrar y volver: el texto queda con el nombre actual, sin tocar version ni fecha", async () => {
+    const series = await svc.createSeries(alice, "Saga");
+    const book = await newBook();
+    const ana = await addProjectEntity(ents, alice, book.id, "Ana");
+    const scene = await newScene(book.id, ana.id);
+    await svc.addProject(alice, series.id, book.id);
+    await svc.removeProject(alice, series.id, book.id);
+    await rename(ana.id, "Zoe");
+    const before = await sceneRow(scene);
+    expect(before.content_text).toBe("Ana");
+
+    await svc.addProject(alice, series.id, book.id);
+    expect(await sceneRow(scene)).toEqual({ ...before, content_text: "Zoe" });
+    expect(await mentioned(scene)).toEqual([ana.id]);
+  });
+
+  it("una mención pegada en otro libro de la saga pasa a contar, también al renombrar", async () => {
+    const series = await svc.createSeries(alice, "Saga");
+    const [first, second] = [await newBook(), await newBook()];
+    await svc.addProject(alice, series.id, first.id);
+    const ana = await addProjectEntity(ents, alice, second.id, "Ana");
+    const pasted = await newScene(first.id, ana.id);
+    const shouted = await newScene(first.id, ana.id.toUpperCase());
+    expect(await mentioned(pasted)).toEqual([]);
+    await owner`UPDATE sunwriter.scenes SET content_text = 'VIEJO' WHERE id = ${pasted}`;
+
+    await svc.addProject(alice, series.id, second.id);
+    expect(await mentioned(pasted)).toEqual([ana.id]);
+    expect((await sceneRow(pasted)).content_text).toBe("Ana");
+    expect(await mentioned(shouted)).toEqual([ana.id]);
+    const appearances = (await ents.listEntityScenes(alice, ana.id)).books;
+    expect(appearances.map((b) => b.id)).toEqual([first.id]);
+    await rename(ana.id, "Zoe");
+    expect((await sceneRow(pasted)).content_text).toBe("Zoe");
+  });
+
+  it("no se interbloquea con un guardado que tiene la escena y va a marcar el libro", async () => {
+    const series = await svc.createSeries(alice, "Saga");
+    const book = await newBook();
+    const scene = await newScene(book.id);
+    let joining!: Promise<unknown>;
+    // Como el autoguardado: primero la escena y después el libro.
+    await owner.begin(async (tx) => {
+      await tx`SELECT id FROM sunwriter.scenes WHERE id = ${scene} FOR NO KEY UPDATE`;
+      joining = svc.addProject(alice, series.id, book.id);
+      joining.catch(() => {});
+      await waitForBlocked(1);
+      await tx`UPDATE sunwriter.projects SET updated_at = now() WHERE id = ${book.id}`;
+    });
+    await joining;
+    expect((await row(book.id)).series_id).toBe(series.id);
+  });
+
+  it("una escena creada y guardada mientras el libro entra no se interbloquea", async () => {
+    const series = await svc.createSeries(alice, "Saga");
+    const [other, book] = [await newBook(), await newBook()];
+    await svc.addProject(alice, series.id, other.id);
+    const eva = await addProjectEntity(ents, alice, other.id, "Eva");
+    await addProjectEntity(ents, alice, book.id, "Ana");
+    await newScene(book.id, eva.id);
+    const chapter = await books.createChapter(alice, book.id, "nuevo");
+
+    let joining!: Promise<unknown>;
+    let saving!: Promise<unknown>;
+    // Retener la ficha de la saga para la entrada cuando ya tiene el libro, al sincronizar las apariciones.
+    await owner.begin(async (holder) => {
+      await holder`SELECT id FROM sunwriter.entities WHERE id = ${eva.id} FOR UPDATE`;
+      let sceneId = "";
+      // Como createScene: la escena se crea y marca el libro mientras la entrada ya ha bloqueado las demás.
+      await owner.begin(async (tx) => {
+        [{ id: sceneId }] = await tx<{ id: string }[]>`
+          INSERT INTO sunwriter.scenes (owner_id, project_id, chapter_id, title, position)
+          VALUES (${alice}, ${book.id}, ${chapter.id}, 'nueva', 'a0') RETURNING id`;
+        await tx`UPDATE sunwriter.projects SET updated_at = now() WHERE id = ${book.id}`;
+        joining = svc.addProject(alice, series.id, book.id);
+        joining.catch(() => {});
+        await waitForBlocked(1);
+      });
+      await waitForBlocked(1, "%FOR KEY SHARE%");
+      saving = books.saveContent(alice, sceneId, { content: mdoc(), baseVersion: 1 });
+      saving.catch(() => {});
+      await waitForBlocked(2);
+    });
+    await Promise.all([joining, saving]);
+  });
+
+  it("borrar un libro mientras entra en una saga no se interbloquea", async () => {
+    const series = await svc.createSeries(alice, "Saga");
+    const book = await newBook();
+    // La ficha que el borrado alcanza primero tiene que ser la última que bloquea la entrada (por id).
+    const first = await addProjectEntity(ents, alice, book.id, "primera");
+    let low = first.id;
+    while (low >= first.id) low = (await addProjectEntity(ents, alice, book.id, "otra")).id;
+
+    let deleting!: Promise<unknown>;
+    let joining!: Promise<unknown>;
+    await owner.begin(async (tx) => {
+      await tx`SELECT id FROM sunwriter.entities WHERE id = ${first.id} FOR UPDATE`;
+      deleting = books.deleteProject(alice, book.id);
+      deleting.catch(() => {});
+      await waitForBlocked(1);
+      joining = svc.addProject(alice, series.id, book.id);
+      joining.catch(() => {});
+      await waitForBlocked(2);
+    });
+    await deleting;
+    await expect(joining).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("grupos y fichas al cambiar de saga", () => {
+  const ents = createEntityService({ sql });
+  type Field = { key: string; label: string | null; type: "text" | "long_text" };
+
+  async function addFields(target: { id: string; version: number; fields: Field[] }, labels: string[], kind: "Group" | "Type") {
+    const update = kind === "Group" ? ents.updateGroup : ents.updateType;
+    const fields = [
+      ...target.fields.map(({ key, label, type }) => ({ key, label, type })),
+      ...labels.map((label) => ({ label, type: "text" })),
+    ];
+    const saved = await update(alice, target.id, updateTemplateSchema.parse({ baseVersion: target.version, fields }));
+    return { saved, keys: saved.fields.slice(target.fields.length).map((f) => f.key) };
+  }
+  const add = (projectId: string, name: string, groupId: string, extra: Record<string, string> = {}, typeId?: string) =>
+    ents.createProjectEntity(alice, projectId, createEntitySchema.parse({ name, groupId, typeId, extra }));
+
+  it("al entrar, los grupos, tipos y campos de igual nombre se unen y ningún valor se pierde", async () => {
+    const series = await svc.createSeries(alice, "Saga");
+    const book = await newBook("Libro");
+
+    // En la saga: Personajes (renombrado el campo edad no), tipo "Héroe" con "Arco"; grupo "Objetos".
+    const [sagaPeople] = await ents.listSeriesGroups(alice, series.id);
+    const sagaHero = await ents.createType(alice, sagaPeople.id, "Héroe");
+    const { keys: [sagaArc] } = await addFields(sagaHero, ["Arco"], "Type");
+    const { saved: sagaWithNick, keys: [sagaNick] } = await addFields(sagaPeople, ["Apodo"], "Group");
+    const sagaThings = await ents.createSeriesGroup(alice, series.id, "Objetos");
+    const sagaAge = sagaWithNick.fields[0].key;
+    const eva = await ents.createSeriesEntity(alice, series.id,
+      createEntitySchema.parse({ name: "Eva", groupId: sagaPeople.id, extra: { [sagaNick]: "Evi" } }));
+
+    // En el libro: lo mismo con otra escritura, más un campo, un tipo y un grupo que la saga no tiene.
+    const [people] = await ents.listProjectGroups(alice, book.id);
+    const age = people.fields[0].key;
+    const hero = await ents.createType(alice, people.id, "héroe");
+    const { keys: [arc, wound] } = await addFields(hero, ["arco", "Herida"], "Type");
+    const villain = await ents.createType(alice, people.id, "Villano");
+    const { keys: [nick, fear] } = await addFields(people, ["apodo", "Miedo"], "Group");
+    const things = await ents.createProjectGroup(alice, book.id, "OBJETOS");
+    const boats = await ents.createProjectGroup(alice, book.id, "Naves");
+    const ana = await add(book.id, "Eva", people.id,
+      { [age]: "30", [nick]: "Anita", [arc]: "crecer", [wound]: "vieja", [fear]: "mar" }, hero.id);
+    const bad = await add(book.id, "Malo", people.id, {}, villain.id);
+    const ring = await add(book.id, "Anillo", things.id);
+    const ship = await add(book.id, "Nave", boats.id);
+
+    await svc.addProject(alice, series.id, book.id);
+
+    const groups = await ents.listProjectGroups(alice, book.id);
+    expect(groups.map((g) => g.name ?? g.builtin)).toEqual(["characters", "Objetos", "Naves"]);
+    expect(groups.map((g) => g.id)).toEqual([sagaPeople.id, sagaThings.id, boats.id]);
+    expect(groups[0].fields.map((f) => f.label ?? f.builtin))
+      .toEqual(["age", "appearance", "personality", "origin", "Apodo", "Miedo"]);
+    expect(groups[0].types.map((t) => [t.name, t.fields.map((f) => f.label)]))
+      .toEqual([["Héroe", ["Arco", "Herida"]], ["Villano", []]]);
+
+    const moved = await ents.getEntity(alice, ana.id);
+    expect(moved).toMatchObject({
+      series_id: series.id, project_id: null, group_id: sagaPeople.id, type_id: sagaHero.id, surplus: [], version: 2,
+    });
+    expect(moved.extra).toEqual({
+      [sagaAge]: "30", [sagaNick]: "Anita", [sagaArc]: "crecer", [wound]: "vieja", [fear]: "mar",
+    });
+    expect(await ents.getEntity(alice, bad.id)).toMatchObject({ type_id: groups[0].types[1].id });
+    expect(await ents.getEntity(alice, ring.id)).toMatchObject({ group_id: sagaThings.id, series_id: series.id });
+    expect(await ents.getEntity(alice, ship.id)).toMatchObject({ group_id: boats.id, series_id: series.id });
+    // Dos fichas con el mismo nombre no se funden.
+    expect((await ents.listSeriesEntities(alice, series.id)).filter((e) => e.name === "Eva").map((e) => e.id).sort())
+      .toEqual([ana.id, eva.id].sort());
+  });
+
+  it("al entrar, campos repetidos y valor en los dos lados: ninguno pisa a otro", async () => {
+    const series = await svc.createSeries(alice, "Saga");
+    const book = await newBook("Libro");
+    const [theirs] = await ents.listSeriesGroups(alice, series.id);
+    const [own] = await ents.listProjectGroups(alice, book.id);
+    const field = (key: string, label: string) => ({ key, label, type: "text" });
+    // Dos campos de igual nombre solo pueden venir de datos heredados: la API ya no los crea.
+    const setFields = (id: string, fields: object[]) =>
+      owner`UPDATE sunwriter.entity_groups SET fields = ${owner.json(fields as never)} WHERE id = ${id}`;
+    await setFields(theirs.id, [field("f_saga000000", "OFICIO")]);
+    await setFields(own.id, [field("f_libro00001", "Oficio"), field("f_libro00002", "oficio ")]);
+    const ana = await add(book.id, "Ana", own.id, { f_libro00001: "uno", f_libro00002: "dos" });
+    const eva = await add(book.id, "Eva", own.id, { f_libro00001: "del libro" });
+    await owner`UPDATE sunwriter.entities SET extra = extra || '{"f_saga000000": "ya estaba"}' WHERE id = ${eva.id}`;
+
+    await svc.addProject(alice, series.id, book.id);
+
+    const [merged] = await ents.listSeriesGroups(alice, series.id);
+    expect(merged.fields.map((f) => f.key)).toEqual(["f_saga000000", "f_libro00002"]);
+    expect((await ents.getEntity(alice, ana.id)).extra).toEqual({ f_saga000000: "uno", f_libro00002: "dos" });
+    const kept = await ents.getEntity(alice, eva.id);
+    expect(kept.extra).toEqual({ f_saga000000: "ya estaba", f_libro00001: "del libro" });
+    expect(kept.surplus).toEqual([{ key: "f_libro00001", label: "Oficio", builtin: null, type: "text" }]);
+  });
+
+  it("al entrar, İ e i son el mismo nombre, como en la BD: grupos y tipos se unen", async () => {
+    const series = await svc.createSeries(alice, "Saga");
+    const book = await newBook("Libro");
+    const own = await ents.createProjectGroup(alice, book.id, "İ");
+    const theirs = await ents.createSeriesGroup(alice, series.id, "i");
+    await ents.createType(alice, own.id, "İ");
+    await ents.createType(alice, theirs.id, "i");
+
+    await svc.addProject(alice, series.id, book.id);
+
+    const merged = (await ents.listSeriesGroups(alice, series.id)).filter((g) => g.name === "i");
+    expect(merged.map((g) => g.types.map((t) => t.name))).toEqual([["i"]]);
+    expect(await ents.listSeriesGroups(alice, series.id)).toHaveLength(2);
+  });
+
+  it("si la BD ve repetido un nombre al entrar, responde duplicate_name y no cambia nada", async () => {
+    const series = await svc.createSeries(alice, "Saga");
+    const book = await newBook("Libro");
+    await ents.createProjectGroup(alice, book.id, "Objetos");
+
+    let joining!: Promise<unknown>;
+    // Un grupo que la entrada todavía no ve: el repetido solo lo detecta el índice único.
+    await owner.begin(async (tx) => {
+      await tx`
+        INSERT INTO sunwriter.entity_groups (owner_id, series_id, name, position)
+        VALUES (${alice}, ${series.id}, 'objetos', 'z5')`;
+      joining = svc.addProject(alice, series.id, book.id);
+      joining.catch(() => {});
+      await waitForBlocked(1);
+    });
+    await expect(joining).rejects.toMatchObject({ code: "duplicate_name" });
+    expect((await row(book.id)).series_id).toBeNull();
+  });
+
+  it("al entrar, si se pasa un límite se conserva todo", async () => {
+    const series = await svc.createSeries(alice, "Llena");
+    const book = await newBook("Libro");
+    for (let i = 0; i < 19; i++) await ents.createSeriesGroup(alice, series.id, `saga ${i}`);
+    await ents.createProjectGroup(alice, book.id, "del libro");
+    const [sagaPeople] = await ents.listSeriesGroups(alice, series.id);
+    await addFields(sagaPeople, Array.from({ length: 46 }, (_, i) => `s${i}`), "Group");
+    const [people] = await ents.listProjectGroups(alice, book.id);
+    await addFields(people, ["uno más"], "Group");
+
+    await svc.addProject(alice, series.id, book.id);
+    const groups = await ents.listSeriesGroups(alice, series.id);
+    expect(groups).toHaveLength(21);
+    expect(groups[0].fields).toHaveLength(51);
+  });
+
+  it("al salir, el libro se lleva una copia de los grupos con keys nuevas; las fichas se quedan", async () => {
+    const series = await svc.createSeries(alice, "Saga");
+    const book = await newBook("Libro");
+    await svc.addProject(alice, series.id, book.id);
+    const [people] = await ents.listSeriesGroups(alice, series.id);
+    const hero = await ents.createType(alice, people.id, "Héroe");
+    await addFields(hero, ["Arco"], "Type");
+    await ents.createSeriesGroup(alice, series.id, "Objetos");
+    await addSeriesEntity(ents, alice, series.id, "Eva");
+
+    await svc.removeProject(alice, series.id, book.id);
+
+    const groups = await ents.listProjectGroups(alice, book.id);
+    expect(groups.map((g) => [g.name ?? g.builtin, g.project_id])).toEqual([["characters", book.id], ["Objetos", book.id]]);
+    expect(groups[0].types).toMatchObject([{ name: "Héroe", fields: [{ label: "Arco" }] }]);
+    expect(groups[0].fields.map((f) => f.builtin)).toEqual(["age", "appearance", "personality", "origin"]);
+    expect(groups[0].fields[0].key).not.toBe(people.fields[0].key);
+    expect(await ents.listProjectEntities(alice, book.id)).toEqual([]);
+    expect(await ents.listSeriesEntities(alice, series.id)).toHaveLength(1);
+  });
+
+  it("una saga con fichas no se borra; sin ellas, sus libros se quedan con los grupos", async () => {
+    const series = await svc.createSeries(alice, "Saga");
+    const book = await newBook("Libro");
+    await svc.addProject(alice, series.id, book.id);
+    await ents.createSeriesGroup(alice, series.id, "Objetos");
+    const eva = await addSeriesEntity(ents, alice, series.id, "Eva");
+
+    await expectError(svc.deleteSeries(alice, series.id), "series_not_empty");
+    expect((await svc.getSeries(alice, series.id)).projects).toHaveLength(1);
+
+    await ents.deleteEntity(alice, eva.id);
+    await svc.deleteSeries(alice, series.id);
+    expect((await ents.listProjectGroups(alice, book.id)).map((g) => g.name ?? g.builtin))
+      .toEqual(["characters", "Objetos"]);
+  });
+
+  it("borrar un libro de la saga no toca las fichas; no se puede crear con un grupo que ya se unió", async () => {
+    const series = await svc.createSeries(alice, "Saga");
+    const book = await newBook("Libro");
+    const [own] = await ents.listProjectGroups(alice, book.id);
+    await svc.addProject(alice, series.id, book.id);
+    await expect(add(book.id, "x", own.id)).rejects.toSatisfy((e) => e instanceof EntityError && e.code === "not_found");
+    await addProjectEntity(ents, alice, book.id, "Eva");
+    await books.deleteProject(alice, book.id);
+    expect(await ents.listSeriesEntities(alice, series.id)).toHaveLength(1);
   });
 });
 

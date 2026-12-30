@@ -27,6 +27,12 @@ function readAttemptsLeft(details: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
+/** En `limit_reached`, `details` es un objeto con el límite superado. */
+function readLimit(details: unknown): string | undefined {
+  const value = (details as { limit?: unknown } | null | undefined)?.limit;
+  return typeof value === "string" ? value : undefined;
+}
+
 /** Lee `{ error: { code, message, details? } }`. Si la respuesta no tiene esa forma, el código es `unknown`. */
 export async function readApiError(res: Response): Promise<ApiError> {
   const base: ApiError = { status: res.status, code: "unknown", retryAfterSeconds: parseRetryAfter(res.headers.get("Retry-After")) };
@@ -50,6 +56,7 @@ export async function readApiError(res: Response): Promise<ApiError> {
         })
       : undefined,
     attemptsLeft: readAttemptsLeft(details),
+    limit: readLimit(details),
   };
 }
 

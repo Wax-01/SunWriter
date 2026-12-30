@@ -994,6 +994,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
                 autoDash={autoDash}
                 separator={separator}
                 mentionsDict={t.mentions}
+                entitiesDict={dict.entities}
                 errors={dict.errors}
                 onNotice={setNotice}
               />

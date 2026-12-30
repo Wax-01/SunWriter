@@ -1,4 +1,4 @@
-// Instancia única de los handlers de fichas y plantillas para las rutas de Next.
+// Instancia única de los handlers de fichas, grupos y tipos para las rutas de Next.
 import "server-only";
 import { createSessionGuard } from "../auth/http";
 import { authService } from "../auth/routes";
