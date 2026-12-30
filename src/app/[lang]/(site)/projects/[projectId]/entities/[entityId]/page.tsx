@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { BackLink } from "@/components/BackLink";
 import { EntityForm } from "@/components/entities/EntityForm";
 import { PageSkeleton } from "@/components/entities/PageSkeleton";
-import { GuardedLink } from "@/components/leave-guard";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { requireCard } from "@/lib/entities/server";
 
@@ -25,13 +25,9 @@ async function Card({ params }: { params: Promise<{ projectId: string; entityId:
   const { lang, dict, project } = card;
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-10">
-      <GuardedLink
-        href={`/${lang}/projects/${project.id}/entities`}
-        leave={dict.leave}
-        className="self-start rounded-control text-accent underline underline-offset-4"
-      >
-        {dict.entities.backToList}
-      </GuardedLink>
+      <BackLink href={`/${lang}/projects/${project.id}/entities`} leave={dict.leave}>
+        {dict.entities.backToCards}
+      </BackLink>
       <EntityForm
         key={card.entityId}
         lang={lang}

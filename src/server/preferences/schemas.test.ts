@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_PREFERENCES, MODES, PALETTES, resolvePreferences, SHEET_FONT_SIZES, SHEET_FONTS, updatePreferencesSchema,
+  DEFAULT_PREFERENCES, MODES, PALETTES, PROJECTS_VIEWS, resolvePreferences, SHEET_FONT_SIZES, SHEET_FONTS, updatePreferencesSchema,
 } from "./schemas";
 
 describe("valores por defecto", () => {
@@ -8,7 +8,7 @@ describe("valores por defecto", () => {
     expect(DEFAULT_PREFERENCES).toEqual({
       mode: "light", palette: "neutral", sheetFont: "serif", structurePanelCollapsed: false, entityPanelCollapsed: false,
       highlightMentions: false, sheetFontSize: "normal", hideSceneTitles: false, autoDash: false, sceneSeparator: "* * *",
-      spaceBetweenScenes: false, wordCountScope: "book",
+      spaceBetweenScenes: false, wordCountScope: "book", projectsView: "rows",
     });
   });
 
@@ -26,6 +26,18 @@ describe("valores por defecto", () => {
     for (const wordCountScope of ["book", "chapter"]) expect(updatePreferencesSchema.safeParse({ wordCountScope }).success).toBe(true);
     expect(updatePreferencesSchema.safeParse({ wordCountScope: "scene" }).success).toBe(false);
     expect(resolvePreferences({ wordCountScope: "scene" }).wordCountScope).toBe("book");
+  });
+
+  it("projectsView admite filas o recuadros, y por defecto son filas", () => {
+    expect([...PROJECTS_VIEWS]).toEqual(["rows", "cards"]);
+    expect(resolvePreferences({}).projectsView).toBe("rows");
+    for (const projectsView of PROJECTS_VIEWS) {
+      expect(updatePreferencesSchema.safeParse({ projectsView }).success).toBe(true);
+      expect(resolvePreferences({ projectsView }).projectsView).toBe(projectsView);
+    }
+    expect(updatePreferencesSchema.safeParse({ projectsView: "table" }).success).toBe(false);
+    // Un valor guardado que ya no existe se lee como el inicial.
+    expect(resolvePreferences({ projectsView: "table" }).projectsView).toBe("rows");
   });
 
   it("autoDash solo admite booleanos", () => {

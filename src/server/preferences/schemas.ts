@@ -12,6 +12,8 @@ export const SHEET_FONTS = ["serif", "literata", "geist", "sans"] as const;
 export const SHEET_FONT_SIZES = ["small", "normal", "large", "xlarge"] as const;
 /** Qué total enseña el contador de palabras. */
 export const WORD_COUNT_SCOPES = ["book", "chapter"] as const;
+/** Cómo se ven los proyectos en la biblioteca. */
+export const PROJECTS_VIEWS = ["rows", "cards"] as const;
 
 export type Preferences = {
   mode: (typeof MODES)[number];
@@ -33,6 +35,8 @@ export type Preferences = {
   spaceBetweenScenes: boolean;
   /** El contador de la barra: el total del libro o el del capítulo actual. */
   wordCountScope: (typeof WORD_COUNT_SCOPES)[number];
+  /** La biblioteca en filas o en recuadros. */
+  projectsView: (typeof PROJECTS_VIEWS)[number];
 };
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
@@ -48,6 +52,7 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   sceneSeparator: DEFAULT_SEPARATOR,
   spaceBetweenScenes: false,
   wordCountScope: "book",
+  projectsView: "rows",
 };
 
 const oneOf = <const T extends readonly [string, ...string[]]>(values: T) =>
@@ -74,6 +79,7 @@ const fields = {
   sceneSeparator: separator,
   spaceBetweenScenes: flag,
   wordCountScope: oneOf(WORD_COUNT_SCOPES),
+  projectsView: oneOf(PROJECTS_VIEWS),
 } satisfies { [K in keyof Preferences]: z.ZodType<Preferences[K]> };
 
 /**

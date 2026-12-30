@@ -139,6 +139,9 @@ export const es = {
   projects: {
     title: "Proyectos",
     listLabel: "Tus proyectos",
+    viewLabel: "Vista de proyectos",
+    viewRows: "Filas",
+    viewCards: "Recuadros",
     emptyTitle: "Todavía no tienes proyectos",
     emptyBody: "Un proyecto es un libro. Escribe su título y créalo para empezar a escribir.",
     newTitle: "Nuevo proyecto",
@@ -476,8 +479,9 @@ export const es = {
   entities: {
     listTitle: "Fichas de «{title}»",
     listPageTitle: "Fichas",
-    backToProjects: "Proyectos",
+    backToProjects: "Volver a proyectos",
     backToList: "Fichas del libro",
+    backToCards: "Volver a las fichas del libro",
     newTitle: "Nueva ficha",
     filterLabel: "Mostrar",
     all: "Todas",
@@ -618,7 +622,7 @@ export const es = {
     lost: "Estos campos se quitaron en otro lugar y tus cambios en ellos no se aplicaron: {fields}.",
     loading: "Cargando…",
     retry: "Reintentar",
-    backToProjects: "Proyectos",
+    backToProjects: "Volver a proyectos",
   },
   demo: {
     start: "Probar la demo",
@@ -651,7 +655,7 @@ export const es = {
   },
   account: {
     title: "Cuenta",
-    back: "Proyectos",
+    back: "Volver a proyectos",
     nameLabel: "Nombre",
     emailLabel: "Correo electrónico",
     paletteTitle: "Estilo",
