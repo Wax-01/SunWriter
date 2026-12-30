@@ -74,6 +74,32 @@ describe("toPdf", () => {
     expect(fontOfText("Llegada")).toMatch(/\+LiberationSerif$/);
   });
 
+  it("incrusta la letra del libro en los títulos y vuelve a Liberation Serif si a uno le falta un símbolo", async () => {
+    const titled = async (font: "serif" | "literata" | "geist" | "sans", titles = ["Uno"]) => {
+      const { pages } = await open({
+        chapters: titles.map((title) => ({ title, scenes: [] })),
+        titleFormat: { font, size: "large", align: "left" },
+      });
+      return pages.slice(1).map((page) => {
+        const title = page.items.find((i) => i.str.trim())!;
+        return { font: page.fontOf(title).replace(/^.*\+/, ""), x: Math.round(title.transform[4]), size: Math.round(title.transform[0]) };
+      });
+    };
+    expect((await titled("serif"))[0].font).toMatch(/^Gelasio/);
+    expect((await titled("literata"))[0].font).toMatch(/^Literata/);
+    expect((await titled("sans"))[0].font).toBe("LiberationSans");
+    const [geist, fallback] = await titled("geist", ["Uno", "Con ⁂"]);
+    expect(geist.font).toMatch(/^Geist/);
+    expect(fallback.font).toBe("LiberationSerif");
+    expect(geist).toMatchObject({ x: 72, size: 20 }); // alineado a la izquierda, en el margen
+  });
+
+  it("un capítulo sin encabezado empieza igualmente en página nueva", async () => {
+    const unnumbered = { title: "", numbered: false, scenes: [{ content: doc(p("texto")) }] };
+    const { pages } = await open({ chapters: [{ title: "Uno", scenes: [] }, unnumbered], numbering: "roman" });
+    expect(pages.slice(1).map((x) => x.lines)).toEqual([["I. Uno", "1"], ["texto", "2"]]);
+  });
+
   it("aplica A4, el margen y la sangría de la primera línea", async () => {
     const { pdf, pages } = await open();
     const { width, height } = (await pdf.getPage(2)).getViewport({ scale: 1 });
@@ -149,7 +175,7 @@ describe("toPdf con secuencias sin espacios", () => {
   /** El texto del cuerpo (sin título de capítulo ni número de página) y hasta dónde llega por la derecha. */
   async function body(runs: ReturnType<typeof run>[]) {
     const buffer = await toPdf({
-      title: "t", author: null, separator: "* * *", chapters: [{ heading: "c", blocks: [{ type: "paragraph", runs }] }],
+      title: "t", author: null, separator: "* * *", titleFormat: { font: null, size: null, align: null }, chapters: [{ heading: "c", blocks: [{ type: "paragraph", runs }] }],
     });
     const pdf = await getDocumentProxy(new Uint8Array(buffer));
     let value = "";

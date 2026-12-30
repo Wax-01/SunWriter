@@ -1,6 +1,8 @@
 // SQL de la búsqueda. Como en el resto, todo recibe la transacción de withUser(): RLS filtra por dueño y lo
 // ajeno "no existe". Sin índice de texto: se filtra por libro y luego se recorre search_text (ADR 0012).
 import type { TransactionSql } from "postgres";
+import type { ChapterNumbering } from "../../lib/editor/chapter-label";
+import { CHAPTER_NUMBER } from "../manuscript/repository";
 import type { Cursor } from "./schemas";
 import { nonAsciiChars, type CharTable } from "./text";
 
@@ -26,6 +28,7 @@ export type SearchScope = { projectId: string } | { seriesId: string };
 export type SearchRow = {
   book_id: string; book_title: string; series_position: string;
   chapter_id: string; chapter_title: string; chapter_position: string;
+  chapter_number: number | null; chapter_numbering: ChapterNumbering | null;
   scene_id: string; scene_title: string; scene_position: string; content_text: string;
   /** Escenas encontradas en total, sin el límite de la página. Solo sin cursor. */
   total?: number;
@@ -47,6 +50,7 @@ export async function searchScenes(
   return tx<SearchRow[]>`
     SELECT p.id AS book_id, p.title AS book_title, coalesce(p.series_position, '') AS series_position,
            c.id AS chapter_id, c.title AS chapter_title, c.position AS chapter_position,
+           ${tx.unsafe(CHAPTER_NUMBER)} AS chapter_number, p.chapter_numbering,
            s.id AS scene_id, s.title AS scene_title, s.position AS scene_position, s.content_text ${total}
     FROM sunwriter.projects p
     JOIN sunwriter.live_scenes s ON s.project_id = p.id

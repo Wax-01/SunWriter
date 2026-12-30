@@ -71,7 +71,14 @@ export function createExportProcessor({ sql, convert = convertBook, ...options }
       title: data.project.title,
       author,
       locale: job.locale,
-      chapters: data.chapters.map((c) => ({ title: c.title, scenes: data.scenes.filter((s) => s.chapter_id === c.id) })),
+      chapters: data.chapters.map((c) => ({
+        title: c.title,
+        numbered: c.numbered,
+        scenes: data.scenes.filter((s) => s.chapter_id === c.id),
+      })),
+      // Sin elegir todavía son arábigos, como en pantalla.
+      numbering: data.project.chapter_numbering,
+      titleFormat: { font: data.project.title_font, size: data.project.title_size, align: data.project.title_align },
       names: new Map(data.entities.map((e) => [e.id, e.name])),
       separator: data.sceneSeparator,
       spaceBetweenScenes: data.spaceBetweenScenes,

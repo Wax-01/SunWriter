@@ -20,9 +20,11 @@ type TrashPanelProps = {
   onRestored: () => void;
   /** Pone la restauración en la fila de los cambios de estructura. false: no se pudo. */
   queueRestore: (restore: () => Promise<boolean>) => Promise<void>;
+  /** El nombre numerado de cada capítulo vivo, por id. */
+  chapterNames: ReadonlyMap<string, string>;
 };
 
-export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, queueRestore }: TrashPanelProps) {
+export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, queueRestore, chapterNames }: TrashPanelProps) {
   const [trash, setTrash] = useState<Trash | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** Escena cuyo capítulo también está borrado y se ofreció restaurar. */
@@ -87,7 +89,10 @@ export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, 
   }
 
   const until = (date: string) => fill(t.until, { date: dates.format(new Date(date)) });
+  // Un capítulo borrado no tiene número: solo su título.
   const chapterTitle = (title: string) => title || dict.structure.untitledChapter;
+  const chapterOf = (c: { id: string; title: string; deleted: boolean }) =>
+    (c.deleted ? undefined : chapterNames.get(c.id)) ?? chapterTitle(c.title);
   const sceneTitle = (title: string) => title || dict.structure.untitledScene;
   const empty = trash && trash.chapters.length === 0 && trash.scenes.length === 0;
 
@@ -137,7 +142,7 @@ export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, 
             ),
           )}
           {trash.scenes.map((s) =>
-            row(s.id, sceneTitle(s.title), [fill(t.inChapter, { title: chapterTitle(s.chapter.title) }), until(s.restorableUntil)], () =>
+            row(s.id, sceneTitle(s.title), [fill(t.inChapter, { title: chapterOf(s.chapter) }), until(s.restorableUntil)], () =>
               restore(s.id, () => manuscriptApi.restoreScene(s.id), s.chapter.id),
             ),
           )}

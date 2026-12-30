@@ -155,12 +155,29 @@ describe("procesar", () => {
     const signed = await service.enqueue(userId, projectId, { ...DOCX, includeAuthor: true });
     expect(await processor().processQueue()).toEqual({ done: 2, retry: 0, failed: 0, skipped: 0, errors: 0 });
 
-    const expected = ["Novela", "Uno", "Llega Ana María con Bruno", "* * *", "Segunda", "Capítulo 2", "Fin"];
+    const expected = ["Novela", "1. Uno", "Llega Ana María con Bruno", "* * *", "Segunda", "Capítulo 2", "Fin"];
     expect(await docxText(userId, plain.id)).toEqual(expected);
     expect(await docxText(userId, signed.id)).toEqual(["Novela", "Autora Ñíguez", ...expected.slice(1)]);
 
     expect(await service.get(userId, plain.id)).toMatchObject({ status: "done", downloadable: true, error: null });
     expect(await row(plain.id)).toMatchObject({ attempts: 1, ttl: 24 * 60 * 60 });
+  });
+
+  it("exporta la numeración elegida, saltando los «sin número», y el formato del título", async () => {
+    const { userId, projectId } = await setup();
+    await manuscript.updateProject(userId, projectId, { chapter_numbering: "roman", title_align: "right" });
+    const prologue = await manuscript.createChapter(userId, projectId, "Prólogo");
+    await manuscript.updateChapter(userId, prologue.id, { numbered: false });
+    const first = await manuscript.createChapter(userId, projectId, "");
+    await addScene(userId, prologue.id, p("a"));
+    await addScene(userId, first.id, p("b"));
+    const { id } = await service.enqueue(userId, projectId, DOCX);
+    await processor().processJob(id, userId);
+
+    expect(await docxText(userId, id)).toEqual(["Novela", "Prólogo", "a", "Capítulo I", "b"]);
+    const { file } = await service.download(userId, id);
+    // Los dos títulos, también el del capítulo creado después de elegirlo.
+    expect(strFromU8(unzipSync(file)["word/document.xml"]).match(/<w:jc w:val="right"\/>/g)).toHaveLength(2);
   });
 
   it("usa el separador que guardó su dueño, no el de otra cuenta", async () => {
@@ -177,8 +194,8 @@ describe("procesar", () => {
       return docxText(userId, id);
     };
 
-    expect(await textOf(mine)).toEqual(["Novela", "Uno", "a", "~", "b"]);
-    expect(await textOf(other)).toEqual(["Novela", "Uno", "a", "* * *", "b"]);
+    expect(await textOf(mine)).toEqual(["Novela", "1. Uno", "a", "~", "b"]);
+    expect(await textOf(other)).toEqual(["Novela", "1. Uno", "a", "* * *", "b"]);
   });
 
   it("con solo espacio deja una línea en blanco entre escenas", async () => {
@@ -233,7 +250,7 @@ describe("procesar", () => {
 
     expect(await createExportProcessor({ sql: spied }).processJob(id, userId)).toBe("done");
     expect(saved).toBe(true);
-    expect(await docxText(userId, id)).toEqual(["Novela", "Uno", "antes"]);
+    expect(await docxText(userId, id)).toEqual(["Novela", "1. Uno", "antes"]);
   });
 
   it("si la conversión falla, reintenta hasta 3 veces y queda failed, sin guardar el mensaje", async () => {

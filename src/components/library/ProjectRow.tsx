@@ -10,23 +10,27 @@ import type { Dictionary } from "@/i18n/dictionaries/es";
 import { translateEntityError } from "@/i18n/entity-errors";
 import { fill } from "@/i18n/format";
 import { translateManuscriptError } from "@/i18n/manuscript-errors";
+import { chapterLabels, type ChapterWords } from "@/lib/editor/chapter-label";
 import { requestSheetFocus } from "@/lib/editor/sheet-focus";
 import { entitiesApi, type Entity, type Group } from "@/lib/entities/client";
 import { groupName, typeOf } from "@/lib/entities/groups";
 import { entitySections } from "@/lib/editor/entity-sections";
-import { createChapterWithScene, createFirstScene, type NewChapterResult } from "@/lib/library/new-chapter";
-import { manuscriptApi, type OutlineChapter, type Preferences } from "@/lib/manuscript/client";
+import { createChapterWithScene, createFirstScene, type ChapterSetup, type NewChapterResult } from "@/lib/library/new-chapter";
+import { manuscriptApi, type Outline, type Preferences } from "@/lib/manuscript/client";
 import { Button, buttonClasses } from "../Button";
+import { ChapterSetupDialog } from "../editor/ChapterSetupDialog";
 import { keepFocus } from "../keep-focus";
 import { Skeleton } from "../Skeleton";
 import { LocalDate } from "./LocalDate";
+import { outsideSceneHref } from "@/lib/editor/panel-view";
 
 export type LibraryDict = {
   library: Dictionary["library"];
   /** De aquí salen los nombres de los grupos por defecto. */
   entities: Dictionary["entities"];
   updated: string;
-  untitledChapter: string;
+  words: ChapterWords;
+  chapterDialogs: Dictionary["chapterDialogs"];
   errors: Dictionary["errors"];
 };
 
@@ -108,7 +112,11 @@ function Failed({ message, retry, onRetry }: { message: string; retry: string; o
 function Chapters({ lang, projectId, dict }: ColumnProps) {
   const t = dict.library;
   const router = useRouter();
-  const [state, setState] = useState<Load<OutlineChapter[]>>({ phase: "loading" });
+  const [state, setState] = useState<Load<Outline>>({ phase: "loading" });
+  const [setup, setSetup] = useState<{ askNumbering: boolean; askDescription: boolean } | null>(null);
+  /** Los capítulos con la descripción desplegada. */
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const descriptionId = useId();
   const [notice, setNotice] = useState<string | null>(null);
   /** El capítulo cuya escena se crea, "new" para un capítulo nuevo, o null. */
   const [busy, setBusy] = useState<string | null>(null);
@@ -119,7 +127,7 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
   const apply = useCallback((result: Awaited<ReturnType<typeof manuscriptApi.getOutline>>) => {
     if (result.ok) {
       stale.current = false;
-      setState({ phase: "ready", data: result.data.chapters });
+      setState({ phase: "ready", data: result.data });
     } else {
       // Lo que ya se veía se conserva.
       setState((s) => (s.phase === "ready" ? s : { phase: "error", error: result.error }));
@@ -132,7 +140,13 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
     void manuscriptApi.getOutline(projectId).then(apply);
   }, [apply, projectId]);
 
-  useLayoutEffect(() => () => setNotice(null), []);
+  useLayoutEffect(
+    () => () => {
+      setNotice(null);
+      setSetup(null);
+    },
+    [],
+  );
 
   async function create(id: string, run: () => Promise<NewChapterResult>) {
     if (running.current) return;
@@ -146,9 +160,14 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
       const result = await run();
       if (result.kind === "ready") {
         requestSheetFocus(result.sceneId);
-        router.push(`/${lang}/projects/${projectId}?scene=${result.sceneId}`);
+        router.push(outsideSceneHref(lang, projectId, result.sceneId));
       } else if (result.kind === "not_created") {
         setNotice(translateManuscriptError(dict.errors, result.error));
+        if (result.bookSaved) {
+          // Sin verlo, el siguiente intento volvería a preguntar y podría pisar lo elegido.
+          stale.current = true;
+          await reload();
+        }
       } else if (result.kind === "missing_scene") {
         setNotice(fill(t.sceneFailed, { message: translateManuscriptError(dict.errors, result.error) }));
         // El capítulo ya existe: hasta verlo en la lista no se puede pedir otro.
@@ -163,6 +182,27 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
     setBusy(null);
     restoreFocus();
   }
+
+  const createChapter = (chosen?: ChapterSetup) => void create("new", () => createChapterWithScene(manuscriptApi, projectId, chosen));
+
+  /** Como en el editor: primero se pregunta lo que toque. */
+  function requestChapter({ project, chapters }: Outline) {
+    const askNumbering = project.chapter_numbering === null && chapters.length === 0;
+    const askDescription = project.ask_chapter_description;
+    if (askNumbering || askDescription) return setSetup({ askNumbering, askDescription });
+    createChapter();
+  }
+
+  const toggle = (id: string) =>
+    setExpanded((all) => {
+      const next = new Set(all);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const names =
+    state.phase === "ready"
+      ? chapterLabels(state.data.chapters, state.data.project.chapter_numbering, dict.words)
+      : new Map<string, string>();
 
   return (
     <section className="flex min-w-0 flex-col items-start gap-3">
@@ -184,25 +224,38 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
       )}
       {state.phase === "ready" && (
         <>
-          {state.data.length === 0 ? (
+          {state.data.chapters.length === 0 ? (
             <p className="text-text-muted">{t.noChapters}</p>
           ) : (
             <ol className="flex w-full flex-col">
-              {state.data.map((chapter) => {
-                const title = chapter.title || dict.untitledChapter;
+              {state.data.chapters.map((chapter) => {
+                const title = names.get(chapter.id)!;
+                const panel = `${descriptionId}-${chapter.id}`;
+                const shown = expanded.has(chapter.id);
+                const Arrow = shown ? CaretDown : CaretRight;
                 const first = chapter.scenes[0];
                 return (
                   <li key={chapter.id}>
-                    {first ? (
-                      <Link
-                        href={`/${lang}/projects/${projectId}?scene=${first.id}`}
-                        className="flex min-h-9 items-center rounded-control px-2 break-words underline underline-offset-4 hover:bg-surface active:bg-divider"
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        aria-expanded={shown}
+                        aria-controls={panel}
+                        onClick={() => toggle(chapter.id)}
+                        className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-control px-2 text-left hover:bg-surface active:bg-divider"
                       >
+                        <Arrow aria-hidden="true" size={14} className="shrink-0" />
                         <span className="min-w-0 break-words">{title}</span>
-                      </Link>
-                    ) : (
-                      <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1">
-                        <span className="min-w-0 break-words">{title}</span>
+                      </button>
+                      {first ? (
+                        <Link
+                          href={outsideSceneHref(lang, projectId, first.id)}
+                          aria-label={fill(t.openNamed, { title })}
+                          className="inline-flex min-h-9 shrink-0 items-center rounded-control px-2 text-sm text-accent underline underline-offset-4 hover:bg-surface active:bg-divider"
+                        >
+                          {t.openInEditor}
+                        </Link>
+                      ) : (
                         <Button
                           variant="secondary"
                           aria-label={fill(t.createSceneFor, { title })}
@@ -213,8 +266,13 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
                         >
                           {t.createScene}
                         </Button>
-                      </div>
-                    )}
+                      )}
+                    </div>
+                    <div id={panel} hidden={!shown}>
+                      <p className={`px-2 py-1 pl-7 text-sm break-words whitespace-pre-line ${chapter.description ? "" : "text-text-muted"}`}>
+                        {chapter.description || t.noDescription}
+                      </p>
+                    </div>
                   </li>
                 );
               })}
@@ -224,11 +282,22 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
             loading={busy === "new"}
             loadingLabel={t.creatingChapter}
             disabled={busy !== null}
-            onClick={() => void create("new", () => createChapterWithScene(manuscriptApi, projectId))}
+            onClick={() => requestChapter(state.data)}
           >
             {t.newChapter}
           </Button>
         </>
+      )}
+      {setup && (
+        <ChapterSetupDialog
+          askNumbering={setup.askNumbering}
+          askDescription={setup.askDescription}
+          dict={dict.chapterDialogs}
+          onDone={(chosen) => {
+            setSetup(null);
+            createChapter(chosen);
+          }}
+        />
       )}
       <p role="status" className="text-base empty:hidden">
         {notice}

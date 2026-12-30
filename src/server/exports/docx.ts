@@ -1,22 +1,68 @@
 // Conversor a DOCX (librería docx). La portada va en su propia sección, sin número; la numeración empieza en 1
 // con el texto.
+import { readFileSync } from "node:fs";
 import {
   AlignmentType, Document, Footer, HeadingLevel, Packer, PageNumber, Paragraph, TextRun, type ISectionOptions,
 } from "docx";
-import type { Block, Book, Run } from "./document";
-import { LAYOUT } from "./format";
+import type { Block, Book, Chapter, Run, TitleFormat } from "./document";
+import { fontFile } from "./fonts";
+import { LAYOUT, TITLE_SIZES } from "./format";
 
 const twips = (points: number) => Math.round(points * 20);
 
-const centered = (text: string, extra: { spacing?: { before?: number; after?: number } } = {}) =>
+const centered = (text: string, extra: { spacing?: { before?: number; after?: number }; pageBreakBefore?: true } = {}) =>
   new Paragraph({ alignment: AlignmentType.CENTER, indent: { firstLine: 0 }, children: [new TextRun(text)], ...extra });
 
 /** Un "\n" dentro del texto es un salto de línea, no un párrafo nuevo. */
 const textRuns = ({ text, bold, italic }: Run) =>
   text.split("\n").map((line, i) => new TextRun({ text: line, bold, italics: italic, break: i > 0 ? 1 : undefined }));
 
-const blockParagraph = (block: Block, separator: string) =>
-  block.type === "separator" ? centered(separator) : new Paragraph({ children: block.runs.flatMap(textRuns) });
+const blockParagraph = (block: Block, separator: string, pageBreakBefore?: true) =>
+  block.type === "separator"
+    ? centered(separator, { pageBreakBefore })
+    : new Paragraph({ pageBreakBefore, children: block.runs.flatMap(textRuns) });
+
+/**
+ * Letra que se pide para el título. Georgia va por su nombre (no se puede copiar) y la del sistema como Arial, que
+ * mide igual que Liberation Sans; Literata y Geist viajan dentro del archivo.
+ */
+const TITLE_FONTS = { serif: "Georgia", literata: "Literata", geist: "Geist", sans: "Arial" } as const;
+const EMBEDDED = ["literata", "geist"] as const;
+const ALIGNMENTS = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT } as const;
+
+/** La letra de los títulos, si es de las que viajan dentro y algún título la usa. */
+function embeddedFonts({ chapters, titleFormat }: Book) {
+  if (!chapters.some((c) => c.heading)) return [];
+  return EMBEDDED.filter((key) => titleFormat.font === key)
+    .map((key) => ({ name: TITLE_FONTS[key], data: readFileSync(fontFile(key)) }));
+}
+
+function headingParagraph(heading: string, { font, size, align }: TitleFormat, pageBreakBefore: true | undefined) {
+  return new Paragraph({
+    heading: HeadingLevel.HEADING_1,
+    pageBreakBefore,
+    // Sin elegir, lo pone el estilo.
+    alignment: align ? ALIGNMENTS[align] : undefined,
+    children: [new TextRun({
+      text: heading,
+      font: font ? TITLE_FONTS[font] : undefined,
+      size: size ? TITLE_SIZES[size] * 2 : undefined,
+    })],
+  });
+}
+
+/** Un capítulo en página nueva. Sin título, el salto lo lleva su primer párrafo. */
+function chapterParagraphs(chapter: Chapter, first: boolean, { separator, titleFormat }: Book): Paragraph[] {
+  const breakBefore = first ? undefined : true; // el primero ya empieza página con la sección
+  if (chapter.heading) {
+    return [
+      headingParagraph(chapter.heading, titleFormat, breakBefore),
+      ...chapter.blocks.map((block) => blockParagraph(block, separator)),
+    ];
+  }
+  if (chapter.blocks.length === 0) return [new Paragraph({ pageBreakBefore: breakBefore })];
+  return chapter.blocks.map((block, i) => blockParagraph(block, separator, i === 0 ? breakBefore : undefined));
+}
 
 export function toDocx(book: Book): Promise<Buffer> {
   const page = {
@@ -46,19 +92,14 @@ export function toDocx(book: Book): Promise<Buffer> {
         })],
       }),
     },
-    children: book.chapters.flatMap((chapter, i) => [
-      new Paragraph({
-        heading: HeadingLevel.HEADING_1,
-        pageBreakBefore: i > 0 || undefined, // el primero ya empieza página con la sección
-        children: [new TextRun(chapter.heading)],
-      }),
-      ...chapter.blocks.map((block) => blockParagraph(block, book.separator)),
-    ]),
+    children: book.chapters.flatMap((chapter, i) => chapterParagraphs(chapter, i === 0, book)),
   };
 
   const font = { font: LAYOUT.docxFont, size: LAYOUT.fontSize * 2 }; // en medios puntos
   const author = book.author ?? "";
+  const fonts = embeddedFonts(book);
   const document = new Document({
+    ...(fonts.length > 0 ? { fonts } : {}),
     title: book.title,
     creator: author,
     lastModifiedBy: author,

@@ -12,6 +12,7 @@ import type { VisibleField } from "@/lib/editor/entity-fields";
 import type { Entity } from "@/lib/entities/client";
 import { AppearanceList, useAppearancesStore, useAppearancesView } from "../entities/Appearances";
 import { Skeleton } from "../Skeleton";
+import { outsideSceneHref } from "@/lib/editor/panel-view";
 
 export type CardDetail = { id: string } & (
   | { phase: "ready"; entity: Entity; fields: VisibleField[] }
@@ -159,7 +160,7 @@ function CardAppearances({ lang, entityId, dict, errors, structure, onOpenScene 
             structure={structure}
             link={(bookId, sceneId, className, children) => (
               <a
-                href={`/${lang}/projects/${bookId}?scene=${sceneId}`}
+                href={outsideSceneHref(lang, bookId, sceneId)}
                 onClick={(event) => {
                   // Con Ctrl, Cmd o Mayús el navegador la abre aparte.
                   if (event.ctrlKey || event.metaKey || event.shiftKey) return;

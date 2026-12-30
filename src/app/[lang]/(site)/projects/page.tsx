@@ -9,6 +9,7 @@ import { ProjectList } from "@/components/library/ProjectList";
 import { PaletteSync } from "@/components/PaletteSync";
 import { Skeleton } from "@/components/Skeleton";
 import { getDictionary, getLocale } from "@/i18n/get-dictionary";
+import { chapterWords } from "@/lib/editor/chapter-label";
 import { loginPath } from "@/lib/auth/next-path";
 import { getCurrentSession } from "@/lib/auth/session";
 import { manuscriptService } from "@/lib/manuscript/server";
@@ -78,7 +79,8 @@ async function Library() {
               library: dict.library,
               entities: dict.entities,
               updated: t.updated,
-              untitledChapter: dict.editor.structure.untitledChapter,
+              words: chapterWords(dict.editor.structure),
+              chapterDialogs: dict.chapterDialogs,
               errors: dict.errors,
             },
           }}

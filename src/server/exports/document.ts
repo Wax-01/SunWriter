@@ -1,14 +1,23 @@
 // Del JSON de TipTap a un modelo común de párrafos y separadores, del que parten los dos conversores.
 // Como en manuscript/content.ts, los recorridos usan pila propia: un documento muy anidado no desborda la del
 // servidor. Los tipos de nodo no están limitados: uno desconocido sale como su texto, sin fallar.
+import { chapterLabel, chapterNumbers, type ChapterNumbering, type TitleAlign } from "../../lib/editor/chapter-label";
 import type { DocNode } from "../manuscript/content";
 import { SCENE_SEPARATOR, TEXTS, type ExportLocale } from "./format";
+import type { Preferences } from "../preferences/schemas";
 
 export type Run = { text: string; bold: boolean; italic: boolean };
 export type Block = { type: "paragraph"; runs: Run[] } | { type: "separator" };
+export type TitleFormat = {
+  font: Preferences["sheetFont"] | null;
+  size: Preferences["sheetFontSize"] | null;
+  align: TitleAlign | null;
+};
+/** `heading` vacío: el capítulo empieza en página nueva sin título. */
 export type Chapter = { heading: string; blocks: Block[] };
 export type Book = {
   title: string;
+  titleFormat: TitleFormat;
   author: string | null;
   /** Lo que se escribe en cada bloque `separator`. */
   separator: string;
@@ -168,7 +177,16 @@ export type BookInput = {
   author: string | null;
   locale: ExportLocale;
   /** En orden de lectura, con sus escenas. */
-  chapters: { title: string; scenes: { content: DocNode }[] }[];
+  chapters: {
+    title: string;
+    /** Sin indicar, se numera. */
+    numbered?: boolean;
+    scenes: { content: DocNode }[];
+  }[];
+  /** Cómo numera el libro (null: sin elegir, arábigos). Sin indicar, título propio. */
+  numbering?: ChapterNumbering | null;
+  /** El formato de los títulos de capítulo, el mismo para todo el libro. */
+  titleFormat?: TitleFormat;
   names: ReadonlyMap<string, string>;
   /** El elegido por su dueño; sin él, `* * *`. */
   separator?: string;
@@ -181,16 +199,28 @@ export type BookInput = {
  * haya puesto uno al final de la primera o al principio de la segunda. Los suyos no se tocan. Con
  * `spaceBetweenScenes` lo que va es una línea en blanco (un párrafo vacío).
  */
-export function buildBook({ title, author, locale, chapters, names, separator = SCENE_SEPARATOR, spaceBetweenScenes }: BookInput): Book {
+export function buildBook({
+  title, author, locale, chapters, numbering = "none",
+  titleFormat = { font: null, size: null, align: null }, names, separator = SCENE_SEPARATOR, spaceBetweenScenes,
+}: BookInput): Book {
   const between: Block = spaceBetweenScenes ? { type: "paragraph", runs: [] } : { type: "separator" };
+  const numbers = chapterNumbers(chapters.map((c) => ({ numbered: c.numbered ?? true })));
+  /** Vacío si no lleva ni número ni título: entonces solo hay salto de página. */
+  const headingOf = (chapterTitle: string, number: number | null) => {
+    const own = cleanLine(chapterTitle);
+    // Con título propio, al que no lo tiene se le pone «Capítulo N», como siempre.
+    if (numbering === "none" && !own && number !== null) return TEXTS[locale].chapter(number);
+    return chapterLabel({ title: own, number }, numbering, { numbered: TEXTS[locale].numbered, untitled: "" });
+  };
   return {
     separator,
+    titleFormat,
     title: cleanLine(title),
     author: author === null ? null : cleanLine(author),
     chapters: chapters.map((chapter, i) => {
       const scenes = chapter.scenes.map((s) => trimBlocks(docToBlocks(s.content, names))).filter((b) => b.length > 0);
       return {
-        heading: cleanLine(chapter.title) || TEXTS[locale].chapter(i + 1),
+        heading: headingOf(chapter.title, numbers[i]),
         blocks: scenes.flatMap((blocks, j): Block[] =>
           j === 0 || scenes[j - 1].at(-1)?.type === "separator" || blocks[0].type === "separator"
             ? blocks

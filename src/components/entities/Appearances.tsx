@@ -4,12 +4,14 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { translateEntityError } from "@/i18n/entity-errors";
+import { chapterLabel, chapterWords } from "@/lib/editor/chapter-label";
 import { foundByLabel } from "@/i18n/found-by";
 import { createAppearances, type AppearancesResult, type AppearancesStore } from "@/lib/entities/appearances";
 import { entityEditApi, type Appearances as Data } from "@/lib/entities/client";
 import { Button } from "../Button";
 import { GuardedLink } from "../leave-guard";
 import { Skeleton } from "../Skeleton";
+import { outsideSceneHref } from "@/lib/editor/panel-view";
 
 /** El estado de unas apariciones: cerradas o abiertas, y lo que se ha pedido. */
 export function useAppearancesStore(entityId: string): AppearancesStore {
@@ -74,7 +76,7 @@ export function AppearanceList({ state, onRetry, dict, errors, structure, link }
                     "flex min-h-9 flex-wrap items-center gap-x-2 rounded-control px-2 hover:bg-sheet active:bg-divider",
                     <>
                       <span className="break-words underline underline-offset-4">{scene.title || structure.untitledScene}</span>
-                      <span className="text-sm break-words text-text-muted">{scene.chapter.title || structure.untitledChapter}</span>
+                      <span className="text-sm break-words text-text-muted">{chapterLabel(scene.chapter, scene.chapter.numbering, chapterWords(structure))}</span>
                       <span className="text-sm text-text-muted">{foundByLabel(scene.foundBy, dict)}</span>
                     </>,
                   )}
@@ -96,7 +98,7 @@ export function Appearances({ lang, leave, ...list }: Props) {
       <AppearanceList
         {...list}
         link={(bookId, sceneId, className, children) => (
-          <GuardedLink href={`/${lang}/projects/${bookId}?scene=${sceneId}`} leave={leave} className={className}>
+          <GuardedLink href={outsideSceneHref(lang, bookId, sceneId)} leave={leave} className={className}>
             {children}
           </GuardedLink>
         )}

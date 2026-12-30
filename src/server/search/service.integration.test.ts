@@ -127,6 +127,21 @@ describe("búsqueda en un libro", () => {
     expect(await svc.searchProject(alice, projectId, params("\u0301\u0301"))).toEqual({ books: [], nextCursor: null, totalScenes: 0 });
   });
 
+  it("da el número de cada capítulo entre los vivos, con la numeración del libro", async () => {
+    const { projectId, chapterId } = await addBook(alice);
+    const gone = await books.createChapter(alice, projectId, "borrado");
+    const extra = await books.createChapter(alice, projectId, "Extra");
+    const last = await books.createChapter(alice, projectId, "III");
+    for (const id of [chapterId, extra.id, last.id]) await addScene(alice, id, "s", "faro");
+    await books.deleteChapter(alice, gone.id);
+    await books.updateChapter(alice, extra.id, { numbered: false });
+    await books.updateProject(alice, projectId, { chapter_numbering: "roman" });
+
+    const res = await svc.searchProject(alice, projectId, params("faro"));
+    expect(res.books[0].chapters.map((c) => [c.title, c.number, c.numbering]))
+      .toEqual([["I", 1, "roman"], ["Extra", null, "roman"], ["III", 2, "roman"]]);
+  });
+
   it("no devuelve escenas ni capítulos en la papelera", async () => {
     const { projectId, chapterId } = await addBook(alice);
     const kept = await addScene(alice, chapterId, "a", "faro");

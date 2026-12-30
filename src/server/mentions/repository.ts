@@ -2,6 +2,8 @@
 // cada ficha. Todo recibe la transacción de withUser(): RLS filtra por dueño, así que no hay owner_id
 // en los WHERE y lo ajeno "no existe".
 import type { TransactionSql } from "postgres";
+import type { ChapterNumbering } from "../../lib/editor/chapter-label";
+import { CHAPTER_NUMBER } from "../manuscript/repository";
 import { docToText, extractMentionIds, mentionNames, type DocNode } from "../manuscript/content";
 
 type Tx = TransactionSql;
@@ -184,6 +186,7 @@ export async function resyncAfterJoin(tx: Tx, projectId: string, lockedIds: stri
 export type AppearanceRow = {
   book_id: string; book_title: string; scene_id: string; scene_title: string; synopsis: string;
   chapter_id: string; chapter_title: string;
+  chapter_number: number | null; chapter_numbering: ChapterNumbering | null;
   /** La escena la menciona (scene_entities). */
   mentioned: boolean;
   /** Texto normalizado, solo si contiene el nombre: el servicio decide si además está escrito a mano. */
@@ -201,6 +204,7 @@ export async function listEntityAppearances(
   return tx<AppearanceRow[]>`
     SELECT p.id AS book_id, p.title AS book_title, s.id AS scene_id, s.title AS scene_title, s.synopsis,
            c.id AS chapter_id, c.title AS chapter_title, (se.scene_id IS NOT NULL) AS mentioned,
+           ${tx.unsafe(CHAPTER_NUMBER)} AS chapter_number, p.chapter_numbering,
            CASE WHEN s.search_text LIKE ${namePattern}::text THEN s.search_text END AS search_text
     FROM sunwriter.projects p
     JOIN sunwriter.live_scenes s ON s.project_id = p.id

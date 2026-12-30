@@ -4,9 +4,10 @@ import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type React
 import { fill } from "@/i18n/format";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import type { ApiError } from "@/i18n/auth-errors";
+import { chapterLabels, chapterWords, type TitleAlign } from "@/lib/editor/chapter-label";
 import { caretFromPoint, type CaretAt } from "@/lib/editor/caret";
 import { pagesText, totalWords, type LiveCounts } from "@/lib/editor/pages";
-import { manuscriptApi, type DocNode, type Outline, type SceneMeta } from "@/lib/manuscript/client";
+import { manuscriptApi, type DocNode, type Outline, type Project, type SceneMeta } from "@/lib/manuscript/client";
 import { Skeleton } from "../Skeleton";
 import { DocPreview } from "./DocPreview";
 import { useSaverState } from "./SaveStatus";
@@ -34,6 +35,29 @@ export function SceneSkeleton({ label }: { label: string }) {
       <Skeleton className="h-5 w-11/12" />
       <Skeleton className="h-5 w-4/5" />
     </div>
+  );
+}
+
+/** El formato que el libro da a los títulos de capítulo; sin elegir, como hasta ahora. */
+const TITLE_FONTS = {
+  serif: "var(--font-sheet-georgia)",
+  literata: "var(--font-sheet-literata)",
+  geist: "var(--font-sheet-geist)",
+  sans: "var(--font-sheet-system)",
+} as const;
+const TITLE_SIZES = { small: "text-base", normal: "text-lg", large: "text-xl", xlarge: "text-2xl" } as const;
+const TITLE_ALIGNS: Record<TitleAlign, string> = { left: "text-left", center: "text-center", right: "text-right" };
+
+function ChapterHeading({ book, name }: { book: Project; name: string }) {
+  const size = book.title_size ? TITLE_SIZES[book.title_size] : "text-lg";
+  const align = book.title_align ? TITLE_ALIGNS[book.title_align] : "";
+  return (
+    <h2
+      className={`${size} ${align} font-semibold break-words`}
+      style={book.title_font ? { fontFamily: TITLE_FONTS[book.title_font] } : undefined}
+    >
+      {name}
+    </h2>
   );
 }
 
@@ -180,10 +204,16 @@ type SceneFlowProps = Shared & {
 // demás son texto, y pasan a ser la abierta al pulsar en ellas.
 export function SceneFlow({ outline, openId, texts, hideTitles, spaceOnly, liveWords, children, ...shared }: SceneFlowProps) {
   const t = shared.dict.structure;
+  const names = chapterLabels(outline.chapters, outline.project.chapter_numbering, chapterWords(t));
   return outline.chapters.map((chapter) => (
-    <section key={chapter.id} aria-label={chapter.title || t.untitledChapter} className={`${paperClasses} flex flex-col gap-6`}>
+    <section
+      key={chapter.id}
+      data-flow-chapter={chapter.id}
+      aria-label={names.get(chapter.id)}
+      className={`${paperClasses} flex scroll-mt-4 flex-col gap-6`}
+    >
       <div>
-        <h2 className="text-lg font-semibold break-words">{chapter.title || t.untitledChapter}</h2>
+        <ChapterHeading book={outline.project} name={names.get(chapter.id)!} />
         {/* Sin `role="status"`: cambia al escribir y no se anuncia. */}
         <p className="text-sm text-text-muted">{pagesText(totalWords(chapter.scenes, liveWords), shared.dict.pages)}</p>
       </div>

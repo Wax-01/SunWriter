@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, DotsThreeVertical, Export, IdentificationCard, Info, MagnifyingGlass, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
+import { ArrowLeft, DotsThreeVertical, Export, IdentificationCard, Info, MagnifyingGlass, SidebarSimple, TextAa, Trash, X } from "@phosphor-icons/react/ssr";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill } from "@/i18n/format";
 import { translateManuscriptError } from "@/i18n/manuscript-errors";
 import type { ApiError } from "@/i18n/auth-errors";
+import { CHAPTER_NUMBERINGS, chapterLabels, chapterWords, type ChapterNumbering } from "@/lib/editor/chapter-label";
+import { setupPatch, type ChapterSetup } from "@/lib/library/new-chapter";
 import { outcomeUnknown } from "@/lib/api/client";
 import type { SceneSaver } from "@/lib/editor/autosave";
 import { counterFigure, currentChapter, liveCounts } from "@/lib/editor/book-stats";
@@ -28,7 +30,8 @@ import { totalWords } from "@/lib/editor/pages";
 import { addScene, flatScenes, initialSceneId, neighborAfterDelete, patchScene } from "@/lib/editor/outline";
 import { entitiesApi } from "@/lib/entities/client";
 import { moveTo, neighborsForMove } from "@/lib/editor/reorder";
-import { manuscriptApi, type DocNode, type Outline, type Preferences } from "@/lib/manuscript/client";
+import { manuscriptApi, type DocNode, type Outline, type Preferences, type ProjectPatch, type TitleStyle } from "@/lib/manuscript/client";
+import { expand, opened, outsideSceneHref, REVEAL_PARAM } from "@/lib/editor/panel-view";
 import { keepTargetFor, requestTarget } from "@/lib/search/target";
 import { countWords, docToText } from "@/server/manuscript/content";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -45,6 +48,9 @@ import { SearchPanel } from "../search/SearchPanel";
 import type { OpenResult } from "../search/SearchResults";
 import { useSearch } from "../search/useSearch";
 import { BookInfoDialog } from "./BookInfoDialog";
+import { ChapterDescriptionDialog } from "./ChapterDescriptionDialog";
+import { ChapterSetupDialog } from "./ChapterSetupDialog";
+import { ChapterTitleDialog, type TitleChanges } from "./ChapterTitleDialog";
 import { ConflictPanel } from "./ConflictPanel";
 import { DocPreview } from "./DocPreview";
 import { EntityPanel, type Activation } from "./EntityPanel";
@@ -56,7 +62,9 @@ import { SaveStatus, useSaverState } from "./SaveStatus";
 import { currentRegistry, getDraftStore, getRegistry, getTabId, isSignedOutElsewhere, leaveKeepingDrafts, onSceneSaved, onSignedOutChange } from "./session";
 import { Sheet } from "./Sheet";
 import { Structure, type Kind } from "./Structure";
+import { TitleFormatDialog } from "./TitleFormatDialog";
 import { TrashPanel } from "./TrashPanel";
+import { usePanelView } from "./usePanelView";
 import { WordCounter } from "./WordCounter";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -75,7 +83,7 @@ type Asked = { typed: number; openId: string | null; from: Element | null };
 const rowElement = (attribute: "data-row" | "data-row-head", id: string) => document.querySelector(`[${attribute}="${id}"]`);
 const focusIsFree = (from?: { contains(node: Node | null): boolean } | null) => mayTakeFocus<Node>(document.activeElement, document.body, from);
 
-export type EditorDict = Pick<Dictionary, "editor" | "entities" | "errors" | "leave" | "nav" | "projects" | "demo"> & { newTab: string };
+export type EditorDict = Pick<Dictionary, "editor" | "entities" | "errors" | "leave" | "nav" | "projects" | "demo" | "chapterDialogs"> & { newTab: string };
 
 type EditorAppProps = {
   lang: Locale;
@@ -111,6 +119,13 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
   const [wordScope, setWordScope] = useState(initialPreferences.wordCountScope);
   /** La ventana de información del libro está abierta. */
   const [bookInfo, setBookInfo] = useState(false);
+  /** Se pidió un capítulo y antes hay que preguntar algo. */
+  const [setup, setSetup] = useState<{ asked: Asked; askNumbering: boolean; askDescription: boolean } | null>(null);
+  /** La ventana del formato de los títulos está abierta. */
+  const [titleFormat, setTitleFormat] = useState(false);
+  const [panelView, changePanelView] = usePanelView(projectId);
+  /** La ventana de un capítulo que está abierta. */
+  const [chapterDialog, setChapterDialog] = useState<{ kind: "title" | "description" | "removeDescription"; id: string } | null>(null);
   const [spaceOnly, setSpaceOnly] = useState(initialPreferences.spaceBetweenScenes);
   /** Lo escrito en el campo del separador; la hoja usa ya su versión limpia. */
   const [separatorDraft, setSeparatorDraft] = useState(initialPreferences.sceneSeparator);
@@ -240,8 +255,23 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
   useEffect(() => {
     if (openId || !window.location.pathname.endsWith(`/projects/${projectId}`)) return;
     const first = initialSceneId(outline);
-    if (first) select(first, "replace");
-  }, [openId, outline, projectId, select]);
+    if (!first) return;
+    // Esta la abre el editor, no la persona: no expande un capítulo que dejó contraído.
+    changePanelView((view) => ({ ...view, scene: first }));
+    select(first, "replace");
+  }, [openId, outline, projectId, select, changePanelView]);
+
+  // Al abrir una escena (desde la búsqueda, el texto, atrás y adelante o al crearla) se expande su capítulo.
+  const revealed = useRef<string | null>(null);
+  const fromOutside = searchParams.has(REVEAL_PARAM);
+  useEffect(() => {
+    if (!openId || (!fromOutside && revealed.current === openId)) return;
+    const chapter = outline.chapters.find((c) => c.scenes.some((s) => s.id === openId));
+    if (!chapter) return;
+    revealed.current = openId;
+    changePanelView((view) => opened(view, chapter.id, openId, fromOutside));
+    if (fromOutside) select(openId, "replace"); // atendida: se quita de la dirección
+  }, [openId, fromOutside, outline, select, changePanelView]);
 
   const rememberText = useCallback((sceneId: string, text: SceneText) => setTexts((all) => ({ ...all, [sceneId]: text })), []);
   /** Lo leído de esas escenas ya no vale: si vuelven a verse, se piden de nuevo. */
@@ -396,6 +426,9 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
       setEntityOverlay(false);
       setNotice(null);
       setBookInfo(false);
+      setTitleFormat(false);
+      setSetup(null);
+      setChapterDialog(null);
       mentionStore.resetHighlightSelection();
     },
     [mentionStore],
@@ -507,11 +540,14 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
       await saver?.flushDraft();
       void saver?.flush();
       requestTarget(target);
-      return router.push(`/${lang}/projects/${bookId}?scene=${sceneId}`);
+      return router.push(outsideSceneHref(lang, bookId, sceneId));
     }
     if (locked.has(sceneId)) return;
     requestTarget(target);
     setJumpTurn((n) => n + 1);
+    // También si ya estaba abierta, con su capítulo contraído.
+    const chapter = outline.chapters.find((c) => c.scenes.some((s) => s.id === sceneId));
+    if (chapter) changePanelView((view) => expand(view, chapter.id));
     // La abierta no cambia de dirección: se lleva a la vista aquí. Con coincidencia, la hoja la centra después.
     if (sceneId === openId) document.querySelector(`[data-flow-scene="${CSS.escape(sceneId)}"]`)?.scrollIntoView({ block: "start" });
     else {
@@ -631,8 +667,11 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
   /** Lo que se ve: la estructura con los títulos en camino. */
   const shownOutline = withTitles(outline, pendingTitles);
   const sceneTitle = (id: string) => flatScenes(shownOutline).find((s) => s.id === id)?.title || t.structure.untitledScene;
+  const numbering = shownOutline.project.chapter_numbering;
+  const chapterNames = chapterLabels(shownOutline.chapters, numbering, chapterWords(t.structure));
   const targetTitle = ({ kind, id }: Target) =>
-    kind === "scene" ? sceneTitle(id) : shownOutline.chapters.find((c) => c.id === id)?.title || t.structure.untitledChapter;
+    kind === "scene" ? sceneTitle(id) : (chapterNames.get(id) ?? t.structure.untitledChapter);
+  const dialogChapter = chapterDialog && shownOutline.chapters.find((c) => c.id === chapterDialog.id);
   const scenesOf = ({ kind, id }: Target) =>
     kind === "scene" ? [id] : (outline.chapters.find((c) => c.id === id)?.scenes.map((s) => s.id) ?? []);
 
@@ -654,8 +693,16 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
   const stayedPut = (asked: Asked) =>
     typed.current === asked.typed && (asked.openId === null || openIdNow.current === asked.openId);
 
-  async function createChapter(asked: Asked) {
-    const result = await manuscriptApi.createChapter(projectId);
+  async function createChapter(asked: Asked, chosen?: ChapterSetup) {
+    const patch = chosen ? setupPatch(chosen) : null;
+    if (patch) {
+      const saved = await manuscriptApi.updateProject(projectId, patch);
+      if (!saved.ok) {
+        failed(saved.error);
+        return reloadOutline();
+      }
+    }
+    const result = await manuscriptApi.createChapter(projectId, chosen?.description);
     if (!result.ok) {
       failed(result.error, true);
       return reloadOutline();
@@ -666,12 +713,77 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
     if (focusIsFree(asked.from)) setEditingId((current) => current ?? result.data.id);
   }
 
+  /** Primero se pregunta lo que toque; si no hay nada que preguntar, el capítulo se crea ya. */
+  function requestChapter() {
+    const asked = askedNow();
+    const askNumbering = outline.project.chapter_numbering === null && outline.chapters.length === 0;
+    const askDescription = outline.project.ask_chapter_description;
+    if (askNumbering || askDescription) return setSetup({ asked, askNumbering, askDescription });
+    create(() => createChapter(asked));
+  }
+
+  function showProjectPatch(patch: ProjectPatch) {
+    setOutline((o) => ({
+      ...o,
+      project: {
+        ...o.project,
+        chapter_numbering: patch.chapterNumbering ?? o.project.chapter_numbering,
+        ask_chapter_description: patch.askChapterDescription ?? o.project.ask_chapter_description,
+        // null es un cambio: quita el formato.
+        title_font: patch.titleFont !== undefined ? patch.titleFont : o.project.title_font,
+        title_size: patch.titleSize !== undefined ? patch.titleSize : o.project.title_size,
+        title_align: patch.titleAlign !== undefined ? patch.titleAlign : o.project.title_align,
+      },
+    }));
+  }
+
+  /** Cambia un ajuste de capítulos del libro: se ve ya y se confirma al recargar. */
+  function changeProject(patch: ProjectPatch) {
+    showProjectPatch(patch);
+    inOrder(async () => {
+      const result = await manuscriptApi.updateProject(projectId, patch);
+      if (!result.ok) failed(result.error);
+      await reloadOutline();
+    });
+  }
+
+  function saveDescription(id: string, description: string) {
+    setChapterDialog(null);
+    inOrder(async () => {
+      const result = await manuscriptApi.updateChapter(id, { description });
+      if (!result.ok) failed(result.error);
+      await reloadOutline();
+    });
+  }
+
+  function saveTitle(id: string, changes: TitleChanges) {
+    setChapterDialog(null);
+    forgetRename(id); // lo escrito aquí manda sobre un título que no se pudo guardar
+    inOrder(async () => {
+      const result = await manuscriptApi.updateChapter(id, changes);
+      if (!result.ok) failed(result.error);
+      await reloadOutline();
+    });
+  }
+
+  function closeTitleFormat() {
+    setTitleFormat(false);
+    // La abrió un botón del menú, que ya no está: el foco vuelve al menú.
+    requestAnimationFrame(() => menuButton()?.focus());
+  }
+
+  function saveTitleFormat(style: TitleStyle) {
+    closeTitleFormat();
+    changeProject(style);
+  }
+
   async function createScene(chapterId: string, asked: Asked) {
     const result = await manuscriptApi.createScene(chapterId);
     if (!result.ok) {
       failed(result.error, true);
       return reloadOutline();
     }
+    changePanelView((view) => expand(view, chapterId));
     // Lo que devolvió la creación basta para enseñarla ya; la estructura se confirma después, sin salir de la fila.
     setOutline((o) => addScene(o, result.data));
     if (stayedPut(asked)) {
@@ -1244,6 +1356,41 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
                 />
                 {t.hideSceneTitles}
               </label>
+              <fieldset className="flex w-64 max-w-full min-w-0 flex-col gap-1">
+                <legend className="text-sm font-medium">{dict.chapterDialogs.settings}</legend>
+                <label className="flex flex-col gap-1 text-sm">
+                  {dict.chapterDialogs.numberingLabel}
+                  <select
+                    value={numbering ?? "arabic"}
+                    onChange={(event) => changeProject({ chapterNumbering: event.target.value as ChapterNumbering })}
+                    className="min-h-9 w-full rounded-control border border-border bg-sheet px-2 text-sm hover:border-text"
+                  >
+                    {CHAPTER_NUMBERINGS.map((value) => (
+                      <option key={value} value={value}>{dict.chapterDialogs.numbering[value]}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex min-h-9 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={outline.project.ask_chapter_description}
+                    onChange={(event) => changeProject({ askChapterDescription: event.target.checked })}
+                  />
+                  {dict.chapterDialogs.askDescription}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    setTitleFormat(true);
+                  }}
+                  aria-haspopup="dialog"
+                  className={menuItemClasses}
+                >
+                  <TextAa aria-hidden="true" size={18} />
+                  {dict.chapterDialogs.titleFormat}
+                </button>
+              </fieldset>
               <LogoutButton lang={lang} userId={userId} isDemo={demoExpiresAt !== null} dict={dict.projects} errors={dict.errors} />
               <button
                 type="button"
@@ -1290,6 +1437,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
               dict={t}
               errors={dict.errors}
               onBack={() => setView("structure")}
+              chapterNames={chapterNames}
               queueRestore={queueRestore}
               onRestored={() => {
                 void reloadOutline();
@@ -1303,6 +1451,8 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
               openId={openId}
               editingId={editingId}
               liveWords={live}
+              view={panelView}
+              onViewChange={changePanelView}
               dict={t}
               onSelect={(sceneId) => {
                 if (sceneId !== openId && !locked.has(sceneId)) select(sceneId);
@@ -1319,10 +1469,18 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
                 const turn = showTitle(kind, id, title);
                 inOrder(() => rename(kind, id, title, turn));
               }}
-              onCreateChapter={() => {
-                const asked = askedNow();
-                create(() => createChapter(asked));
+              onCreateChapter={requestChapter}
+              onShowChapter={(id) => {
+                document.querySelector(`[data-flow-chapter="${id}"]`)?.scrollIntoView({ block: "start" });
+                // Donde el panel tapa el texto, se cierra, como al elegir una escena.
+                if (overlay) {
+                  setOverlay(false);
+                  document.getElementById("main")?.focus();
+                }
               }}
+              onEditTitle={(id) => setChapterDialog({ kind: "title", id })}
+              onEditDescription={(id) => setChapterDialog({ kind: "description", id })}
+              onRemoveDescription={(id) => setChapterDialog({ kind: "removeDescription", id })}
               onCreateScene={(chapterId) => {
                 const asked = askedNow();
                 create(() => createScene(chapterId, asked));
@@ -1512,6 +1670,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
           lang={lang}
           dict={t}
           chapters={shownOutline.chapters}
+          numbering={numbering}
           createdAt={outline.project.created_at}
           live={live}
           currentChapterId={currentChapter(shownOutline.chapters, openId)?.id ?? null}
@@ -1524,6 +1683,65 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
           onClose={closeBookInfo}
         />
       )}
+
+      {titleFormat && (
+        <TitleFormatDialog
+          current={{
+            titleFont: shownOutline.project.title_font,
+            titleSize: shownOutline.project.title_size,
+            titleAlign: shownOutline.project.title_align,
+          }}
+          dict={dict.chapterDialogs}
+          names={t}
+          onSave={saveTitleFormat}
+          onCancel={closeTitleFormat}
+        />
+      )}
+
+      {setup && (
+        <ChapterSetupDialog
+          askNumbering={setup.askNumbering}
+          askDescription={setup.askDescription}
+          dict={dict.chapterDialogs}
+          onDone={(chosen) => {
+            setSetup(null);
+            // Se ve ya, para que otro «Nuevo capítulo» antes de la recarga no vuelva a preguntar.
+            const patch = setupPatch(chosen);
+            if (patch) showProjectPatch(patch);
+            create(() => createChapter(setup.asked, chosen));
+          }}
+        />
+      )}
+
+      {dialogChapter && chapterDialog?.kind === "title" && (
+        <ChapterTitleDialog
+          chapter={dialogChapter}
+          dict={dict.chapterDialogs}
+          onSave={(changes) => saveTitle(dialogChapter.id, changes)}
+          onCancel={() => setChapterDialog(null)}
+        />
+      )}
+
+      {dialogChapter && chapterDialog?.kind === "description" && (
+        <ChapterDescriptionDialog
+          name={targetTitle({ kind: "chapter", id: dialogChapter.id })}
+          description={dialogChapter.description}
+          dict={dict.chapterDialogs}
+          onSave={(description) => saveDescription(dialogChapter.id, description)}
+          onCancel={() => setChapterDialog(null)}
+        />
+      )}
+
+      <ConfirmDialog
+        open={!!dialogChapter && chapterDialog?.kind === "removeDescription"}
+        title={dialogChapter ? fill(dict.chapterDialogs.removeTitle, { title: targetTitle({ kind: "chapter", id: dialogChapter.id }) }) : ""}
+        confirmLabel={dict.chapterDialogs.removeConfirm}
+        cancelLabel={t.cancel}
+        onCancel={() => setChapterDialog(null)}
+        onConfirm={() => dialogChapter && saveDescription(dialogChapter.id, "")}
+      >
+        <p>{dict.chapterDialogs.removeBody}</p>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={confirm !== null}
