@@ -168,7 +168,8 @@ export function TemplateEditor({ template, label, read, save, onSaved, usage, re
         .map((f) => ({ key: f.key, name: fieldName(f, names) ?? "", count: found.data.fields[f.key] }));
       if (withText.length > 0) return setRemoving(withText);
     }
-    await send();
+    // Tras consultar el uso, el botón aún está deshabilitado y el foco en `body`: se le dice a cuál volver.
+    await send(form.current?.querySelector<HTMLElement>('[type="submit"]'));
   }
 
   async function send(focusBack?: HTMLElement | null) {
