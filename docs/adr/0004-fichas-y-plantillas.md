@@ -4,6 +4,8 @@
 - **Código:** `src/server/entities/`, rutas en `src/app/api/{entities,templates}/`,
   `src/app/api/projects/[projectId]/entities/` y `src/app/api/series/[seriesId]/entities/`
 - **Migración:** `db/migrations/0005_entity_versions.sql`
+- **Cambios (SW-27, ADR 0020):** `kind`, los campos básicos en columnas, la plantilla por autor, `/api/templates/[kind]` y
+  `/entities/available` ya no existen. Las reglas de keys estables, fusión de `extra` y bloqueo optimista siguen.
 
 ## API
 

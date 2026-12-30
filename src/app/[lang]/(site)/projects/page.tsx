@@ -5,10 +5,11 @@ import { redirect } from "next/navigation";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import { DemoNotice } from "@/components/demo/DemoNotice";
 import { NewProjectForm } from "@/components/library/NewProjectForm";
-import { ProjectRow } from "@/components/library/ProjectRow";
+import { ProjectList } from "@/components/library/ProjectList";
 import { PaletteSync } from "@/components/PaletteSync";
 import { Skeleton } from "@/components/Skeleton";
 import { getDictionary, getLocale } from "@/i18n/get-dictionary";
+import { chapterWords } from "@/lib/editor/chapter-label";
 import { loginPath } from "@/lib/auth/next-path";
 import { getCurrentSession } from "@/lib/auth/session";
 import { manuscriptService } from "@/lib/manuscript/server";
@@ -44,7 +45,7 @@ async function Library() {
   const session = await getCurrentSession();
   if (!session || session.stage !== "full") redirect(loginPath(lang, `/${lang}/projects`));
   const projects = await manuscriptService().listProjects(session.user.id);
-  const { palette } = await getCurrentPreferences();
+  const { palette, projectsView } = await getCurrentPreferences();
   const t = dict.projects;
   const demoExpiresAt = session.user.demoExpiresAt;
   return (
@@ -54,35 +55,41 @@ async function Library() {
         <DemoNotice lang={lang} userId={session.user.id} expiresAt={demoExpiresAt.toISOString()} dict={dict.demo} />
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="heading-display text-xl font-semibold">{t.title}</h1>
+        <h1 className="text-xl font-semibold">{t.title}</h1>
         <Link href={`/${lang}/account`} className="inline-flex min-h-10 items-center rounded-control text-accent underline underline-offset-4">
           {t.account}
         </Link>
       </div>
       {projects.length === 0 ? (
         <div className="flex flex-col gap-2">
-          <h2 className="heading-title text-lg font-semibold">{t.emptyTitle}</h2>
+          <h2 className="text-lg font-semibold">{t.emptyTitle}</h2>
           <p className="text-base text-text-muted">{t.emptyBody}</p>
         </div>
       ) : (
-        <ul aria-label={t.listLabel} className="divide-y divide-divider rounded-sheet border border-divider bg-sheet">
-          {projects.map((project) => (
-            <ProjectRow
-              key={project.id}
-              lang={lang}
-              project={{ id: project.id, title: project.title, updatedAt: project.updated_at.toISOString() }}
-              dict={{
-                library: dict.library,
-                updated: t.updated,
-                untitledChapter: dict.editor.structure.untitledChapter,
-                errors: dict.errors,
-              }}
-            />
-          ))}
-        </ul>
+        <ProjectList
+          lang={lang}
+          initialView={projectsView}
+          projects={projects.map((project) => ({ id: project.id, title: project.title, updatedAt: project.updated_at.toISOString() }))}
+          dict={{
+            listLabel: t.listLabel,
+            viewLabel: t.viewLabel,
+            viewRows: t.viewRows,
+            viewCards: t.viewCards,
+            row: {
+              library: dict.library,
+              withoutScenes: dict.withoutScenes.library,
+              withoutScenesErrors: dict.withoutScenes.errors.manuscript,
+              entities: dict.entities,
+              updated: t.updated,
+              words: chapterWords(dict.editor.structure),
+              chapterDialogs: dict.chapterDialogs,
+              errors: dict.errors,
+            },
+          }}
+        />
       )}
       <section className="flex flex-col gap-3">
-        <h2 className="heading-title text-lg font-semibold">{t.newTitle}</h2>
+        <h2 className="text-lg font-semibold">{t.newTitle}</h2>
         <NewProjectForm lang={lang} dict={t} errors={dict.errors} />
       </section>
       <div className="self-start">

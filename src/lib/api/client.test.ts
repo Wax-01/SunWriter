@@ -86,6 +86,11 @@ describe("apiRequest con los errores del segundo paso y de la demo", () => {
     expect(!result.ok && result.error.attemptsLeft).toBeUndefined();
   });
 
+  it("conserva qué límite se superaría", async () => {
+    fail({ error: { code: "limit_reached", details: { limit: "groups", max: 20 } } });
+    expect(await apiRequest("POST", "/x")).toMatchObject({ ok: false, error: { code: "limit_reached", limit: "groups" } });
+  });
+
   it("entrega demo_expired como código", async () => {
     fail({ error: { code: "demo_expired", message: "La demo venció." } });
     expect(await apiRequest("PUT", "/x", {})).toMatchObject({ ok: false, error: { status: 401, code: "demo_expired" } });

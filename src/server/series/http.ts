@@ -6,7 +6,8 @@ import { createHandlerFactory, errorResponse, HttpError, readBody } from "../htt
 import { SeriesError, type SeriesErrorCode, type SeriesService } from "./service";
 
 const STATUS: Record<SeriesErrorCode, number> = {
-  not_found: 404, invalid_move: 400, stale_move: 409, already_in_series: 409,
+  not_found: 404, invalid_move: 400, stale_move: 409, already_in_series: 409, series_not_empty: 409,
+  duplicate_name: 409,
 };
 
 const uuid = z.uuid();

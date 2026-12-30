@@ -4,7 +4,9 @@ import { strFromU8, unzipSync } from "fflate";
 import postgres, { type TransactionSql } from "postgres";
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import { createEntityService } from "../entities/service";
+import { addProjectEntity } from "../entities/test-fixtures";
 import { createManuscriptService } from "../manuscript/service";
+import { createPreferencesService } from "../preferences/service";
 import { doc, mention, p } from "./fixtures";
 import { createExportProcessor, type ProcessorDeps } from "./processor";
 import type { ExportOptions } from "./repository";
@@ -135,8 +137,8 @@ describe("procesar", () => {
   it("convierte el libro vivo: sin papelera, con el nombre actual de cada ficha y el autor solo si se pide", async () => {
     const userId = await createUser("Autora Ñíguez");
     const projectId = await createBook(userId, "Novela");
-    const ana = await entities.createProjectEntity(userId, projectId, { kind: "character", name: "Ana" });
-    const gone = await entities.createProjectEntity(userId, projectId, { kind: "character", name: "Bruno" });
+    const ana = await addProjectEntity(entities, userId, projectId, "Ana");
+    const gone = await addProjectEntity(entities, userId, projectId, "Bruno");
     const one = await manuscript.createChapter(userId, projectId, "Uno");
     await addScene(userId, one.id, p("Llega ", mention(ana.id, "Ana"), " con ", mention(gone.id, "Bruno")));
     await manuscript.deleteScene(userId, await addScene(userId, one.id, p("ESCENA BORRADA")));
@@ -153,12 +155,81 @@ describe("procesar", () => {
     const signed = await service.enqueue(userId, projectId, { ...DOCX, includeAuthor: true });
     expect(await processor().processQueue()).toEqual({ done: 2, retry: 0, failed: 0, skipped: 0, errors: 0 });
 
-    const expected = ["Novela", "Uno", "Llega Ana María con Bruno", "* * *", "Segunda", "Capítulo 2", "Fin"];
+    const expected = ["Novela", "1. Uno", "Llega Ana María con Bruno", "* * *", "Segunda", "Capítulo 2", "Fin"];
     expect(await docxText(userId, plain.id)).toEqual(expected);
     expect(await docxText(userId, signed.id)).toEqual(["Novela", "Autora Ñíguez", ...expected.slice(1)]);
 
     expect(await service.get(userId, plain.id)).toMatchObject({ status: "done", downloadable: true, error: null });
     expect(await row(plain.id)).toMatchObject({ attempts: 1, ttl: 24 * 60 * 60 });
+  });
+
+  it("exporta la numeración elegida, saltando los «sin número», y el formato del título", async () => {
+    const { userId, projectId } = await setup();
+    await manuscript.updateProject(userId, projectId, { chapter_numbering: "roman", title_align: "right" });
+    const prologue = await manuscript.createChapter(userId, projectId, "Prólogo");
+    await manuscript.updateChapter(userId, prologue.id, { numbered: false });
+    const first = await manuscript.createChapter(userId, projectId, "");
+    await addScene(userId, prologue.id, p("a"));
+    await addScene(userId, first.id, p("b"));
+    const { id } = await service.enqueue(userId, projectId, DOCX);
+    await processor().processJob(id, userId);
+
+    expect(await docxText(userId, id)).toEqual(["Novela", "Prólogo", "a", "Capítulo I", "b"]);
+    const { file } = await service.download(userId, id);
+    // Los dos títulos, también el del capítulo creado después de elegirlo.
+    expect(strFromU8(unzipSync(file)["word/document.xml"]).match(/<w:jc w:val="right"\/>/g)).toHaveLength(2);
+  });
+
+  it("usa el separador que guardó su dueño, no el de otra cuenta", async () => {
+    const preferences = createPreferencesService({ sql });
+    const mine = await setup();
+    const other = await setup();
+    await preferences.updatePreferences(mine.userId, { sceneSeparator: "~" });
+    const textOf = async ({ userId, projectId }: typeof mine) => {
+      const chapter = await manuscript.createChapter(userId, projectId, "Uno");
+      await addScene(userId, chapter.id, p("a"));
+      await addScene(userId, chapter.id, p("b"));
+      const { id } = await service.enqueue(userId, projectId, DOCX);
+      await processor().processJob(id, userId);
+      return docxText(userId, id);
+    };
+
+    expect(await textOf(mine)).toEqual(["Novela", "1. Uno", "a", "~", "b"]);
+    expect(await textOf(other)).toEqual(["Novela", "1. Uno", "a", "* * *", "b"]);
+  });
+
+  it("con solo espacio deja una línea en blanco entre escenas", async () => {
+    const { userId, projectId } = await setup();
+    await createPreferencesService({ sql }).updatePreferences(userId, { spaceBetweenScenes: true });
+    const chapter = await manuscript.createChapter(userId, projectId, "Uno");
+    await addScene(userId, chapter.id, p("a"));
+    await addScene(userId, chapter.id, p("b"));
+    const { id } = await service.enqueue(userId, projectId, DOCX);
+    await processor().processJob(id, userId);
+
+    // La línea en blanco es un párrafo sin texto (puede salir como <w:p/>): se mira párrafo a párrafo.
+    const { file } = await service.download(userId, id);
+    const paragraphs = strFromU8(unzipSync(file)["word/document.xml"]).split(/<\/w:p>|<w:p\/>/)
+      .map((xml) => [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join(""));
+    expect(paragraphs.slice(paragraphs.indexOf("a"), paragraphs.indexOf("b") + 1)).toEqual(["a", "", "b"]);
+  });
+
+  it("el documento es igual con escenas y sin ellas", async () => {
+    const { userId, projectId } = await setup();
+    const chapter = await manuscript.createChapter(userId, projectId, "Uno");
+    await addScene(userId, chapter.id, p("a"));
+    await addScene(userId, chapter.id, p("b"));
+    const text = async (without_scenes: boolean) => {
+      await manuscript.updateProject(userId, projectId, { without_scenes });
+      const { id } = await service.enqueue(userId, projectId, DOCX);
+      await processor().processJob(id, userId);
+      return docxText(userId, id);
+    };
+
+    const withScenes = await text(false);
+    expect(withScenes).toContain("a");
+    expect(await text(true)).toEqual(withScenes);
+    expect(await text(false)).toEqual(withScenes);
   });
 
   it("lee el libro en un solo momento: lo guardado a mitad de la lectura no entra", async () => {
@@ -197,7 +268,7 @@ describe("procesar", () => {
 
     expect(await createExportProcessor({ sql: spied }).processJob(id, userId)).toBe("done");
     expect(saved).toBe(true);
-    expect(await docxText(userId, id)).toEqual(["Novela", "Uno", "antes"]);
+    expect(await docxText(userId, id)).toEqual(["Novela", "1. Uno", "antes"]);
   });
 
   it("si la conversión falla, reintenta hasta 3 veces y queda failed, sin guardar el mensaje", async () => {

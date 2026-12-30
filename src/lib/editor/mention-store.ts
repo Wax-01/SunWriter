@@ -1,7 +1,7 @@
 // Las fichas que se pueden mencionar en el libro abierto. Vive fuera de React para que las menciones del editor
 // (que no son componentes) y el resto de la pantalla lean lo mismo.
 import type { ApiError } from "@/i18n/auth-errors";
-import type { EntitiesApi, Entity, EntityKind } from "@/lib/entities/client";
+import type { EntitiesApi, Entity, Group } from "@/lib/entities/client";
 import { outcomeUnknown } from "../api/client";
 import { createHighlight, isHighlighted, toggleAllHighlight, toggleEntityHighlight, type Highlight } from "./mention-highlight";
 
@@ -9,6 +9,8 @@ export type MentionState = {
   /** `ready` cuando alguna vez se cargó bien la lista: solo entonces se puede saber qué falta. */
   status: "loading" | "ready" | "error";
   entities: readonly Entity[];
+  /** Los grupos del libro (o de su saga), en orden. */
+  groups: readonly Group[];
   /** Ids (en minúsculas) que el servidor no aceptó al guardar, o que ya no existen. */
   ignored: ReadonlySet<string>;
   creating: boolean;
@@ -26,7 +28,7 @@ export type MentionStore = ReturnType<typeof createMentionStore>;
 
 export function createMentionStore(api: EntitiesApi, projectId: string, highlightAll = false) {
   let state: MentionState = {
-    status: "loading", entities: [], ignored: new Set(), creating: false, highlight: createHighlight(highlightAll),
+    status: "loading", entities: [], groups: [], ignored: new Set(), creating: false, highlight: createHighlight(highlightAll),
   };
   let byId = new Map<string, Entity>();
   let names = new Map<string, string>();
@@ -55,21 +57,23 @@ export function createMentionStore(api: EntitiesApi, projectId: string, highligh
 
   async function load(turn: number): Promise<boolean> {
     let before: number;
-    let result: Awaited<ReturnType<EntitiesApi["listAvailable"]>>;
+    let result: Awaited<ReturnType<EntitiesApi["list"]>>;
+    let groups: Awaited<ReturnType<EntitiesApi["listGroups"]>>;
     // Si mientras llegaba se creó, se leyó o se borró una ficha, la respuesta la desharía: se vuelve a pedir.
     do {
       before = touched;
-      result = await api.listAvailable(projectId);
+      [result, groups] = await Promise.all([api.list(projectId), api.listGroups(projectId)]);
       if (turn !== asked) return latest; // hay una petición posterior: se espera a la suya, que es la que se aplica
     } while (result.ok && before !== touched);
-    if (!result.ok) {
-      failure = result.error;
+    const failed = !result.ok ? result : !groups.ok ? groups : null;
+    if (failed || !result.ok || !groups.ok) {
+      failure = failed!.error;
       if (state.status !== "ready") update({ status: "error" });
       return false;
     }
     const entities = result.data.entities;
     const present = new Set(entities.map((e) => e.id.toLowerCase()));
-    update({ status: "ready", entities, ignored: new Set([...state.ignored].filter((id) => !present.has(id))) });
+    update({ status: "ready", entities, groups: groups.data.groups, ignored: new Set([...state.ignored].filter((id) => !present.has(id))) });
     return true;
   }
 
@@ -78,10 +82,9 @@ export function createMentionStore(api: EntitiesApi, projectId: string, highligh
     touched++;
     const id = entity.id.toLowerCase();
     const known = byId.get(id);
-    const next: Entity = { ...entity, source: known?.source ?? (entity.project_id ? "project" : "series") };
     const ignored = new Set(state.ignored);
     ignored.delete(id);
-    update({ entities: known ? state.entities.map((e) => (e === known ? next : e)) : [...state.entities, next], ignored });
+    update({ entities: known ? state.entities.map((e) => (e === known ? entity : e)) : [...state.entities, entity], ignored });
   }
 
   return {
@@ -132,7 +135,7 @@ export function createMentionStore(api: EntitiesApi, projectId: string, highligh
     },
 
     /** Crea en el libro. null si ya hay una creación en marcha. */
-    async create(kind: EntityKind, name: string): Promise<CreateResult | null> {
+    async create(groupId: string, name: string): Promise<CreateResult | null> {
       if (state.creating) return null;
       update({ creating: true });
       try {
@@ -141,7 +144,7 @@ export function createMentionStore(api: EntitiesApi, projectId: string, highligh
           unsure = false;
           return { ok: false, checkFirst: true };
         }
-        const result = await api.create(projectId, kind, name);
+        const result = await api.create(projectId, groupId, name);
         if (result.ok) {
           remember(result.data);
           return { ok: true, entity: result.data };

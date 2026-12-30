@@ -12,6 +12,7 @@ import type { VisibleField } from "@/lib/editor/entity-fields";
 import type { Entity } from "@/lib/entities/client";
 import { AppearanceList, useAppearancesStore, useAppearancesView } from "../entities/Appearances";
 import { Skeleton } from "../Skeleton";
+import { outsideSceneHref } from "@/lib/editor/panel-view";
 
 export type CardDetail = { id: string } & (
   | { phase: "ready"; entity: Entity; fields: VisibleField[] }
@@ -59,13 +60,15 @@ export type DetailProps = {
   dict: Dictionary["editor"];
   errors: Dictionary["errors"];
   entitiesDict: Dictionary["entities"];
+  /** El modo del libro abierto: al cambiarlo, las apariciones ya pedidas dejan de valer. */
+  withoutScenes: boolean;
   /** Abre una escena en la que aparece la ficha. */
   onOpenScene: (bookId: string, sceneId: string) => void;
   onRetry: (from: Element) => void;
 };
 
 /** La carga, el error o los datos. Los avisos de ficha no disponible van aparte, arriba del panel. */
-export function CardBody({ lang, projectId, newTab, detail, dict, errors, entitiesDict, onOpenScene, onRetry }: DetailProps) {
+export function CardBody({ lang, projectId, newTab, detail, dict, errors, entitiesDict, withoutScenes, onOpenScene, onRetry }: DetailProps) {
   const t = dict.entityPanel;
   if (!detail) return <LoadingLines label={t.loading} />;
   if (detail.phase === "error") {
@@ -106,7 +109,7 @@ export function CardBody({ lang, projectId, newTab, detail, dict, errors, entiti
         </dl>
       )}
       <CardAppearances
-        key={detail.entity.id}
+        key={`${detail.entity.id} ${withoutScenes}`}
         lang={lang}
         entityId={detail.entity.id}
         dict={entitiesDict}
@@ -159,7 +162,7 @@ function CardAppearances({ lang, entityId, dict, errors, structure, onOpenScene 
             structure={structure}
             link={(bookId, sceneId, className, children) => (
               <a
-                href={`/${lang}/projects/${bookId}?scene=${sceneId}`}
+                href={outsideSceneHref(lang, bookId, sceneId)}
                 onClick={(event) => {
                   // Con Ctrl, Cmd o Mayús el navegador la abre aparte.
                   if (event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -180,6 +183,8 @@ function CardAppearances({ lang, entityId, dict, errors, structure, onOpenScene 
 
 type CardProps = {
   entity: Entity;
+  /** El nombre de su tipo, si tiene. */
+  type: string | undefined;
   expanded: boolean;
   highlighted: boolean;
   dict: Dictionary["editor"];
@@ -189,7 +194,7 @@ type CardProps = {
   children: ReactNode;
 };
 
-export function EntityCard({ entity, expanded, highlighted, dict, onToggle, onHighlight, children }: CardProps) {
+export function EntityCard({ entity, type, expanded, highlighted, dict, onToggle, onHighlight, children }: CardProps) {
   const bodyId = useId();
   const highlightLabel = fill(dict.entityPanel.highlightOne, { name: entity.name });
 
@@ -209,7 +214,7 @@ export function EntityCard({ entity, expanded, highlighted, dict, onToggle, onHi
           >
             {expanded ? <CaretDown aria-hidden="true" size={14} className="shrink-0" /> : <CaretRight aria-hidden="true" size={14} className="shrink-0" />}
             <span className={`min-w-0 break-words ${expanded ? "font-semibold" : ""}`}>{entity.name}</span>
-            {entity.source === "series" && <span className="ml-auto shrink-0 text-sm text-text-muted">{dict.mentions.fromSeries}</span>}
+            {type && <span className="ml-auto max-w-1/2 shrink-0 text-sm break-words text-text-muted">{type}</span>}
           </button>
         </h4>
         <button

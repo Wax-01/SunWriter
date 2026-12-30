@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SearchBook } from "./client";
-import { mergePages, sceneIds, splitFragment } from "./results";
+import { chapterHits, loadedCount, mergePages, sceneIds, splitFragment } from "./results";
 
 describe("splitFragment", () => {
   const parts = (text: string, ...ranges: [number, number][]) =>
@@ -24,10 +24,31 @@ describe("splitFragment", () => {
   });
 });
 
+describe("libros sin escenas", () => {
+  const scene = (id: string, matchCount: number, fragments: number) => ({
+    id, title: "", matchCount, fragments: Array.from({ length: fragments }, () => ({ text: id, matches: [] })),
+  });
+  const chapter = (id: string, ...scenes: ReturnType<typeof scene>[]) =>
+    ({ id, title: id, number: 1, numbering: null, scenes });
+
+  it("junta los fragmentos de las partes de un capítulo y suma las coincidencias", () => {
+    const { matchCount, hits } = chapterHits(chapter("1", scene("x", 3, 2), scene("y", 1, 0)));
+    expect(matchCount).toBe(4);
+    expect(hits.map((h) => [h.scene.id, h.index])).toEqual([["x", 0], ["x", 1], ["y", 0]]);
+  });
+
+  it("cuenta lo cargado en escenas o en capítulos", () => {
+    const books = [{ id: "a", title: "a", withoutScenes: true, chapters: [chapter("1", scene("x", 1, 1), scene("y", 1, 1))] }];
+    expect(loadedCount(books, "scenes")).toBe(2);
+    expect(loadedCount(books, "chapters")).toBe(1);
+  });
+});
+
 describe("mergePages", () => {
   const scene = (id: string) => ({ id, title: id, matchCount: 1, fragments: [] });
   const book = (id: string, ...chapters: [string, ...string[]][]): SearchBook => ({
-    id, title: id, chapters: chapters.map(([c, ...scenes]) => ({ id: c, title: c, scenes: scenes.map(scene) })),
+    id, title: id, withoutScenes: false,
+    chapters: chapters.map(([c, ...scenes]) => ({ id: c, title: c, number: 1, numbering: null, scenes: scenes.map(scene) })),
   });
 
   it("junta un capítulo partido entre dos páginas y añade los demás", () => {

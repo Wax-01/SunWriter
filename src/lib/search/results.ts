@@ -1,5 +1,5 @@
 // Lo que se hace con los resultados antes de pintarlos.
-import type { Fragment, SearchBook, SearchScene } from "./client";
+import type { Fragment, SearchBook, SearchChapter, SearchResult, SearchScene } from "./client";
 
 export type Part = { text: string; match: boolean };
 
@@ -19,6 +19,22 @@ export function splitFragment({ text, matches }: Fragment): Part[] {
 /** Las escenas cargadas, en orden. */
 export const sceneIds = (books: readonly SearchBook[]) =>
   books.flatMap((book) => book.chapters.flatMap((chapter) => chapter.scenes.map((scene) => scene.id)));
+
+/** Cuántos resultados cargados hay, en la unidad del recuento. */
+export const loadedCount = (books: readonly SearchBook[], unit: SearchResult["unit"]) =>
+  unit === "scenes" ? sceneIds(books).length : books.reduce((n, book) => n + book.chapters.length, 0);
+
+/**
+ * Un capítulo de un libro sin escenas: los fragmentos de todas sus partes seguidos (cada uno sabe de cuál es, para
+ * saltar a él) y las coincidencias sumadas.
+ */
+export function chapterHits(chapter: SearchChapter) {
+  return {
+    matchCount: chapter.scenes.reduce((n, scene) => n + scene.matchCount, 0),
+    hits: chapter.scenes.flatMap((scene) =>
+      Array.from({ length: Math.max(1, scene.fragments.length) }, (_, index) => ({ scene, index }))),
+  };
+}
 
 /** Junta lo de `next` en `list` por id: lo nuevo, al final; lo que ya estaba, con `merge`. */
 function mergeById<T extends { id: string }>(list: readonly T[], next: readonly T[], merge: (known: T, more: T) => T): T[] {

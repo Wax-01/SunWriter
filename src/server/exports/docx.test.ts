@@ -56,6 +56,13 @@ describe("toDocx", () => {
     expect(xml).toContain("<w:br/>");
   });
 
+  it("usa el separador elegido, tanto el puesto a mano como el de entre escenas", async () => {
+    const { paragraphs } = await open({ separator: "<⁂>" });
+    const texts = paragraphs.map((x) => x.text);
+    expect(texts.filter((t) => t === "&lt;⁂&gt;")).toHaveLength(2);
+    expect(texts).not.toContain("* * *");
+  });
+
   it("aplica el formato de manuscrito: A4, márgenes, fuente, interlineado, sangría, páginas y números", async () => {
     const { xml, read, files } = await open();
     expect(xml).toContain('<w:pgSz w:w="11906" w:h="16838"');
@@ -81,6 +88,33 @@ describe("toDocx", () => {
     const withAuthor = await open({ author: "Autora Secreta" });
     expect(withAuthor.paragraphs.map((x) => x.text)).toContain("Autora Secreta");
     expect(withAuthor.read("docProps/core.xml")).toContain("<dc:creator>Autora Secreta</dc:creator>");
+  });
+
+  it("aplica a todos los títulos el formato del libro, e incrusta solo Literata y Geist", async () => {
+    const titled = (font: "literata" | "sans") => open({
+      chapters: [{ title: "Uno", scenes: [] }, { title: "Dos", scenes: [] }],
+      titleFormat: { font, size: "xlarge", align: "right" },
+    });
+    const { paragraphs, xml, read, files } = await titled("literata");
+    for (const title of ["Uno", "Dos"]) {
+      expect(runWith(xml, title)).toContain('w:ascii="Literata"');
+      expect(runWith(xml, title)).toContain('<w:sz w:val="48"/>');
+      expect(paragraphs.find((x) => x.text === title)!.xml).toContain('<w:jc w:val="right"/>');
+    }
+    expect(Object.keys(files).filter((f) => f.startsWith("word/fonts/"))).toHaveLength(1);
+    expect(read("word/fontTable.xml")).toContain("Literata");
+
+    const system = await titled("sans");
+    expect(runWith(system.xml, "Uno")).toContain('w:ascii="Arial"');
+    expect(Object.keys(system.files).filter((f) => f.startsWith("word/fonts/"))).toHaveLength(0);
+  });
+
+  it("un capítulo sin encabezado empieza igualmente en página nueva", async () => {
+    const unnumbered = { title: "", numbered: false, scenes: [{ content: doc(p("texto")) }] };
+    const { paragraphs, xml } = await open({ chapters: [{ title: "Uno", scenes: [] }, unnumbered], numbering: "arabic" });
+    expect(paragraphs.map((x) => x.text).filter(Boolean)).toEqual(["El año de la cigüeña", "1. Uno", "texto"]);
+    expect(paragraphs.find((x) => x.text === "texto")!.xml).toContain("<w:pageBreakBefore/>");
+    expect(xml.match(/<w:pageBreakBefore/g)).toHaveLength(1);
   });
 
   it("un libro sin capítulos es solo la portada", async () => {

@@ -163,6 +163,7 @@ describe("crear una demo", () => {
 
       const book = await (await getBook(cookie, await bookOf(cookie))).json();
       expect(book.project.title).toBe(content.projectTitle);
+      expect(book.project.chapter_numbering).toBe("none"); // los de ejemplo tienen título propio
       expect(book.chapters.map((c: { title: string }) => c.title)).toEqual(content.chapters.map((c) => c.title));
       expect(book.chapters.flatMap((c: { scenes: { title: string; synopsis: string }[] }) =>
         c.scenes.map((s) => [s.title, s.synopsis]))).toEqual(

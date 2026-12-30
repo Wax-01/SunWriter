@@ -1,6 +1,5 @@
 // Borrador de una ficha: lo que la persona cambió sobre lo guardado, cómo se envía y qué pasa al chocar. Sin
-// navegador. Un campo se identifica por su nombre ("name", "age"…) o, si es de la plantilla, por su `key`.
-import { BASIC_FIELDS, type BasicField } from "../editor/entity-fields";
+// navegador. Un campo se identifica por "name" o, si es de la plantilla, por su `key`.
 import { outcomeUnknown } from "../api/client";
 import type { ApiError } from "@/i18n/auth-errors";
 import type { Entity, EntityEditApi, EntityPatch } from "./client";
@@ -8,15 +7,13 @@ import type { Entity, EntityEditApi, EntityPatch } from "./client";
 /** Solo los campos cambiados. Un texto vacío es «vaciar el campo». */
 export type Edits = Readonly<Record<string, string>>;
 
-const isBasic = (entity: Entity, id: string): id is BasicField => (BASIC_FIELDS[entity.kind] as readonly string[]).includes(id);
-const isOwn = (entity: Entity, id: string) => id === "name" || isBasic(entity, id);
+const isOwn = (id: string) => id === "name";
 
 /** Como lo guarda el servidor: el nombre sin espacios sobrantes, y un texto en blanco es un campo vacío. */
 const normalize = (id: string, value: string) => (id === "name" ? value.trim() : value.trim() ? value : "");
 
 export function storedValue(entity: Entity, id: string): string {
   if (id === "name") return entity.name;
-  if (isBasic(entity, id)) return entity[id] ?? "";
   return Object.hasOwn(entity.extra, id) ? entity.extra[id] : "";
 }
 
@@ -42,22 +39,21 @@ export function rebase(saved: Entity, edits: Edits): Edits {
 function sendable(entity: Entity, edits: Edits, templateKeys: ReadonlySet<string>): [string, string][] {
   return Object.entries(edits)
     .map(([id, value]): [string, string] => [id, normalize(id, value)])
-    .filter(([id, value]) => value !== storedValue(entity, id) && (isOwn(entity, id) || templateKeys.has(id) || value === ""));
+    .filter(([id, value]) => value !== storedValue(entity, id) && (isOwn(id) || templateKeys.has(id) || value === ""));
 }
 
 /** El cuerpo del PATCH: solo lo cambiado, `null` al vaciar y `extra` solo con las keys tocadas. null si no hay nada. */
 export function buildPatch(entity: Entity, edits: Edits, templateKeys: ReadonlySet<string>): EntityPatch | null {
   const fields = sendable(entity, edits, templateKeys);
   if (fields.length === 0) return null;
-  const patch: Record<string, unknown> = { baseVersion: entity.version };
+  const patch: EntityPatch = { baseVersion: entity.version };
   const extra: Record<string, string | null> = {};
   for (const [id, value] of fields) {
     if (id === "name") patch.name = value;
-    else if (isBasic(entity, id)) patch[id] = value || null;
     else extra[id] = value || null;
   }
   if (Object.keys(extra).length > 0) patch.extra = extra;
-  return patch as EntityPatch;
+  return patch;
 }
 
 export type Difference = { id: string; mine: string; saved: string };
@@ -78,7 +74,7 @@ export function differences(saved: Entity, edits: Edits, templateKeys: ReadonlyS
  * no entraba en la comparación y se conserva.
  */
 export function takeSaved(entity: Entity, edits: Edits, templateKeys: ReadonlySet<string>): { edits: Edits; removed: Removed } {
-  const written = Object.entries(edits).filter(([id, value]) => !isOwn(entity, id) && !templateKeys.has(id) && value.trim());
+  const written = Object.entries(edits).filter(([id, value]) => !isOwn(id) && !templateKeys.has(id) && value.trim());
   return { edits: Object.fromEntries(written), removed: new Set() };
 }
 
@@ -105,7 +101,7 @@ export type Orphan = {
 
 /** Valores de campos que ya no están en la plantilla. Son de solo lectura: se copian o se borran. */
 export function orphanValues(entity: Entity, edits: Edits, removed: Removed, templateKeys: ReadonlySet<string>): Orphan[] {
-  const keys = new Set([...Object.keys(entity.extra), ...Object.keys(edits).filter((id) => !isOwn(entity, id))]);
+  const keys = new Set([...Object.keys(entity.extra), ...Object.keys(edits).filter((id) => !isOwn(id))]);
   return [...keys]
     .filter((key) => !templateKeys.has(key))
     .map((key) => {

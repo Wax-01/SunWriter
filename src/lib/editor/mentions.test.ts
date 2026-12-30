@@ -62,21 +62,22 @@ describe("solo al escribir la arroba", () => {
   });
 });
 
-const entity = (name: string, source: "project" | "series" = "project", kind: Entity["kind"] = "character"): Entity => ({
-  id: name, name, source, kind, project_id: null, series_id: null, extra: {}, version: 1,
+const entity = (name: string): Entity => ({
+  id: name, name, group_id: "g", type_id: null, project_id: null, series_id: null, extra: {}, surplus: [], version: 1,
 });
 const names = (list: Entity[]) => list.map((e) => e.name);
 
 describe("filtro del buscador", () => {
-  const all = [entity("Mariana"), entity("Ana", "series"), entity("Ánade"), entity("Puerto Ana", "series"), entity("Bruno")];
+  const all = [entity("Mariana"), entity("Ana"), entity("Ánade"), entity("Puerto Ana"), entity("Bruno")];
 
   it("ignora mayúsculas y acentos y busca en cualquier parte del nombre", () => {
-    expect(names(searchEntities(all, "ANA"))).toEqual(["Ánade", "Ana", "Mariana", "Puerto Ana"]);
-    expect(names(searchEntities(all, "ána"))).toEqual(["Ánade", "Ana", "Mariana", "Puerto Ana"]);
+    expect(names(searchEntities(all, "ANA"))).toEqual(["Ana", "Ánade", "Mariana", "Puerto Ana"]);
+    expect(names(searchEntities(all, "ána"))).toEqual(["Ana", "Ánade", "Mariana", "Puerto Ana"]);
   });
 
-  it("primero lo que empieza igual y, dentro, el libro antes que la saga", () => {
-    expect(names(searchEntities(all, ""))).toEqual(["Ánade", "Bruno", "Mariana", "Ana", "Puerto Ana"]);
+  it("primero lo que empieza igual y, dentro, por nombre", () => {
+    expect(names(searchEntities(all, ""))).toEqual(["Ana", "Ánade", "Bruno", "Mariana", "Puerto Ana"]);
+    expect(names(searchEntities(all, "p"))).toEqual(["Puerto Ana"]);
   });
 
   it("sin coincidencias, nada", () => {

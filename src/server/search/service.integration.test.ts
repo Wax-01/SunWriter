@@ -2,14 +2,16 @@ import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { withUser } from "../db/with-user";
-import { createEntitySchema, updateEntitySchema } from "../entities/schemas";
+import { updateEntitySchema } from "../entities/schemas";
 import { createEntityService } from "../entities/service";
+import { addProjectEntity, addSeriesEntity } from "../entities/test-fixtures";
 import type { DocNode } from "../manuscript/content";
 import { createManuscriptService } from "../manuscript/service";
 import { loadCharTable, normalizeText } from "./repository";
 import { searchParamsSchema } from "./schemas";
 import { createSearchService, SearchError, type SearchResult } from "./service";
 import { normalizeWithMap } from "./text";
+import { createSeriesService } from "../series/service";
 
 const sql = postgres(inject("appDbUrl"), { onnotice: () => {} });
 const owner = postgres(inject("ownerDbUrl"), { onnotice: () => {} });
@@ -45,14 +47,11 @@ async function addBook(userId: string, title = "Novela") {
   return { projectId: project.id, chapterId: chapter.id };
 }
 
-async function createSeries(userId: string): Promise<string> {
-  const [s] = await withUser(sql, userId, (tx) =>
-    tx<{ id: string }[]>`INSERT INTO sunwriter.series (name) VALUES ('Saga') RETURNING id`);
-  return s.id;
-}
-const joinSeries = (userId: string, projectId: string, seriesId: string, position: string) =>
-  withUser(sql, userId, (tx) =>
-    tx`UPDATE sunwriter.projects SET series_id = ${seriesId}, series_position = ${position} WHERE id = ${projectId}`);
+const sagas = createSeriesService({ sql });
+const createSeries = async (userId: string) => (await sagas.createSeries(userId, "Saga")).id;
+/** En el orden en que se llama: la posición la pone el servicio, al final. */
+const joinSeries = (userId: string, projectId: string, seriesId: string) =>
+  sagas.addProject(userId, seriesId, projectId);
 
 const params = (q: string, more: Record<string, string> = {}) => searchParamsSchema.parse({ q, ...more });
 const scenesOf = (r: SearchResult) => r.books.flatMap((b) => b.chapters.flatMap((c) => c.scenes));
@@ -125,7 +124,23 @@ describe("búsqueda en un libro", () => {
   it("una consulta que queda vacía al normalizar no devuelve nada", async () => {
     const { projectId, chapterId } = await addBook(alice);
     await addScene(alice, chapterId, "s", "texto");
-    expect(await svc.searchProject(alice, projectId, params("\u0301\u0301"))).toEqual({ books: [], nextCursor: null, totalScenes: 0 });
+    expect(await svc.searchProject(alice, projectId, params("\u0301\u0301")))
+      .toEqual({ books: [], nextCursor: null, unit: "scenes", totalScenes: 0, totalChapters: 0 });
+  });
+
+  it("da el número de cada capítulo entre los vivos, con la numeración del libro", async () => {
+    const { projectId, chapterId } = await addBook(alice);
+    const gone = await books.createChapter(alice, projectId, "borrado");
+    const extra = await books.createChapter(alice, projectId, "Extra");
+    const last = await books.createChapter(alice, projectId, "III");
+    for (const id of [chapterId, extra.id, last.id]) await addScene(alice, id, "s", "faro");
+    await books.deleteChapter(alice, gone.id);
+    await books.updateChapter(alice, extra.id, { numbered: false });
+    await books.updateProject(alice, projectId, { chapter_numbering: "roman" });
+
+    const res = await svc.searchProject(alice, projectId, params("faro"));
+    expect(res.books[0].chapters.map((c) => [c.title, c.number, c.numbering]))
+      .toEqual([["I", 1, "roman"], ["Extra", null, "roman"], ["III", 2, "roman"]]);
   });
 
   it("no devuelve escenas ni capítulos en la papelera", async () => {
@@ -189,8 +204,8 @@ describe("total de escenas", () => {
     const series = await createSeries(alice);
     const one = await addBook(alice);
     const two = await addBook(alice);
-    await joinSeries(alice, one.projectId, series, "a0");
-    await joinSeries(alice, two.projectId, series, "a1");
+    await joinSeries(alice, one.projectId, series);
+    await joinSeries(alice, two.projectId, series);
     await addScene(alice, one.chapterId, "a", "faro");
     await addScene(alice, two.chapterId, "b", "faro");
     await addScene(alice, two.chapterId, "c", "faro");
@@ -203,14 +218,55 @@ describe("total de escenas", () => {
   });
 });
 
+describe("libros sin escenas", () => {
+  const withoutScenes = (projectId: string) => books.updateProject(alice, projectId, { without_scenes: true });
+
+  it("en el libro: se cuenta en capítulos, con el total en la primera página y la paginación por escena", async () => {
+    const { projectId, chapterId } = await addBook(alice);
+    const two = await books.createChapter(alice, projectId, "II");
+    for (const id of [chapterId, chapterId, two.id]) await addScene(alice, id, "", "faro");
+    expect(await svc.searchProject(alice, projectId, params("faro")))
+      .toMatchObject({ unit: "scenes", totalScenes: 3, totalChapters: 2, books: [{ withoutScenes: false }] });
+
+    await withoutScenes(projectId);
+    const first = await svc.searchProject(alice, projectId, params("faro", { limit: "1" }));
+    expect(first).toMatchObject({ unit: "chapters", totalScenes: 3, totalChapters: 2, books: [{ withoutScenes: true }] });
+    const second = await svc.searchProject(alice, projectId, params("faro", { limit: "2", cursor: first.nextCursor! }));
+    expect(second).toMatchObject({ unit: "chapters", totalScenes: null, totalChapters: null });
+    expect(idsOf(second)).toHaveLength(2);
+    expect(await svc.searchProject(alice, projectId, params("nada de eso")))
+      .toMatchObject({ unit: "chapters", totalScenes: 0, totalChapters: 0 });
+  });
+
+  it("en una saga mezclada: cada libro dice su modo y se cuenta en capítulos aunque el otro no tenga resultados", async () => {
+    const series = await createSeries(alice);
+    const one = await addBook(alice, "Con");
+    const two = await addBook(alice, "Sin");
+    await joinSeries(alice, one.projectId, series);
+    await joinSeries(alice, two.projectId, series);
+    await withoutScenes(two.projectId);
+    await addScene(alice, one.chapterId, "a", "faro");
+    await addScene(alice, one.chapterId, "b", "faro");
+    await addScene(alice, two.chapterId, "", "faro y torre");
+
+    const res = await svc.searchSeries(alice, series, params("faro"));
+    expect(res).toMatchObject({ unit: "chapters", totalScenes: 3, totalChapters: 2 });
+    expect(res.books.map((b) => [b.title, b.withoutScenes])).toEqual([["Con", false], ["Sin", true]]);
+
+    await addScene(alice, one.chapterId, "c", "puerto");
+    expect(await svc.searchSeries(alice, series, params("puerto")))
+      .toMatchObject({ unit: "chapters", totalChapters: 1, books: [{ withoutScenes: false }] });
+  });
+});
+
 describe("búsqueda en una saga", () => {
   it("agrupa por libro en el orden de la saga y pagina entre libros", async () => {
     const series = await createSeries(alice);
     const one = await addBook(alice, "Uno");
     const two = await addBook(alice, "Dos");
     const outside = await addBook(alice, "Fuera");
-    await joinSeries(alice, two.projectId, series, "a0");
-    await joinSeries(alice, one.projectId, series, "a1");
+    await joinSeries(alice, two.projectId, series);
+    await joinSeries(alice, one.projectId, series);
     const inOne = await addScene(alice, one.chapterId, "en uno", "faro");
     const inTwo = await addScene(alice, two.chapterId, "en dos", "faro");
     await addScene(alice, outside.chapterId, "fuera", "faro");
@@ -230,7 +286,7 @@ describe("aislamiento", () => {
   it("lo ajeno o inexistente responde not_found y el texto ajeno nunca aparece", async () => {
     const series = await createSeries(alice);
     const mine = await addBook(alice);
-    await joinSeries(alice, mine.projectId, series, "a0");
+    await joinSeries(alice, mine.projectId, series);
     await addScene(alice, mine.chapterId, "s", "secreto de Alice");
     const theirs = await addBook(bob);
 
@@ -247,7 +303,6 @@ describe("renombrar una ficha", () => {
   const mention = (id: string, label: string): DocNode => ({ type: "mention", attrs: { id, label } });
   const mdoc = (...nodes: DocNode[]): DocNode => ({ type: "doc", content: [{ type: "paragraph", content: nodes }] });
   const text = (value: string): DocNode => ({ type: "text", text: value });
-  const character = (name: string) => createEntitySchema.parse({ kind: "character", name });
   const rename = (userId: string, id: string, baseVersion: number, name: string) =>
     entities.updateEntity(userId, id, updateEntitySchema.parse({ baseVersion, name }));
 
@@ -286,7 +341,7 @@ describe("renombrar una ficha", () => {
 
   it("la búsqueda ve el nombre nuevo sin tocar version, updated_at ni el documento", async () => {
     const { projectId, chapterId } = await addBook(alice);
-    const ana = await entities.createProjectEntity(alice, projectId, character("Ana"));
+    const ana = await addProjectEntity(entities, alice, projectId, "Ana");
     const id = await sceneWith(alice, chapterId, mention(ana.id, "Ana"), text(" abrió. Y "), mention(ana.id, "Ana"));
     const before = await row(id);
 
@@ -302,9 +357,9 @@ describe("renombrar una ficha", () => {
     const series = await createSeries(alice);
     const one = await addBook(alice);
     const two = await addBook(alice);
-    await joinSeries(alice, one.projectId, series, "a0");
-    await joinSeries(alice, two.projectId, series, "a1");
-    const eva = await entities.createSeriesEntity(alice, series, character("Eva"));
+    await joinSeries(alice, one.projectId, series);
+    await joinSeries(alice, two.projectId, series);
+    const eva = await addSeriesEntity(entities, alice, series, "Eva");
     const first = await sceneWith(alice, one.chapterId, mention(eva.id, "Eva"));
     const second = await sceneWith(alice, two.chapterId, mention(eva.id, "Eva"));
     await books.deleteScene(alice, second);
@@ -318,7 +373,7 @@ describe("renombrar una ficha", () => {
 
   it("guardar o restaurar con un label viejo escribe el nombre actual", async () => {
     const { projectId, chapterId } = await addBook(alice);
-    const ana = await entities.createProjectEntity(alice, projectId, character("Ana"));
+    const ana = await addProjectEntity(entities, alice, projectId, "Ana");
     const id = await sceneWith(alice, chapterId, mention(ana.id, "Ana"));
     const old = await books.createManualVersion(alice, id);
     await rename(alice, ana.id, 1, "Berta");
@@ -332,7 +387,7 @@ describe("renombrar una ficha", () => {
 
   it("renombrar y guardar a la vez: el guardado no se pierde y queda el nombre nuevo", async () => {
     const { projectId, chapterId } = await addBook(alice);
-    const ana = await entities.createProjectEntity(alice, projectId, character("Ana"));
+    const ana = await addProjectEntity(entities, alice, projectId, "Ana");
     const id = await sceneWith(alice, chapterId, mention(ana.id, "Ana"));
     await whileSceneLocked(id, async () => {
       const content = mdoc(mention(ana.id, "Ana"), text(" guardado"));
@@ -347,7 +402,7 @@ describe("renombrar una ficha", () => {
 
   it("al revés: el guardado que llega durante un renombrado ve el nombre nuevo", async () => {
     const { projectId, chapterId } = await addBook(alice);
-    const ana = await entities.createProjectEntity(alice, projectId, character("Ana"));
+    const ana = await addProjectEntity(entities, alice, projectId, "Ana");
     const id = await sceneWith(alice, chapterId, mention(ana.id, "Ana"));
     await whileSceneLocked(id, async () => {
       const renaming = rename(alice, ana.id, 1, "Berta");
@@ -362,8 +417,8 @@ describe("renombrar una ficha", () => {
 
   it("dos renombrados a la vez en la misma escena: quedan los dos nombres nuevos", async () => {
     const { projectId, chapterId } = await addBook(alice);
-    const ana = await entities.createProjectEntity(alice, projectId, character("Ana"));
-    const eva = await entities.createProjectEntity(alice, projectId, character("Eva"));
+    const ana = await addProjectEntity(entities, alice, projectId, "Ana");
+    const eva = await addProjectEntity(entities, alice, projectId, "Eva");
     const id = await sceneWith(alice, chapterId, mention(ana.id, "Ana"), text(" y "), mention(eva.id, "Eva"));
     await whileSceneLocked(id, async () => {
       const both = [rename(alice, ana.id, 1, "Berta"), rename(alice, eva.id, 1, "Lilith")];
@@ -377,7 +432,7 @@ describe("renombrar una ficha", () => {
     "renombrar y borrar un capítulo a la vez no se interbloquean (llega primero: %s)",
     async (firstToArrive) => {
       const { projectId, chapterId } = await addBook(alice);
-      const ana = await entities.createProjectEntity(alice, projectId, character("Ana"));
+      const ana = await addProjectEntity(entities, alice, projectId, "Ana");
       // Ids descendentes en orden de lectura: el peor caso, que con ids al azar solo saldría a veces.
       const ids = [randomUUID(), randomUUID(), randomUUID()].sort().reverse();
       for (const id of ids) {
@@ -405,8 +460,8 @@ describe("renombrar una ficha", () => {
 
   it("apariciones: por mención, a mano o ambas", async () => {
     const { projectId, chapterId } = await addBook(alice);
-    const ana = await entities.createProjectEntity(alice, projectId, character("Ána"));
-    const twin = await entities.createProjectEntity(alice, projectId, character("Ána"));
+    const ana = await addProjectEntity(entities, alice, projectId, "Ána");
+    const twin = await addProjectEntity(entities, alice, projectId, "Ána");
     const mentioned = await sceneWith(alice, chapterId, mention(ana.id, "Ána"));
     const typed = await sceneWith(alice, chapterId, text("Llegó ANA."));
     const both = await sceneWith(alice, chapterId, mention(ana.id, "Ána"), text(" o ana"));
@@ -425,10 +480,12 @@ describe("renombrar una ficha", () => {
     const series = await createSeries(alice);
     const one = await addBook(alice);
     const two = await addBook(alice);
-    await joinSeries(alice, one.projectId, series, "a0");
-    await joinSeries(alice, two.projectId, series, "a1");
-    const eva = await entities.createSeriesEntity(alice, series, character("Eva Luna"));
-    const local = await entities.createProjectEntity(alice, two.projectId, character("Eva Luna"));
+    await joinSeries(alice, one.projectId, series);
+    await joinSeries(alice, two.projectId, series);
+    const eva = await addSeriesEntity(entities, alice, series, "Eva Luna");
+    const loose = await addBook(alice);
+    const local = await addProjectEntity(entities, alice, loose.projectId, "Eva Luna");
+    const own = await sceneWith(alice, loose.chapterId, text("Eva Luna, suelta"));
     const first = await sceneWith(alice, one.chapterId, text("eva luna"));
     const second = await sceneWith(alice, two.chapterId, text("Eva Luna, otra vez"));
     await sceneWith(alice, two.chapterId, text("Eva sola"));
@@ -438,6 +495,6 @@ describe("renombrar una ficha", () => {
     const ids = async (id: string) =>
       (await entities.listEntityScenes(alice, id)).books.flatMap((b) => b.scenes.map((s) => s.id));
     expect(await ids(eva.id)).toEqual([first, second]);
-    expect(await ids(local.id)).toEqual([second]);
+    expect(await ids(local.id)).toEqual([own]);
   });
 });

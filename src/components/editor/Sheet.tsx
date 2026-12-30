@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { nodeInputRule } from "@tiptap/core";
+import { Extension, InputRule, nodeInputRule } from "@tiptap/core";
 import { exitSuggestion } from "@tiptap/suggestion";
 import Bold from "@tiptap/extension-bold";
 import Document from "@tiptap/extension-document";
@@ -17,6 +17,7 @@ import type { Dictionary } from "@/i18n/dictionaries/es";
 import { translateEntityError } from "@/i18n/entity-errors";
 import { fill } from "@/i18n/format";
 import type { SceneSaver } from "@/lib/editor/autosave";
+import { dashLength, EM_DASH } from "@/lib/editor/dash";
 import { caretPosition, type CaretAt } from "@/lib/editor/caret";
 import { takeSheetFocus } from "@/lib/editor/sheet-focus";
 import { locateMatch } from "@/lib/search/locate";
@@ -36,6 +37,55 @@ const SceneBreak = HorizontalRule.extend({
     return [nodeInputRule({ find: /^\*\*\*$/, type: this.type })];
   },
 });
+
+/**
+ * El guion a raya (ADR 0019), como regla de entrada: Ctrl+Z, o Retroceso justo después, devuelven lo escrito. La
+ * opción se cambia sin volver a montar el editor.
+ */
+function createDashRule() {
+  let enabled = false;
+  /** Lo último que entró componiendo (teclados de móvil): esas reglas llegan sin el texto. */
+  let composed = "";
+  return {
+    setEnabled: (value: boolean) => {
+      enabled = value;
+    },
+    setComposed: (value: string) => {
+      composed = value;
+    },
+    extension: Extension.create({
+      name: "dash",
+      addInputRules() {
+        const { editor } = this;
+        return [
+          new InputRule({
+            find: (textBefore) => {
+              const length = dashLength(textBefore);
+              return length ? { index: textBefore.length - length, text: textBefore.slice(-length) } : null;
+            },
+            handler: ({ state, range }) => {
+              // Solo al teclear: tras componer otra cosa, el guion que ya estaba (deshecho, por ejemplo) se deja.
+              const typed = state.doc !== editor.view.state.doc || composed.endsWith("-");
+              if (!enabled || !typed) return null;
+              state.tr.insertText(EM_DASH, range.from, range.to);
+            },
+          }),
+        ];
+      },
+    }),
+  };
+}
+
+/** El texto de la hoja vacía, que puede cambiar sin volver a montar el editor (al pasar a «sin escenas»). */
+function createPlaceholder(initial: string) {
+  let text = initial;
+  return {
+    set: (value: string) => {
+      text = value;
+    },
+    extension: Placeholder.configure({ placeholder: () => text, showOnlyWhenEditable: false }),
+  };
+}
 
 const COUNT_DELAY = 300;
 
@@ -60,16 +110,22 @@ type SheetProps = {
   /** El autor cambió el texto. */
   onType: () => void;
   mentionsDict: Dictionary["editor"]["mentions"];
+  /** De aquí salen los nombres de los grupos por defecto. */
+  entitiesDict: Dictionary["entities"];
   errors: Dictionary["errors"];
   onNotice: (message: string) => void;
   /** Cambia cada vez que se pide saltar a un resultado de la búsqueda. */
   jumpTurn: number;
   /** La búsqueda está abierta: si no, no se resalta nada. */
   searching: boolean;
+  /** El guion corto se convierte en raya al teclear. */
+  autoDash: boolean;
+  /** El separador de escena elegido, para decirlo en el botón. */
+  separator: string;
 };
 
 // Una escena en TipTap: párrafos, negrita, cursiva, separador y menciones. Se monta de nuevo por cada escena que se abre.
-export function Sheet({ content: opened, saver, editable, label, toolbar, dict, takeEntry, placedSceneId, onLeave, onWords, onMentions, onType, mentionsDict, errors, onNotice, jumpTurn, searching }: SheetProps) {
+export function Sheet({ content: opened, saver, editable, label, toolbar, dict, takeEntry, placedSceneId, onLeave, onWords, onMentions, onType, mentionsDict, entitiesDict, errors, onNotice, jumpTurn, searching, autoDash, separator }: SheetProps) {
   const counting = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { store, activate } = useMentions();
   const mentionState = useMentionState(store);
@@ -79,6 +135,8 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
   const [chosen, setChosen] = useState<{ query: string; index: number } | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const [bridge] = useState(createPickerBridge);
+  const [dash] = useState(createDashRule);
+  const [placeholder] = useState(() => createPlaceholder(dict.placeholder));
   const pointer = useRef("mouse");
 
   const [mention] = useState(() =>
@@ -112,9 +170,10 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
       Italic,
       SceneBreak,
       mention.extension,
+      dash.extension,
       UndoRedo,
       SearchHighlight,
-      Placeholder.configure({ placeholder: dict.placeholder, showOnlyWhenEditable: false }),
+      placeholder.extension,
     ],
     content: content.content?.length ? content : { type: "doc", content: [{ type: "paragraph" }] },
     editable,
@@ -126,6 +185,10 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
         "aria-label": label,
       },
       handleDOMEvents: {
+        compositionend: (_view, event) => {
+          dash.setComposed(event.data);
+          return false;
+        },
         pointerdown: (_view, event) => {
           pointer.current = event.pointerType;
           return false;
@@ -190,9 +253,9 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
   const results = picker ? searchEntities(mentionState.entities, query) : [];
   const options: PickerOption[] = [
     ...results.map((entity) => ({ type: "entity" as const, entity })),
-    // Con la lista en camino no se sabe si la ficha ya existe; si no se pudo cargar, se deja crear.
+    // Con la lista en camino no se sabe si la ficha ya existe. Si nunca cargó, no hay grupos donde crearla.
     ...(picker && mentionState.status !== "loading" && name && name.length <= 200
-      ? (["character", "place"] as const).map((kind) => ({ type: "create" as const, kind, name }))
+      ? mentionState.groups.map((group) => ({ type: "create" as const, group, name }))
       : []),
   ];
   // Sin resultados no hay nada preseleccionado: Intro hace un párrafo nuevo y a «Crear» se llega con la flecha.
@@ -227,7 +290,7 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
       range.to = transaction.mapping.map(range.to, -1);
     };
     editor.on("transaction", follow);
-    const result = await store.create(option.kind, option.name);
+    const result = await store.create(option.group.id, option.name);
     editor.off("transaction", follow);
     if (!result) return;
     if (!result.ok) {
@@ -291,6 +354,14 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
     if (editor && editor.isEditable !== editable) editor.setEditable(editable, false);
   }, [editor, editable]);
 
+  useEffect(() => dash.setEnabled(autoDash), [dash, autoDash]);
+
+  useEffect(() => {
+    placeholder.set(dict.placeholder);
+    // Una transacción vacía: la decoración se vuelve a calcular. No cambia el texto ni guarda nada.
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
+  }, [editor, placeholder, dict.placeholder]);
+
   useEffect(() => {
     const at = editor && takeEntry();
     if (at) editor.commands.focus(caretPosition(editor.state.doc, at));
@@ -330,7 +401,7 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
   const buttons = [
     { label: dict.bold, text: null, hint: dict.bold, Icon: TextB, pressed: active?.bold ?? false, shortcut: "Control+B Meta+B", run: () => editor?.chain().focus().toggleBold().run() },
     { label: dict.italic, text: null, hint: dict.italic, Icon: TextItalic, pressed: active?.italic ?? false, shortcut: "Control+I Meta+I", run: () => editor?.chain().focus().toggleItalic().run() },
-    { label: dict.separator, text: dict.separatorShort, hint: dict.separatorHint, Icon: Asterisk, pressed: undefined, shortcut: undefined, run: () => editor?.chain().focus().setHorizontalRule().run() },
+    { label: dict.separator, text: dict.separatorShort, hint: fill(dict.separatorHint, { separator }), Icon: Asterisk, pressed: undefined, shortcut: undefined, run: () => editor?.chain().focus().setHorizontalRule().run() },
   ];
 
   return (
@@ -383,6 +454,8 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
           anchor={picker.clientRect}
           editorElement={editor.view.dom}
           dict={mentionsDict}
+          groups={mentionState.groups}
+          names={entitiesDict}
           onActive={(index) => setChosen({ query, index })}
           onPick={(option) => void pick(option)}
           onOutside={closePicker}

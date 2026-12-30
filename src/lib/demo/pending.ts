@@ -4,8 +4,10 @@
 import type { DocNode } from "../../server/manuscript/content";
 import { docToText } from "../../server/manuscript/content";
 import { TIMED_OUT, within, type DraftStore } from "../editor/drafts";
+import { cleanSeparator, DEFAULT_SEPARATOR } from "../editor/separator";
 
 export const DEMO_USER_KEY = "sw_demo_user";
+const separatorKey = (userId: string) => `sw_demo_separator_${userId}`;
 
 /** `localStorage` puede no estar (modo privado, permisos): entonces no se recuerda nada. */
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -20,6 +22,8 @@ export function storedDemo(storage: () => Store): string | null {
 
 export function rememberDemo(storage: () => Store, userId: string): void {
   try {
+    const previous = storage().getItem(DEMO_USER_KEY);
+    if (previous && previous !== userId) storage().removeItem(separatorKey(previous));
     storage().setItem(DEMO_USER_KEY, userId);
   } catch {
     // sin almacenamiento
@@ -36,8 +40,26 @@ export async function rememberDemoIfFree(storage: () => Store, drafts: DraftStor
   rememberDemo(storage, userId);
 }
 
+/** El separador de esa demo: al vencer, la cuenta y sus preferencias ya no existen. */
+export function rememberDemoSeparator(storage: () => Store, userId: string, separator: string): void {
+  try {
+    storage().setItem(separatorKey(userId), separator);
+  } catch {
+    // sin almacenamiento
+  }
+}
+
+export function storedDemoSeparator(storage: () => Store, userId: string): string {
+  try {
+    return cleanSeparator(storage().getItem(separatorKey(userId)) ?? "");
+  } catch {
+    return DEFAULT_SEPARATOR;
+  }
+}
+
 export function forgetDemo(storage: () => Store, userId: string): void {
   try {
+    storage().removeItem(separatorKey(userId));
     if (storage().getItem(DEMO_USER_KEY) === userId) storage().removeItem(DEMO_USER_KEY);
   } catch {
     // sin almacenamiento
@@ -45,19 +67,19 @@ export function forgetDemo(storage: () => Store, userId: string): void {
 }
 
 /** El texto de una copia, con sus párrafos y separadores. */
-export function draftText(doc: DocNode): string {
+export function draftText(doc: DocNode, separator = DEFAULT_SEPARATOR): string {
   return (doc.content ?? [])
-    .map((block) => (block.type === "horizontalRule" ? "* * *" : docToText(block)))
+    .map((block) => (block.type === "horizontalRule" ? separator : docToText(block)))
     .filter(Boolean)
     .join("\n\n");
 }
 
 /** Los textos sin guardar de esa cuenta, del más reciente al más antiguo. null: no se pudieron leer. */
-export async function pendingDemoText(drafts: DraftStore, userId: string): Promise<string[] | null> {
+export async function pendingDemoText(drafts: DraftStore, userId: string, separator = DEFAULT_SEPARATOR): Promise<string[] | null> {
   try {
     const all = await within(drafts.listForUser(userId));
     if (all === TIMED_OUT) return null;
-    return all.sort((a, b) => b.updatedAt - a.updatedAt).map((d) => draftText(d.content)).filter(Boolean);
+    return all.sort((a, b) => b.updatedAt - a.updatedAt).map((d) => draftText(d.content, separator)).filter(Boolean);
   } catch {
     return null;
   }

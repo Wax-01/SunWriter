@@ -1,16 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
-import { saveTemplateSchema } from "../../server/entities/schemas";
+import { resolveTemplate, updateTemplateSchema } from "../../server/entities/schemas";
 import type { Template } from "./client";
 import {
-  addField, changeField, isDirty, MAX_FIELDS, MAX_LABEL, moveField, rebaseTemplate, removeField, saveTemplateDraft, toDraft, toPayload,
-  validate, type DraftField,
+  addField, addFields, changeField, isDirty, MAX_FIELDS, MAX_LABEL, moveField, rebaseTemplate, removedKeys, removeField,
+  saveTemplateDraft, toDraft, toPayload, typedLabel, validate, type DraftField,
 } from "./template-draft";
 
+const names = {
+  builtinGroups: { characters: "Personajes", places: "Lugares" },
+  fields: { age: "Edad", appearance: "Apariencia", personality: "Personalidad", origin: "Origen", description: "Descripción" },
+};
 const template = (version: number, ...labels: [string, string][]): Template => ({
-  kind: "character", version, fields: labels.map(([key, label]) => ({ key, label, type: "text" })),
+  version, fields: labels.map(([key, label]) => ({ key, label, type: "text" })),
 });
 const base = template(1, ["a", "Oficio"], ["b", "Mote"], ["c", "Miedo"]);
 const labels = (fields: readonly DraftField[]) => fields.map((f) => f.label);
+const check = (fields: readonly DraftField[]) => validate(base, fields, names);
 const withNew = (fields: DraftField[], label: string) => changeField(addField(fields, "new"), "new", { label });
 
 describe("borrador de plantilla", () => {
@@ -30,10 +35,30 @@ describe("borrador de plantilla", () => {
   });
 
   it("marca los nombres vacíos, largos y repetidos sin distinguir mayúsculas", () => {
-    expect(validate(withNew(toDraft(base), " oficio "))).toEqual({ new: "duplicate" });
-    expect(validate(withNew(toDraft(base), "  "))).toEqual({ new: "required" });
-    expect(validate(withNew(toDraft(base), "x".repeat(101)))).toEqual({ new: "tooLong" });
-    expect(validate(withNew(toDraft(base), "x".repeat(100)))).toEqual({});
+    expect(check(withNew(toDraft(base), " oficio "))).toEqual({ new: "duplicate" });
+    expect(check(withNew(toDraft(base), "  "))).toEqual({ new: "required" });
+    expect(check(withNew(toDraft(base), "x".repeat(101)))).toEqual({ new: "tooLong" });
+    expect(check(withNew(toDraft(base), "x".repeat(100)))).toEqual({});
+    expect(check(changeField(toDraft(base), "a", { label: "mote" }))).toEqual({ a: "duplicate" });
+  });
+
+  it("deja guardar los repetidos que ya venían, como el servidor", () => {
+    const merged = template(1, ["a", "Oficio"], ["b", "Oficio"]);
+    expect(validate(merged, toDraft(merged), names)).toEqual({});
+  });
+
+  it("un campo por defecto sin renombrar se sigue traduciendo", () => {
+    const builtin: Template = { version: 1, fields: [{ key: "a", label: null, builtin: "age", type: "text" }] };
+    const [field] = toDraft(builtin);
+    expect(typedLabel(builtin, field, "Edad", names)).toBeNull();
+    expect(typedLabel(builtin, field, "Años", names)).toBe("Años");
+    expect(isDirty(builtin, [field])).toBe(false);
+    expect(toPayload([field])).toEqual([{ key: "a", label: null, type: "text" }]);
+    expect(check(withNew([field], "edad"))).toEqual({ new: "duplicate" });
+  });
+
+  it("dice qué campos guardados se quitaron", () => {
+    expect(removedKeys(base, withNew(removeField(toDraft(base), "b"), "Mote"))).toEqual(["b"]);
   });
 
   it("no pasa de 50 campos", () => {
@@ -42,12 +67,29 @@ describe("borrador de plantilla", () => {
     expect(fields).toHaveLength(50);
   });
 
+  it("agrega varios en orden, como texto largo y sin pasar de 50", () => {
+    const added = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `new-${i}`, label: `Nuevo ${i}` }));
+    const fields = addFields(toDraft(base), added(2));
+    expect(labels(fields)).toEqual(["Oficio", "Mote", "Miedo", "Nuevo 0", "Nuevo 1"]);
+    expect(fields.slice(3).map((f) => [f.id, f.type, f.key])).toEqual([["new-0", "long_text", undefined], ["new-1", "long_text", undefined]]);
+    expect(addFields(toDraft(base), added(60))).toHaveLength(MAX_FIELDS);
+  });
+
   it("el servidor admite exactamente los topes del cliente", () => {
-    const accepts = (labels: string[]) =>
-      saveTemplateSchema.safeParse({ baseVersion: 0, fields: labels.map((label) => ({ label, type: "text" })) }).success;
-    const names = (count: number) => Array.from({ length: count }, (_, i) => `Campo ${i}`);
-    expect(accepts(names(MAX_FIELDS))).toBe(true);
-    expect(accepts(names(MAX_FIELDS + 1))).toBe(false);
+    const fields = (labels: string[]) => labels.map((label) => ({ label, type: "text" as const }));
+    const accepts = (labels: string[]) => {
+      const parsed = updateTemplateSchema.safeParse({ baseVersion: 1, fields: fields(labels) });
+      if (!parsed.success) return false;
+      try {
+        resolveTemplate([], parsed.data.fields!);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const many = (count: number) => Array.from({ length: count }, (_, i) => `Campo ${i}`);
+    expect(accepts(many(MAX_FIELDS))).toBe(true);
+    expect(accepts(many(MAX_FIELDS + 1))).toBe(false);
     expect(accepts(["x".repeat(MAX_LABEL)])).toBe(true);
     expect(accepts(["x".repeat(MAX_LABEL + 1)])).toBe(false);
   });
@@ -75,7 +117,7 @@ describe("rebaseTemplate", () => {
     const mine = changeField(toDraft(base), "b", { label: "Alias" });
     const { fields, lost } = rebaseTemplate(base, mine, template(2, ["a", "Oficio"], ["c", "Miedo"]));
     expect(labels(fields)).toEqual(["Oficio", "Miedo"]);
-    expect(lost).toEqual(["Alias"]);
+    expect(labels(lost)).toEqual(["Alias"]);
   });
 
   it("no repite un campo nuevo que ya está guardado", () => {
@@ -86,29 +128,29 @@ describe("rebaseTemplate", () => {
 
 describe("saveTemplateDraft", () => {
   const mine = withNew(toDraft(base), "Deseo");
-  const api = (save: unknown, get: unknown) => ({
-    saveTemplate: vi.fn().mockResolvedValue(save), getTemplate: vi.fn().mockResolvedValue(get),
+  const api = (save: unknown, read: unknown) => ({
+    save: vi.fn().mockResolvedValue(save), read: vi.fn().mockResolvedValue(read),
   });
 
   it("guarda con la versión base", async () => {
     const saved = template(2, ["a", "Oficio"]);
     const fake = api({ ok: true, data: saved }, null);
-    expect(await saveTemplateDraft(fake, "character", 1, mine)).toEqual({ kind: "saved", template: saved });
-    expect(fake.saveTemplate).toHaveBeenCalledWith("character", 1, toPayload(mine));
+    expect(await saveTemplateDraft(fake, 1, mine)).toEqual({ kind: "saved", template: saved });
+    expect(fake.save).toHaveBeenCalledWith({ baseVersion: 1, fields: toPayload(mine) });
   });
 
   it("ante un 409 devuelve lo guardado", async () => {
     const saved = template(2, ["a", "Oficio"]);
     const fake = api({ ok: false, error: { status: 409, code: "version_conflict" } }, { ok: true, data: saved });
-    expect(await saveTemplateDraft(fake, "character", 1, mine)).toEqual({ kind: "conflict", template: saved });
+    expect(await saveTemplateDraft(fake, 1, mine)).toEqual({ kind: "conflict", template: saved });
   });
 
   it("sin respuesta, comprueba si llegó", async () => {
     const error = { status: 0, code: "network" };
     const arrived = template(2, ["a", "Oficio"], ["b", "Mote"], ["c", "Miedo"], ["d", "Deseo"]);
-    expect(await saveTemplateDraft(api({ ok: false, error }, { ok: true, data: arrived }), "character", 1, mine))
+    expect(await saveTemplateDraft(api({ ok: false, error }, { ok: true, data: arrived }), 1, mine))
       .toEqual({ kind: "saved", template: arrived });
-    expect(await saveTemplateDraft(api({ ok: false, error }, { ok: true, data: base }), "character", 1, mine))
+    expect(await saveTemplateDraft(api({ ok: false, error }, { ok: true, data: base }), 1, mine))
       .toEqual({ kind: "error", error });
   });
 });

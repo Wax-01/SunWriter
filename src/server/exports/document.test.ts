@@ -1,3 +1,4 @@
+import type { ChapterNumbering } from "../../lib/editor/chapter-label";
 import { describe, expect, it } from "vitest";
 import type { DocNode } from "../manuscript/content";
 import { buildBook, cleanLine, countElements, docToBlocks, longestParagraph, type Block } from "./document";
@@ -104,6 +105,12 @@ describe("buildBook", () => {
     ]);
   });
 
+  it("lleva el separador elegido y, sin él, `* * *`", () => {
+    const input = { title: "t", author: null, locale: "es" as const, chapters, names: NONE };
+    expect(buildBook(input).separator).toBe("* * *");
+    expect(buildBook({ ...input, separator: "~" }).separator).toBe("~");
+  });
+
   it("en inglés: Chapter N", () => {
     const book = buildBook({ title: "t", author: "Autora", locale: "en", chapters, names: NONE });
     expect(book.chapters[1].heading).toBe("Chapter 2");
@@ -187,8 +194,40 @@ describe("separador entre escenas", () => {
     expect(blocks(one, doc(hr, p()), two)).toEqual(["uno", sep, "dos"]); // una escena que solo tiene "***"
   });
 
+  it("con solo espacio va una línea en blanco, y los del autor se mantienen", () => {
+    const spaced = (...scenes: DocNode[]) => show(buildBook({
+      title: "t", author: null, locale: "es", names: NONE, spaceBetweenScenes: true,
+      chapters: [{ title: "c", scenes: scenes.map((content) => ({ content })) }],
+    }).chapters[0].blocks);
+    expect(spaced(one, two)).toEqual(["uno", "", "dos"]);
+    expect(spaced(doc(p("uno"), hr, p()), two)).toEqual(["uno", sep, "dos"]); // sin hueco de más junto al suyo
+    expect(spaced(doc(p("uno"), hr, p("dos")))).toEqual(["uno", sep, "dos"]);
+  });
+
   it("los del autor no se tocan", () => {
     expect(blocks(doc(p("uno"), hr, hr, p("dos")))).toEqual(["uno", sep, sep, "dos"]);
     expect(blocks(doc(p("uno"), hr), doc(hr, p("dos")))).toEqual(["uno", sep, sep, "dos"]);
+  });
+});
+
+describe("encabezados de capítulo", () => {
+  const chapter = (title: string, numbered = true) => ({ title, numbered, scenes: [] });
+  const chapters = [chapter("Prólogo", false), chapter(""), chapter("La llegada"), chapter("", false)];
+  const headings = (numbering: ChapterNumbering | null, locale: "es" | "en" = "es") =>
+    buildBook({ title: "t", author: null, locale, names: NONE, chapters, numbering }).chapters.map((c) => c.heading);
+
+  it("numera por orden saltando los «sin número», que sin título no llevan encabezado", () => {
+    expect(headings("arabic")).toEqual(["Prólogo", "Capítulo 1", "2. La llegada", ""]);
+    expect(headings("roman", "en")).toEqual(["Prólogo", "Chapter I", "II. La llegada", ""]);
+    expect(headings(null)).toEqual(headings("arabic"));
+  });
+
+  it("solo el número: la cifra, sin «Capítulo» ni «Chapter»", () => {
+    expect(headings("arabic_plain")).toEqual(["Prólogo", "1", "2. La llegada", ""]);
+    expect(headings("roman_plain", "en")).toEqual(["Prólogo", "I", "II. La llegada", ""]);
+  });
+
+  it("con título propio, el que no lo tiene sale como «Capítulo N»", () => {
+    expect(headings("none")).toEqual(["Prólogo", "Capítulo 1", "La llegada", ""]);
   });
 });

@@ -74,7 +74,7 @@ async function EditorGate({ params, searchParams }: PageProps<"/[lang]/projects/
       userId={session.user.id}
       userName={session.user.name}
       demoExpiresAt={session.user.demoExpiresAt?.toISOString() ?? null}
-      dict={{ editor: dict.editor, entities: dict.entities, errors: dict.errors, leave: dict.leave, nav: dict.nav, projects: dict.projects, demo: dict.demo, newTab: dict.library.newTab }}
+      dict={{ editor: dict.editor, entities: dict.entities, errors: dict.errors, leave: dict.leave, nav: dict.nav, projects: dict.projects, demo: dict.demo, newTab: dict.library.newTab, chapterDialogs: dict.chapterDialogs, withoutScenes: dict.withoutScenes }}
       initialOutline={outline}
       initialPreferences={preferences}
     />

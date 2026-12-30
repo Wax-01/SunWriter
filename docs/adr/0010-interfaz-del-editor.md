@@ -47,8 +47,8 @@
   total del libro va en la estructura y el de cada capítulo bajo su título, contando lo que se escribe en la escena
   abierta. Se dice que es aproximado y no se anuncia al escribir.
 - **Tamaño de letra** (`sheetFontSize`): `small`, `normal`, `large`, `xlarge`, en `rem`, solo para el texto de la hoja.
-- **Títulos de escenas ocultos** (`hideSceneTitles`): solo en la hoja, con una raya corta entre escenas del mismo
-  capítulo, decorativa. El título sigue para el lector de pantalla, y el botón para entrar en la escena aparece al
+- **Títulos de escenas ocultos** (`hideSceneTitles`): solo en la hoja, con el separador elegido (o solo un espacio, ADR 0019) entre escenas del mismo
+  capítulo, decorativo. El título sigue para el lector de pantalla, y el botón para entrar en la escena aparece al
   recibir el foco. Los de capítulo y el aviso de guardado con problemas se ven siempre.
 
 ## Autoguardado
@@ -138,6 +138,15 @@ Dos salidas y ninguna pierde texto, con vista previa de ambos desde cerca de la 
 - **En pantallas estrechas** el panel se superpone, empieza cerrado y abrirlo o cerrarlo no toca la cuenta: la
   preferencia manda en escritorio. Se resuelve con CSS (sin medir al hidratar). Se cierra con Escape, devolviendo el foco
   al botón, o al salir el foco de él.
+- **Botones de borde** (SW-22): con un panel cerrado, un botón pegado a su borde del texto lo abre; el de la barra se
+  mantiene. Hace lo mismo que el de la barra en cada ancho. Se ve al acercar el ratón (48 px) o al llegar con Tab, y
+  siempre en dispositivos con alguna pantalla táctil (`any-pointer: coarse`). Mientras se arrastra desde el texto no
+  recibe el puntero, para que la selección no salte; con solo ratón tampoco aparece. Mide 24×48 px y cabe en el margen
+  de la hoja. Va dentro de la zona que se desplaza, pegado al centro (`sticky`) y sin ocupar alto: la rueda y el dedo
+  que empiezan sobre él mueven el texto, y el derecho queda antes de la barra sin medirla. Al abrir, el foco pasa al
+  panel, porque el botón desaparece. Con la papelera o la búsqueda en el panel izquierdo fijo, cuenta como abierto.
+  **Excepción aceptada:** en estrecho, el botón visible tapa un tramo de 48 px del anillo de foco de la hoja y de su
+  área pulsable, a cada lado; el texto no. El margen no da para más y no se amplía.
 - Por debajo de `sm` el estado de guardado enseña solo el icono, para que la cabecera quepa; el texto se sigue
   anunciando y los errores se explican en el aviso de debajo.
 - El tema sigue en la cookie (ADR 0007): sincronizarlo con la cuenta queda para otro ticket.

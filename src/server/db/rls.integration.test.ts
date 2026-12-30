@@ -9,8 +9,8 @@ const owner = postgres(inject("ownerDbUrl"), { onnotice: () => {} });
 afterAll(() => Promise.all([app.end(), owner.end()]));
 
 const DOMAIN_TABLES = [
-  "series", "projects", "chapters", "scenes", "scene_versions", "entities", "entity_templates", "scene_entities",
-  "user_preferences", "export_jobs",
+  "series", "projects", "chapters", "scenes", "scene_versions", "entities", "entity_groups", "entity_types",
+  "entity_retired_fields", "scene_entities", "user_preferences", "export_jobs",
 ] as const;
 
 const PERMISSION_DENIED = { code: "42501" };
@@ -28,10 +28,17 @@ async function createUser(): Promise<string> {
 
 type Manuscript = {
   seriesId: string; projectId: string; chapterId: string; sceneId: string;
-  characterId: string; sagaCharacterId: string;
+  characterId: string; sagaCharacterId: string; groupId: string; typeId: string; sagaGroupId: string;
 };
 
-/** Un manuscrito completo: saga, libro, capítulo, escena, fichas, enlace, versión y plantilla. */
+/** Un grupo suelto, sin pasar por el servicio. */
+async function insertGroup(tx: TransactionSql, scope: { project_id: string } | { series_id: string }) {
+  const [g] = await tx<{ id: string }[]>`
+    INSERT INTO sunwriter.entity_groups ${tx({ ...scope, builtin: "characters", position: "a0" })} RETURNING id`;
+  return g.id;
+}
+
+/** Un manuscrito completo: saga, libro, capítulo, escena, grupo, tipo, fichas, enlace y versión. */
 async function seedManuscript(userId: string): Promise<Manuscript> {
   return withUser(app, userId, async (tx) => {
     const [s] = await tx<{ id: string }[]>`INSERT INTO sunwriter.series (name) VALUES ('Saga') RETURNING id`;
@@ -42,18 +49,25 @@ async function seedManuscript(userId: string): Promise<Manuscript> {
     const [sc] = await tx<{ id: string }[]>`
       INSERT INTO sunwriter.scenes (project_id, chapter_id, title, position, content_text)
       VALUES (${p.id}, ${c.id}, 'Escena 1', 'a0', 'Texto inédito') RETURNING id`;
+    // El libro está en la saga: sus dos fichas son de la saga.
+    const sagaGroupId = await insertGroup(tx, { series_id: s.id });
+    const [t] = await tx<{ id: string }[]>`
+      INSERT INTO sunwriter.entity_types (group_id, name, position) VALUES (${sagaGroupId}, 'Protagonista', 'a0') RETURNING id`;
+    const [loose] = await tx<{ id: string }[]>`INSERT INTO sunwriter.projects (title) VALUES ('Suelto') RETURNING id`;
+    const groupId = await insertGroup(tx, { project_id: loose.id });
     const [ch] = await tx<{ id: string }[]>`
-      INSERT INTO sunwriter.entities (project_id, kind, name) VALUES (${p.id}, 'character', 'Ana') RETURNING id`;
+      INSERT INTO sunwriter.entities (series_id, group_id, name) VALUES (${s.id}, ${sagaGroupId}, 'Ana') RETURNING id`;
     const [sagaCh] = await tx<{ id: string }[]>`
-      INSERT INTO sunwriter.entities (series_id, kind, name) VALUES (${s.id}, 'character', 'Bruno') RETURNING id`;
+      INSERT INTO sunwriter.entities (series_id, group_id, type_id, name)
+      VALUES (${s.id}, ${sagaGroupId}, ${t.id}, 'Bruno') RETURNING id`;
+    await tx`INSERT INTO sunwriter.entity_retired_fields (key, label, type) VALUES ('f_aaaaaaaaaa', 'Apodo', 'text')`;
     await tx`INSERT INTO sunwriter.scene_entities (scene_id, entity_id) VALUES (${sc.id}, ${ch.id}), (${sc.id}, ${sagaCh.id})`;
     await tx`INSERT INTO sunwriter.scene_versions (scene_id, content, kind) VALUES (${sc.id}, '{"type":"doc"}', 'manual')`;
-    await tx`INSERT INTO sunwriter.entity_templates (kind, fields) VALUES ('character', '[]')`;
     await tx`INSERT INTO sunwriter.user_preferences (preferences) VALUES ('{"mode": "dark"}')`;
     await tx`INSERT INTO sunwriter.export_jobs (project_id, format, locale) VALUES (${p.id}, 'pdf', 'es')`;
     return {
       seriesId: s.id, projectId: p.id, chapterId: c.id, sceneId: sc.id,
-      characterId: ch.id, sagaCharacterId: sagaCh.id,
+      characterId: ch.id, sagaCharacterId: sagaCh.id, groupId, typeId: t.id, sagaGroupId,
     };
   });
 }
@@ -118,8 +132,8 @@ describe("separación de roles", () => {
 describe("aislamiento entre escritores (RLS)", () => {
   it("cada uno ve exactamente sus filas en todas las tablas del dominio", async () => {
     const expected = {
-      series: 1, projects: 1, chapters: 1, scenes: 1, scene_versions: 1,
-      entities: 2, entity_templates: 1, scene_entities: 2, user_preferences: 1, export_jobs: 1,
+      series: 1, projects: 2, chapters: 1, scenes: 1, scene_versions: 1,
+      entities: 2, entity_groups: 2, entity_types: 1, entity_retired_fields: 1, scene_entities: 2, user_preferences: 1, export_jobs: 1,
     };
     expect(await withUser(app, alice, countAll)).toEqual(expected);
     expect(await withUser(app, bob, countAll)).toEqual(expected);
@@ -179,6 +193,10 @@ describe("aislamiento entre escritores (RLS)", () => {
     // Y una escritura a través de la vista tampoco alcanza lo ajeno.
     const updated = await withUser(app, bob, (tx) => tx`UPDATE sunwriter.live_scenes SET deleted_at = now() WHERE id = ${a.sceneId}`);
     expect(updated.count).toBe(0);
+    // Ni los ajustes de capítulos, que entraron en la vista al recrearla (0012).
+    const described = await withUser(app, bob, (tx) =>
+      tx`UPDATE sunwriter.live_chapters SET description = 'intruso', numbered = false WHERE id = ${a.chapterId}`);
+    expect(described.count).toBe(0);
   });
 
   it("la limpieza de un usuario no borra lo vencido de otro", async () => {
@@ -212,6 +230,31 @@ describe("aislamiento entre escritores (RLS)", () => {
     const carol = await createUser();
     await expect(
       withUser(app, carol, (tx) => tx`INSERT INTO sunwriter.user_preferences (preferences) VALUES ('[]')`),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
+  });
+
+  it("Bob no lee ni toca los grupos, tipos y nombres anotados de Alice, ni cuelga nada de ellos", async () => {
+    for (const table of ["entity_groups", "entity_types", "entity_retired_fields"]) {
+      const seen = await withUser(app, bob, (tx) =>
+        tx`SELECT * FROM ${tx("sunwriter." + table)} WHERE owner_id = ${alice}`);
+      const changed = await withUser(app, bob, (tx) =>
+        tx`UPDATE ${tx("sunwriter." + table)} SET owner_id = ${bob} WHERE owner_id = ${alice}`);
+      const deleted = await withUser(app, bob, (tx) =>
+        tx`DELETE FROM ${tx("sunwriter." + table)} WHERE owner_id = ${alice}`);
+      expect([seen.length, changed.count, deleted.count], table).toEqual([0, 0, 0]);
+    }
+    // Las FK ignoran RLS: llevan owner_id para que no se pueda colgar nada de lo ajeno.
+    await expect(
+      withUser(app, bob, (tx) => tx`
+        INSERT INTO sunwriter.entity_groups (project_id, name, position) VALUES (${a.projectId}, 'Intruso', 'z0')`),
+    ).rejects.toMatchObject(FK_VIOLATION);
+    await expect(
+      withUser(app, bob, (tx) => tx`
+        INSERT INTO sunwriter.entity_types (group_id, name, position) VALUES (${a.sagaGroupId}, 'Intruso', 'z0')`),
+    ).rejects.toMatchObject(FK_VIOLATION);
+    await expect(
+      withUser(app, bob, (tx) => tx`
+        INSERT INTO sunwriter.entities (project_id, group_id, name) VALUES (${b.projectId}, ${a.groupId}, 'x')`),
     ).rejects.toMatchObject(CHECK_VIOLATION);
   });
 
@@ -311,31 +354,53 @@ describe("integridad del dominio", () => {
   it("una escena no puede enlazar fichas de otro libro que no está en su saga", async () => {
     await expect(
       withUser(app, alice, async (tx) => {
-        const [other] = await tx<{ id: string }[]>`INSERT INTO sunwriter.projects (title) VALUES ('Libro suelto') RETURNING id`;
         const [ent] = await tx<{ id: string }[]>`
-          INSERT INTO sunwriter.entities (project_id, kind, name) VALUES (${other.id}, 'place', 'Puerto') RETURNING id`;
+          INSERT INTO sunwriter.entities (project_id, group_id, name)
+          SELECT project_id, id, 'Puerto' FROM sunwriter.entity_groups WHERE id = ${a.groupId} RETURNING id`;
         await tx`INSERT INTO sunwriter.scene_entities (scene_id, entity_id) VALUES (${a.sceneId}, ${ent.id})`;
       }),
     ).rejects.toMatchObject(CHECK_VIOLATION);
   });
 
-  it("una ficha pertenece a un libro o a una saga, exactamente uno", async () => {
+  it("una ficha pertenece a un libro o a una saga, exactamente uno, y usa un grupo de ese mismo", async () => {
+    for (const [project, series, group] of [
+      [a.projectId, a.seriesId, a.sagaGroupId], // los dos
+      [null, null, a.sagaGroupId], // ninguno
+      [null, a.seriesId, a.groupId], // grupo de un libro en una ficha de saga
+      [a.projectId, null, a.sagaGroupId], // grupo de la saga en una ficha de libro
+    ]) {
+      await expect(
+        withUser(app, alice, (tx) => tx`
+          INSERT INTO sunwriter.entities (project_id, series_id, group_id, name)
+          VALUES (${project}, ${series}, ${group}, 'Mal')`),
+      ).rejects.toMatchObject(CHECK_VIOLATION);
+    }
+    // El tipo tiene que ser del grupo de la ficha.
     await expect(
       withUser(app, alice, (tx) => tx`
-        INSERT INTO sunwriter.entities (project_id, series_id, kind, name)
-        VALUES (${a.projectId}, ${a.seriesId}, 'character', 'Doble')`),
-    ).rejects.toMatchObject(CHECK_VIOLATION);
-    await expect(
-      withUser(app, alice, (tx) => tx`INSERT INTO sunwriter.entities (kind, name) VALUES ('character', 'Huérfano')`),
-    ).rejects.toMatchObject(CHECK_VIOLATION);
+        INSERT INTO sunwriter.entities (project_id, group_id, type_id, name)
+        SELECT project_id, id, ${a.typeId}, 'Mal' FROM sunwriter.entity_groups WHERE id = ${a.groupId}`),
+    ).rejects.toMatchObject(FK_VIOLATION);
   });
 
-  it("borrar una saga saca sus libros de ella (sin borrarlos) y elimina sus fichas de saga", async () => {
+  it("borrar un libro suelto con fichas se lleva sus grupos y fichas", async () => {
+    const left = await withUser(app, alice, async (tx) => {
+      const [p] = await tx<{ id: string }[]>`INSERT INTO sunwriter.projects (title) VALUES ('Temporal') RETURNING id`;
+      const groupId = await insertGroup(tx, { project_id: p.id });
+      await tx`INSERT INTO sunwriter.entities (project_id, group_id, name) VALUES (${p.id}, ${groupId}, 'x')`;
+      await tx`DELETE FROM sunwriter.projects WHERE id = ${p.id}`;
+      return tx`SELECT 1 FROM sunwriter.entity_groups WHERE id = ${groupId}`;
+    });
+    expect(left).toHaveLength(0);
+  });
+
+  it("borrar una saga saca sus libros de ella (sin borrarlos) y elimina sus grupos y fichas", async () => {
     const result = await withUser(app, alice, async (tx) => {
       const [s] = await tx<{ id: string }[]>`INSERT INTO sunwriter.series (name) VALUES ('Saga temporal') RETURNING id`;
       const [p] = await tx<{ id: string }[]>`
         INSERT INTO sunwriter.projects (title, series_id, series_position) VALUES ('Libro', ${s.id}, 'a0') RETURNING id`;
-      await tx`INSERT INTO sunwriter.entities (series_id, kind, name) VALUES (${s.id}, 'place', 'Ciudad')`;
+      const groupId = await insertGroup(tx, { series_id: s.id });
+      await tx`INSERT INTO sunwriter.entities (series_id, group_id, name) VALUES (${s.id}, ${groupId}, 'Ciudad')`;
       await tx`DELETE FROM sunwriter.series WHERE id = ${s.id}`;
       const [proj] = await tx<{ series_id: string | null; owner_id: string }[]>`
         SELECT series_id, owner_id FROM sunwriter.projects WHERE id = ${p.id}`;
@@ -352,7 +417,10 @@ describe("integridad del dominio", () => {
     const [{ n }] = await owner<{ n: number }[]>`
       SELECT (SELECT count(*) FROM sunwriter.projects WHERE owner_id = ${carol})
            + (SELECT count(*) FROM sunwriter.series WHERE owner_id = ${carol})
-           + (SELECT count(*) FROM sunwriter.entity_templates WHERE owner_id = ${carol})
+           + (SELECT count(*) FROM sunwriter.entity_groups WHERE owner_id = ${carol})
+           + (SELECT count(*) FROM sunwriter.entity_types WHERE owner_id = ${carol})
+           + (SELECT count(*) FROM sunwriter.entity_retired_fields WHERE owner_id = ${carol})
+           + (SELECT count(*) FROM sunwriter.entities WHERE owner_id = ${carol})
            + (SELECT count(*) FROM sunwriter.user_preferences WHERE owner_id = ${carol}) AS n`;
     expect(Number(n)).toBe(0);
   });

@@ -16,6 +16,8 @@ export type ApiError = {
   retryAfterSeconds?: number;
   /** Intentos de segundo factor que quedan. */
   attemptsLeft?: number;
+  /** Qué límite se superaría (`limit_reached`): "groups", "types" o "fields". */
+  limit?: string;
 };
 
 export type TranslatedError = {

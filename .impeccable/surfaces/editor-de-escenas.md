@@ -22,9 +22,9 @@ Escribir sin pensar en guardar, saber en todo momento si el texto está a salvo,
 
 Editorial moderno, con la escritura entendida como arte. Referencias locales en `Referencia/` (ignorada por git; solo inspiración, nunca se incluyen en el producto).
 
-- **Barra superior, de NOISEFRACTURE:** una sola línea. A la izquierda el título del libro; las secciones en texto, en mayúsculas y sin cajas; una única línea fina debajo de toda la barra. Como mucho un elemento destacado, que aquí es el estado de guardado.
-- **Dos voces tipográficas, de NOISEFRACTURE:** grotesca alta y condensada en mayúsculas para la barra, los capítulos y los títulos; sans pequeña para los metadatos, con etiquetas como "Capítulo 03 / Escena 2". La letra del texto de la hoja es aparte y la elige quien escribe.
-- **Color (cambiado por el usuario el 2026-12-28):** tema inicial Jardín, con verdes pálidos alrededor de una hoja blanca y verde planta como acento; en oscuro, negro con resaltados verdes. Ni madera ni ámbar como acento. Los valores y los demás temas (Girasol, Faro, Atardecer y Neutra) están en `DESIGN.md`.
+- **Barra superior, de NOISEFRACTURE:** una sola línea. A la izquierda el título del libro; las secciones en texto, sin cajas; una única línea fina debajo de toda la barra. Como mucho un elemento destacado, que aquí es el estado de guardado.
+- **Tipografía (cambiada el 2026-12-28):** una sola sans, Geist, para la barra, los capítulos, los títulos y los metadatos, con etiquetas como "Capítulo 03 / Escena 2". La letra del texto de la hoja es aparte y la elige quien escribe: Georgia por defecto, con Literata, Geist y la del sistema como alternativas (decidido el 2026-12-28).
+- **Color (cambiado por el usuario el 2026-12-28):** tema inicial Neutra. Jardín tiene verdes pálidos alrededor de una hoja blanca y verde planta como acento; en oscuro, negro con resaltados verdes. Ni madera ni ámbar como acento. Los valores y los demás temas (Girasol, Faro y Atardecer) están en `DESIGN.md`.
 - **Hoja tranquila, entorno vivo:** la hoja es blanca. Lo que la rodea (fondo, paneles laterales, barra) lleva el color del tema.
 - **Claro por defecto, con versión oscura:** en el modo oscuro, el entorno pasa a negro y la hoja también se oscurece.
 - **Ilustración:** dibujo de línea de tinta con color plano (Referencia Dibujo) para iconos, notas y estados vacíos. La pintura de acuarela con tinta queda para la landing y la marca, fuera de esta pantalla.
@@ -50,13 +50,13 @@ Editorial moderno, con la escritura entendida como arte. Referencias locales en 
 - **Reordenar:** con `409 stale_move` se recarga la estructura y se avisa.
 - **Borrar** un capítulo o una escena: pide confirmación y **se puede deshacer durante un tiempo**. Borrar un capítulo también borra sus escenas, y la confirmación lo dice.
 - **Menciones:** sin resultados (con la opción de crear la ficha) y con las fichas de la saga incluidas.
-- **Conteo de palabras:** el de la escena va junto al estado de guardado y el de cada escena en la estructura.
+- **Conteo de palabras:** junto al estado de guardado va el del libro o el del capítulo actual, a elegir; el de cada escena, en la estructura.
 
 ## Interacción y distribución
 
 - El texto va al centro, con un ancho de línea cómodo.
 - La estructura del libro va a la izquierda y la ficha a la derecha. Los paneles se pliegan, y su estado **se guarda en la cuenta**.
-- Formato del texto: párrafo, cursiva, negrita y separador de escena (`* * *`).
+- Formato del texto: párrafo, cursiva, negrita y separador de escena (`* * *`, o el que elija quien escribe). Entre escenas puede quedar solo un espacio.
 - Se reordena arrastrando o con el teclado.
 - Está pensado para escritorio; en pantallas estrechas, los paneles se superponen al texto y todo sigue siendo usable.
 
@@ -76,6 +76,5 @@ Editorial moderno, con la escritura entendida como arte. Referencias locales en 
 ## Decisiones abiertas
 
 - Cuánto dura el plazo para deshacer un borrado.
-- Confirmar las letras de lectura de la hoja: la propuesta es Literata por defecto y Sofia Sans como alternativa.
 - Qué herramienta crea las ilustraciones (está decidido usar una herramienta, falta elegirla).
 - Qué secciones aparecen en la barra superior en la v1. Solo puede haber secciones de funciones que ya existan.

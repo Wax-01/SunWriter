@@ -1,8 +1,9 @@
 @import "tailwindcss";
 
 /*
- * Tokens semánticos. Hay cinco estilos (DESIGN.md): Jardín, sin atributo, y Girasol, Faro, Atardecer y Neutra, con
- * `data-palette="sunflower" | "lighthouse" | "sunset" | "neutral"` en <html>. Un estilo cambia valores, nunca nombres ni componentes.
+ * Tokens semánticos. Hay cinco estilos (DESIGN.md): Neutra, sin atributo, y Jardín, Girasol, Faro y Atardecer, con
+ * `data-palette="garden" | "sunflower" | "lighthouse" | "sunset"` en <html>. Un estilo cambia solo colores: las letras y
+ * las medidas son las mismas en los cinco. `data-swatch` pinta la muestra de cada estilo en el selector.
  * Modo: `data-theme="light" | "dark"` en <html>. Sin atributo manda `prefers-color-scheme`; el claro es el de respaldo.
  * La landing usa siempre Jardín (landing.css lo ajusta por momentos), sea cual sea el estilo: `.landing-day` sigue el modo y `.landing-night` es
  * siempre oscuro.
@@ -11,194 +12,9 @@
  * Al cambiar un valor del modo oscuro, cámbialo en los dos (lo comprueba globals.test.ts).
  */
 
-/* Jardín, claro */
-:root,
-.landing-day {
-  color-scheme: light;
-
-  --surface: #eff5ee;
-  --desk: #d5e6d1;
-  --sheet: #ffffff;
-  --text: #13231a;
-  --text-muted: #34483b;
-  --border: #4f6656;
-  --divider: #c4d8c0;
-  --accent: #187a3c;
-  --accent-hover: #126230;
-  --accent-active: #0d4b24;
-  --on-accent: #ffffff;
-  --focus: #13231a;
-  --selected: #b9dfa4;
-  --mention-surface: #dff0cc;
-  --error: #b3261e;
-  --error-surface: #fdecea;
-  --success: #1a5f58;
-  --success-surface: #e0f1ee;
-  --disabled-surface: #e1e8df;
-  --disabled-text: #4f5a51;
-  --skeleton: #c4d8c0;
-  --selection: #b4dcbc;
-  --selection-text: #13231a;
-  --caret: #187a3c;
-}
-
-/* Jardín, oscuro */
-:root[data-theme="dark"],
-:root[data-theme="dark"] .landing-day,
-.landing-night {
-  color-scheme: dark;
-
-  --surface: #141414;
-  --desk: #0a0a0a;
-  --sheet: #1c1e1c;
-  --text: #f0f5ef;
-  --text-muted: #bcc4bc;
-  --border: #838c84;
-  --divider: #343834;
-  --accent: #7fd46b;
-  --accent-hover: #9be08a;
-  --accent-active: #b6eaa8;
-  --on-accent: #0a1f0c;
-  --focus: #f0f5ef;
-  --selected: #28482b;
-  --mention-surface: #34491f;
-  --error: #ffb3ab;
-  --error-surface: #40211f;
-  --success: #8ad3c6;
-  --success-surface: #17332f;
-  --disabled-surface: #2a2e2a;
-  --disabled-text: #a3ada4;
-  --skeleton: #343834;
-  --selection: #2f6b3a;
-  --selection-text: #ffffff;
-  --caret: #7fd46b;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]),
-  :root:not([data-theme]) .landing-day {
-    color-scheme: dark;
-
-    --surface: #141414;
-    --desk: #0a0a0a;
-    --sheet: #1c1e1c;
-    --text: #f0f5ef;
-    --text-muted: #bcc4bc;
-    --border: #838c84;
-    --divider: #343834;
-    --accent: #7fd46b;
-    --accent-hover: #9be08a;
-    --accent-active: #b6eaa8;
-    --on-accent: #0a1f0c;
-    --focus: #f0f5ef;
-    --selected: #28482b;
-    --mention-surface: #34491f;
-    --error: #ffb3ab;
-    --error-surface: #40211f;
-    --success: #8ad3c6;
-    --success-surface: #17332f;
-    --disabled-surface: #2a2e2a;
-    --disabled-text: #a3ada4;
-    --skeleton: #343834;
-    --selection: #2f6b3a;
-    --selection-text: #ffffff;
-    --caret: #7fd46b;
-  }
-}
-
-/* Girasol, claro. Los demás estilos van después del oscuro de Jardín para ganarle; su oscuro es más específico. */
-:root[data-palette="sunflower"] {
-  color-scheme: light;
-
-  --surface: #fff3dc;
-  --desk: #fbdda8;
-  --sheet: #ffffff;
-  --text: #26221f;
-  --text-muted: #5d5046;
-  --border: #806a55;
-  --divider: #eed5a8;
-  --accent: #1f5e8c;
-  --accent-hover: #194d73;
-  --accent-active: #133d5c;
-  --on-accent: #ffffff;
-  --focus: #26221f;
-  --selected: #fbcf6b;
-  --mention-surface: #fde6b0;
-  --error: #b3261e;
-  --error-surface: #fdecea;
-  --success: #2f6240;
-  --success-surface: #e8f3ea;
-  --disabled-surface: #ece6dc;
-  --disabled-text: #625a50;
-  --skeleton: #eed5a8;
-  --selection: #bcdaf0;
-  --selection-text: #26221f;
-  --caret: #1f5e8c;
-}
-
-/* Girasol, oscuro */
-:root[data-palette="sunflower"][data-theme="dark"] {
-  color-scheme: dark;
-
-  --surface: #17242f;
-  --desk: #0f1922;
-  --sheet: #1d2d3a;
-  --text: #eeebe4;
-  --text-muted: #b4c0c9;
-  --border: #7f93a2;
-  --divider: #2e4252;
-  --accent: #93c5e8;
-  --accent-hover: #aed4ef;
-  --accent-active: #c8e2f5;
-  --on-accent: #10222f;
-  --focus: #eeebe4;
-  --selected: #31506a;
-  --mention-surface: #544a2c;
-  --error: #ffa299;
-  --error-surface: #40211f;
-  --success: #8ed0a3;
-  --success-surface: #1a3828;
-  --disabled-surface: #273744;
-  --disabled-text: #a3afb8;
-  --skeleton: #2e4252;
-  --selection: #3d6788;
-  --selection-text: #ffffff;
-  --caret: #93c5e8;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-palette="sunflower"]:not([data-theme]) {
-    color-scheme: dark;
-
-    --surface: #17242f;
-    --desk: #0f1922;
-    --sheet: #1d2d3a;
-    --text: #eeebe4;
-    --text-muted: #b4c0c9;
-    --border: #7f93a2;
-    --divider: #2e4252;
-    --accent: #93c5e8;
-    --accent-hover: #aed4ef;
-    --accent-active: #c8e2f5;
-    --on-accent: #10222f;
-    --focus: #eeebe4;
-    --selected: #31506a;
-    --mention-surface: #544a2c;
-    --error: #ffa299;
-    --error-surface: #40211f;
-    --success: #8ed0a3;
-    --success-surface: #1a3828;
-    --disabled-surface: #273744;
-    --disabled-text: #a3afb8;
-    --skeleton: #2e4252;
-    --selection: #3d6788;
-    --selection-text: #ffffff;
-    --caret: #93c5e8;
-  }
-}
-
 /* Neutra, claro. */
-:root[data-palette="neutral"] {
+:root,
+[data-swatch="neutral"] {
   color-scheme: light;
 
   --surface: #f4f4f2;          /* fondo de la página */
@@ -228,7 +44,8 @@
 }
 
 /* Neutra, oscuro */
-:root[data-palette="neutral"][data-theme="dark"] {
+:root[data-theme="dark"],
+:root[data-theme="dark"] [data-swatch="neutral"] {
   color-scheme: dark;
 
   --surface: #141414;
@@ -258,7 +75,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-palette="neutral"]:not([data-theme]) {
+  :root:not([data-theme]),
+  :root:not([data-theme]) [data-swatch="neutral"] {
     color-scheme: dark;
 
     --surface: #141414;
@@ -288,8 +106,201 @@
   }
 }
 
+/* Jardín, claro. Los demás estilos van después del oscuro de Neutra para ganarle; su oscuro es más específico. */
+:root[data-palette="garden"],
+.landing-day,
+[data-swatch="garden"] {
+  color-scheme: light;
+
+  --surface: #eff5ee;
+  --desk: #d5e6d1;
+  --sheet: #ffffff;
+  --text: #13231a;
+  --text-muted: #34483b;
+  --border: #4f6656;
+  --divider: #c4d8c0;
+  --accent: #187a3c;
+  --accent-hover: #126230;
+  --accent-active: #0d4b24;
+  --on-accent: #ffffff;
+  --focus: #13231a;
+  --selected: #b9dfa4;
+  --mention-surface: #dff0cc;
+  --error: #b3261e;
+  --error-surface: #fdecea;
+  --success: #1a5f58;
+  --success-surface: #e0f1ee;
+  --disabled-surface: #e1e8df;
+  --disabled-text: #4f5a51;
+  --skeleton: #c4d8c0;
+  --selection: #b4dcbc;
+  --selection-text: #13231a;
+  --caret: #187a3c;
+}
+
+/* Jardín, oscuro */
+:root[data-palette="garden"][data-theme="dark"],
+:root[data-theme="dark"] .landing-day,
+.landing-night,
+:root[data-theme="dark"] [data-swatch="garden"] {
+  color-scheme: dark;
+
+  --surface: #141414;
+  --desk: #0a0a0a;
+  --sheet: #1c1e1c;
+  --text: #f0f5ef;
+  --text-muted: #bcc4bc;
+  --border: #838c84;
+  --divider: #343834;
+  --accent: #7fd46b;
+  --accent-hover: #9be08a;
+  --accent-active: #b6eaa8;
+  --on-accent: #0a1f0c;
+  --focus: #f0f5ef;
+  --selected: #28482b;
+  --mention-surface: #34491f;
+  --error: #ffb3ab;
+  --error-surface: #40211f;
+  --success: #8ad3c6;
+  --success-surface: #17332f;
+  --disabled-surface: #2a2e2a;
+  --disabled-text: #a3ada4;
+  --skeleton: #343834;
+  --selection: #2f6b3a;
+  --selection-text: #ffffff;
+  --caret: #7fd46b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="garden"]:not([data-theme]),
+  :root:not([data-theme]) .landing-day,
+  :root:not([data-theme]) [data-swatch="garden"] {
+    color-scheme: dark;
+
+    --surface: #141414;
+    --desk: #0a0a0a;
+    --sheet: #1c1e1c;
+    --text: #f0f5ef;
+    --text-muted: #bcc4bc;
+    --border: #838c84;
+    --divider: #343834;
+    --accent: #7fd46b;
+    --accent-hover: #9be08a;
+    --accent-active: #b6eaa8;
+    --on-accent: #0a1f0c;
+    --focus: #f0f5ef;
+    --selected: #28482b;
+    --mention-surface: #34491f;
+    --error: #ffb3ab;
+    --error-surface: #40211f;
+    --success: #8ad3c6;
+    --success-surface: #17332f;
+    --disabled-surface: #2a2e2a;
+    --disabled-text: #a3ada4;
+    --skeleton: #343834;
+    --selection: #2f6b3a;
+    --selection-text: #ffffff;
+    --caret: #7fd46b;
+  }
+}
+
+/* Girasol, claro. */
+:root[data-palette="sunflower"],
+[data-swatch="sunflower"] {
+  color-scheme: light;
+
+  --surface: #fff3dc;
+  --desk: #fbdda8;
+  --sheet: #ffffff;
+  --text: #26221f;
+  --text-muted: #5d5046;
+  --border: #806a55;
+  --divider: #eed5a8;
+  --accent: #1f5e8c;
+  --accent-hover: #194d73;
+  --accent-active: #133d5c;
+  --on-accent: #ffffff;
+  --focus: #26221f;
+  --selected: #fbcf6b;
+  --mention-surface: #fde6b0;
+  --error: #b3261e;
+  --error-surface: #fdecea;
+  --success: #2f6240;
+  --success-surface: #e8f3ea;
+  --disabled-surface: #ece6dc;
+  --disabled-text: #625a50;
+  --skeleton: #eed5a8;
+  --selection: #bcdaf0;
+  --selection-text: #26221f;
+  --caret: #1f5e8c;
+}
+
+/* Girasol, oscuro */
+:root[data-palette="sunflower"][data-theme="dark"],
+:root[data-theme="dark"] [data-swatch="sunflower"] {
+  color-scheme: dark;
+
+  --surface: #17242f;
+  --desk: #0f1922;
+  --sheet: #1d2d3a;
+  --text: #eeebe4;
+  --text-muted: #b4c0c9;
+  --border: #7f93a2;
+  --divider: #2e4252;
+  --accent: #93c5e8;
+  --accent-hover: #aed4ef;
+  --accent-active: #c8e2f5;
+  --on-accent: #10222f;
+  --focus: #eeebe4;
+  --selected: #31506a;
+  --mention-surface: #544a2c;
+  --error: #ffa299;
+  --error-surface: #40211f;
+  --success: #8ed0a3;
+  --success-surface: #1a3828;
+  --disabled-surface: #273744;
+  --disabled-text: #a3afb8;
+  --skeleton: #2e4252;
+  --selection: #3d6788;
+  --selection-text: #ffffff;
+  --caret: #93c5e8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="sunflower"]:not([data-theme]),
+  :root:not([data-theme]) [data-swatch="sunflower"] {
+    color-scheme: dark;
+
+    --surface: #17242f;
+    --desk: #0f1922;
+    --sheet: #1d2d3a;
+    --text: #eeebe4;
+    --text-muted: #b4c0c9;
+    --border: #7f93a2;
+    --divider: #2e4252;
+    --accent: #93c5e8;
+    --accent-hover: #aed4ef;
+    --accent-active: #c8e2f5;
+    --on-accent: #10222f;
+    --focus: #eeebe4;
+    --selected: #31506a;
+    --mention-surface: #544a2c;
+    --error: #ffa299;
+    --error-surface: #40211f;
+    --success: #8ed0a3;
+    --success-surface: #1a3828;
+    --disabled-surface: #273744;
+    --disabled-text: #a3afb8;
+    --skeleton: #2e4252;
+    --selection: #3d6788;
+    --selection-text: #ffffff;
+    --caret: #93c5e8;
+  }
+}
+
 /* Faro, claro: el mar pálido con el rojo del faro como acento. */
-:root[data-palette="lighthouse"] {
+:root[data-palette="lighthouse"],
+[data-swatch="lighthouse"] {
   color-scheme: light;
 
   --surface: #e9f2f7;
@@ -319,7 +330,8 @@
 }
 
 /* Faro, oscuro */
-:root[data-palette="lighthouse"][data-theme="dark"] {
+:root[data-palette="lighthouse"][data-theme="dark"],
+:root[data-theme="dark"] [data-swatch="lighthouse"] {
   color-scheme: dark;
 
   --surface: #182631;
@@ -349,7 +361,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-palette="lighthouse"]:not([data-theme]) {
+  :root[data-palette="lighthouse"]:not([data-theme]),
+  :root:not([data-theme]) [data-swatch="lighthouse"] {
     color-scheme: dark;
 
     --surface: #182631;
@@ -380,7 +393,8 @@
 }
 
 /* Atardecer, claro: paneles casi blancos, luz de melocotón y naranja quemado; de noche, violeta. */
-:root[data-palette="sunset"] {
+:root[data-palette="sunset"],
+[data-swatch="sunset"] {
   color-scheme: light;
 
   --surface: #f5f4f2;
@@ -410,7 +424,8 @@
 }
 
 /* Atardecer, oscuro */
-:root[data-palette="sunset"][data-theme="dark"] {
+:root[data-palette="sunset"][data-theme="dark"],
+:root[data-theme="dark"] [data-swatch="sunset"] {
   color-scheme: dark;
 
   --surface: #292331;
@@ -440,7 +455,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-palette="sunset"]:not([data-theme]) {
+  :root[data-palette="sunset"]:not([data-theme]),
+  :root:not([data-theme]) [data-swatch="sunset"] {
     color-scheme: dark;
 
     --surface: #292331;
@@ -470,19 +486,15 @@
   }
 }
 
-/* Letras: las de Jardín valen también para Girasol, Faro y Atardecer (se cargan en app/[lang]/layout.tsx). */
+/* Letras: las mismas en los cinco estilos (se cargan en app/[lang]/layout.tsx; la landing pone las suyas). */
 :root {
-  --ui-font: var(--font-sofia), system-ui, sans-serif;
-  --display-font: var(--font-sofia-condensed), "Arial Narrow", sans-serif;
-  --font-sheet-serif: var(--font-literata), Georgia, ui-serif, serif;
-  --font-sheet-sans: var(--font-sofia), system-ui, sans-serif;
-}
-
-:root[data-palette="neutral"] {
   --ui-font: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --display-font: var(--ui-font);
-  --font-sheet-serif: Georgia, "Times New Roman", ui-serif, serif;
-  --font-sheet-sans: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  /* Las cuatro letras de la hoja. */
+  --font-sheet-georgia: Georgia, "Times New Roman", ui-serif, serif;
+  --font-sheet-literata: var(--font-literata), Georgia, ui-serif, serif;
+  --font-sheet-geist: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sheet-system: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
 }
 
 /* Escala de tamaños: fija y en rem (no fluida). */
@@ -500,7 +512,7 @@
 }
 
 @theme inline {
-  /* Voces tipográficas: cada estilo define las suyas. */
+  /* Voces tipográficas. */
   --font-ui: var(--ui-font);
   --font-display: var(--display-font);
   --color-surface: var(--surface);
@@ -530,11 +542,13 @@
  * --font-sheet sigue la preferencia `sheetFont` (atributo data-sheet-font).
  */
 :root {
-  --font-sheet: var(--font-sheet-serif);
+  --font-sheet: var(--font-sheet-georgia);
   --sheet-measure: 65ch;
   --panel-width: 18rem;
   --entity-panel-width: 18rem;
   --sheet-size: 1.125rem;
+  /* Preferencia `sceneSeparator`: el editor la pone encima. */
+  --scene-separator: "* * *";
 }
 
 /* Preferencia `sheetFontSize`, en rem para respetar el zoom y el tamaño de letra del navegador. */
@@ -550,8 +564,17 @@
   --sheet-size: 1.5rem;
 }
 
+/* Preferencia `sheetFont`: `serif` es Georgia, la inicial, y `sans`, la del sistema. */
+[data-sheet-font="literata"] {
+  --font-sheet: var(--font-sheet-literata);
+}
+
+[data-sheet-font="geist"] {
+  --font-sheet: var(--font-sheet-geist);
+}
+
 [data-sheet-font="sans"] {
-  --font-sheet: var(--font-sheet-sans);
+  --font-sheet: var(--font-sheet-system);
 }
 
 @layer components {
@@ -568,7 +591,7 @@
     min-height: 1.7em;
   }
 
-  /* Separador de escena: * * * */
+  /* Separador de escena: `* * *` o el que haya elegido la persona. */
   .sheet-text hr {
     border: 0;
     /* El navegador recorta los hr y Tailwind les quita la altura. */
@@ -580,7 +603,27 @@
   }
 
   .sheet-text hr::after {
-    content: "* * *";
+    content: var(--scene-separator);
+    white-space: pre;
+  }
+
+  /* Entre dos escenas: el margen ya lo pone la columna. */
+  [data-scene-divider].sheet-text hr {
+    margin-block: 0;
+  }
+
+  /*
+   * No se duplica el separador escrito a mano al final de la escena anterior o al principio de la siguiente. El párrafo
+   * vacío que el editor deja junto a él (o delante) no cuenta. Es solo CSS: no hay que leer el texto al teclear.
+   */
+  [data-flow-scene]:has(.sheet-text > hr:last-child) + [data-scene-divider],
+  [data-flow-scene]:has(.sheet-text > hr + p:last-child:empty) + [data-scene-divider],
+  [data-flow-scene]:has(.sheet-text > hr + p:last-child > br.ProseMirror-trailingBreak:only-child) + [data-scene-divider],
+  [data-scene-divider]:has(+ [data-flow-scene] .sheet-text > hr:first-child),
+  /* Dos `:has` seguidos, que no se pueden anidar: el primer párrafo está vacío en el editor y le sigue el separador. */
+  [data-scene-divider]:has(+ [data-flow-scene] .sheet-text > p:first-child > br.ProseMirror-trailingBreak:only-child):has(+ [data-flow-scene] .sheet-text > p:first-child + hr),
+  [data-scene-divider]:has(+ [data-flow-scene] .sheet-text > p:first-child:empty + hr) {
+    visibility: hidden;
   }
 
   .sheet-text hr.ProseMirror-selectednode {
@@ -656,32 +699,6 @@
   html {
     scroll-padding-block: 4.5rem;
   }
-}
-
-/*
- * Títulos de Jardín, Girasol, Faro y Atardecer: condensada y mayúsculas, solo de presentación (el texto guardado no cambia). En Neutra
- * no hacen nada. Fuera de las capas: deben ganar a las utilidades de tamaño y peso del componente.
- */
-:root:not([data-palette="neutral"]) :is(.heading-display, .heading-headline, .heading-title) {
-  font-family: var(--display-font);
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
-:root:not([data-palette="neutral"]) .heading-display {
-  font-size: 3rem;
-  line-height: 1;
-}
-
-:root:not([data-palette="neutral"]) .heading-headline {
-  font-size: 1.5rem;
-  line-height: 1.1;
-}
-
-:root:not([data-palette="neutral"]) .heading-title {
-  font-size: 1.125rem;
-  line-height: 1.1;
-  letter-spacing: 0.02em;
 }
 
 /* Fuera de la capa: debe ganar a --duration-state, que está declarado sin capa. */

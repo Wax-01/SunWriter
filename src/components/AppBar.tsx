@@ -14,7 +14,7 @@ export function AppBar({ lang, dict }: { lang: Locale; dict: Dictionary }) {
           href={`/${lang}`}
           leave={dict.leave}
           aria-label={dict.nav.homeLabel}
-          className="heading-headline inline-flex min-h-10 items-center rounded-control text-lg font-semibold"
+          className="inline-flex min-h-10 items-center rounded-control text-lg font-semibold"
         >
           {dict.common.appName}
         </GuardedLink>

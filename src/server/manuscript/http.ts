@@ -1,8 +1,10 @@
 // Capa HTTP del manuscrito. Exige sesión completa en todas las rutas.
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { CHAPTER_NUMBERINGS, TITLE_ALIGNS } from "../../lib/editor/chapter-label";
 import type { CurrentSession } from "../auth/service";
 import { createHandlerFactory, errorResponse, HttpError, readBody } from "../http/common";
+import { SHEET_FONT_SIZES, SHEET_FONTS } from "../preferences/schemas";
 import { ManuscriptError, type ManuscriptErrorCode, type ManuscriptService } from "./service";
 
 const STATUS: Record<ManuscriptErrorCode, number> = {
@@ -14,9 +16,33 @@ const MAX_SCENE_BYTES = 2 * 1024 * 1024;
 
 const uuid = z.uuid();
 const nullableId = z.uuid().nullable().default(null);
+/** Para los PATCH con todo opcional: un cuerpo sin ningún campo conocido es un error, no un «no cambies nada». */
+const hasSomething = (body: object) => Object.values(body).some((v) => v !== undefined);
+const title = z.string().trim().max(200);
+const requiredTitle = z.string().trim().min(1, "El título es obligatorio").max(200);
+const description = z.string().trim().max(2000, "La descripción admite hasta 2000 caracteres");
 const schemas = {
-  projectTitle: z.object({ title: z.string().trim().min(1, "El título es obligatorio").max(200) }),
-  chapterTitle: z.object({ title: z.string().trim().max(200).default("") }),
+  projectTitle: z.object({ title: requiredTitle }),
+  projectPatch: z
+    .object({
+      title: requiredTitle.optional(),
+      chapterNumbering: z.enum(CHAPTER_NUMBERINGS).optional(),
+      askChapterDescription: z.boolean().optional(),
+      withoutScenes: z.boolean().optional(),
+      // null quita el formato.
+      titleFont: z.enum(SHEET_FONTS).nullable().optional(),
+      titleSize: z.enum(SHEET_FONT_SIZES).nullable().optional(),
+      titleAlign: z.enum(TITLE_ALIGNS).nullable().optional(),
+    })
+    .refine(hasSomething, "Indica al menos un campo del libro"),
+  chapterCreate: z.object({ title: title.default(""), description: description.default("") }),
+  chapterPatch: z
+    .object({
+      title: title.optional(),
+      description: description.optional(),
+      numbered: z.boolean().optional(),
+    })
+    .refine(hasSomething, "Indica al menos un campo del capítulo"),
   sceneCreate: z.object({ title: z.string().trim().max(200).default("") }),
   sceneMeta: z
     .object({ title: z.string().trim().max(200).optional(), synopsis: z.string().max(5000).optional() })
@@ -25,6 +51,10 @@ const schemas = {
   move: z.object({ afterId: nullableId, beforeId: nullableId }),
   restore: z.object({ baseVersion: z.number().int().positive() }),
 };
+
+/** Sin las claves ausentes, que no se cambian. null sí se envía: quita el formato. */
+const defined = <T extends object>(values: T) =>
+  Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) as Partial<T>;
 
 type Params<K extends string> = { params: Promise<Record<K, string>> };
 
@@ -60,8 +90,16 @@ export function createManuscriptHandlers(
       NextResponse.json(await service.getOutline(await userOf(req), await idFrom(ctx, "projectId"))), read),
     renameProject: handler(async (req, ctx: Params<"projectId">) => {
       const userId = await userOf(req);
-      const { title } = await readBody(req, schemas.projectTitle);
-      return NextResponse.json(await service.renameProject(userId, await idFrom(ctx, "projectId"), title));
+      const body = await readBody(req, schemas.projectPatch);
+      return NextResponse.json(await service.updateProject(userId, await idFrom(ctx, "projectId"), defined({
+        title: body.title,
+        chapter_numbering: body.chapterNumbering,
+        ask_chapter_description: body.askChapterDescription,
+        without_scenes: body.withoutScenes,
+        title_font: body.titleFont,
+        title_size: body.titleSize,
+        title_align: body.titleAlign,
+      })));
     }),
     deleteProject: handler(async (req, ctx: Params<"projectId">) => {
       await service.deleteProject(await userOf(req), await idFrom(ctx, "projectId"));
@@ -79,15 +117,20 @@ export function createManuscriptHandlers(
     // /api/projects/[projectId]/chapters
     createChapter: handler(async (req, ctx: Params<"projectId">) => {
       const userId = await userOf(req);
-      const { title } = await readBody(req, schemas.chapterTitle);
-      return NextResponse.json(await service.createChapter(userId, await idFrom(ctx, "projectId"), title), { status: 201 });
+      const { title, description } = await readBody(req, schemas.chapterCreate);
+      const projectId = await idFrom(ctx, "projectId");
+      return NextResponse.json(await service.createChapter(userId, projectId, title, description), { status: 201 });
     }),
 
     // /api/chapters/[chapterId]
     renameChapter: handler(async (req, ctx: Params<"chapterId">) => {
       const userId = await userOf(req);
-      const { title } = await readBody(req, schemas.chapterTitle);
-      return NextResponse.json(await service.renameChapter(userId, await idFrom(ctx, "chapterId"), title));
+      const body = await readBody(req, schemas.chapterPatch);
+      return NextResponse.json(await service.updateChapter(userId, await idFrom(ctx, "chapterId"), defined({
+        title: body.title,
+        description: body.description,
+        numbered: body.numbered,
+      })));
     }),
     deleteChapter: handler(async (req, ctx: Params<"chapterId">) =>
       NextResponse.json(await service.deleteChapter(await userOf(req), await idFrom(ctx, "chapterId")))),

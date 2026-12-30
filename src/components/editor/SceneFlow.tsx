@@ -4,9 +4,11 @@ import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type React
 import { fill } from "@/i18n/format";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import type { ApiError } from "@/i18n/auth-errors";
+import { ChapterName } from "../ChapterName";
+import { chapterLabels, chapterWords, spokenNumbering, type TitleAlign } from "@/lib/editor/chapter-label";
 import { caretFromPoint, type CaretAt } from "@/lib/editor/caret";
-import { pagesText, totalWords } from "@/lib/editor/pages";
-import { manuscriptApi, type DocNode, type Outline, type SceneMeta } from "@/lib/manuscript/client";
+import { pagesText, totalWords, type LiveCounts } from "@/lib/editor/pages";
+import { manuscriptApi, type DocNode, type Outline, type Project, type SceneMeta } from "@/lib/manuscript/client";
 import { Skeleton } from "../Skeleton";
 import { DocPreview } from "./DocPreview";
 import { useSaverState } from "./SaveStatus";
@@ -37,6 +39,29 @@ export function SceneSkeleton({ label }: { label: string }) {
   );
 }
 
+/** El formato que el libro da a los títulos de capítulo; sin elegir, como hasta ahora. */
+const TITLE_FONTS = {
+  serif: "var(--font-sheet-georgia)",
+  literata: "var(--font-sheet-literata)",
+  geist: "var(--font-sheet-geist)",
+  sans: "var(--font-sheet-system)",
+} as const;
+const TITLE_SIZES = { small: "text-base", normal: "text-lg", large: "text-xl", xlarge: "text-2xl" } as const;
+const TITLE_ALIGNS: Record<TitleAlign, string> = { left: "text-left", center: "text-center", right: "text-right" };
+
+function ChapterHeading({ book, name, spoken }: { book: Project; name: string; spoken: string }) {
+  const size = book.title_size ? TITLE_SIZES[book.title_size] : "text-lg";
+  const align = book.title_align ? TITLE_ALIGNS[book.title_align] : "";
+  return (
+    <h2
+      className={`${size} ${align} font-semibold break-words`}
+      style={book.title_font ? { fontFamily: TITLE_FONTS[book.title_font] } : undefined}
+    >
+      <ChapterName shown={name} spoken={spoken} />
+    </h2>
+  );
+}
+
 type Shared = {
   dict: Dictionary["editor"];
   explain: (error: ApiError) => string;
@@ -51,11 +76,13 @@ type FlowSceneProps = Shared & {
   open: boolean;
   /** El título no se ve; sigue para el lector de pantalla, y el botón aparece al recibir el foco. */
   hideTitle: boolean;
+  /** Sin escenas: en lugar de su título se ve el nombre del capítulo, y se lee además qué parte es. */
+  part: { visible: string; spoken: string } | null;
   /** La hoja (o su aviso) de la escena abierta; null mientras se carga. */
   children: ReactNode;
 };
 
-function FlowScene({ scene, known, open, hideTitle, children, dict, explain, onText, onEnter }: FlowSceneProps) {
+function FlowScene({ scene, known, open, hideTitle, part, children, dict, explain, onText, onEnter }: FlowSceneProps) {
   const root = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
@@ -93,7 +120,8 @@ function FlowScene({ scene, known, open, hideTitle, children, dict, explain, onT
     };
   }, [open, near, stale, error, scene.id, onText]);
 
-  const title = scene.title || dict.structure.untitledScene;
+  const title = part?.visible ?? (scene.title || dict.structure.untitledScene);
+  const spoken = part?.spoken ?? title;
   // Oculto, el título va superpuesto en el hueco que queda encima de la escena (24 px): al verlo con el foco, y al
   // perderlo, el texto no se mueve ni queda tapado.
   const headingClasses = `flex max-w-full items-center rounded-control text-left text-sm ${hideTitle ? "h-6 bg-sheet" : "min-h-9 break-words"}`;
@@ -140,7 +168,7 @@ function FlowScene({ scene, known, open, hideTitle, children, dict, explain, onT
 
   return (
     // `relative`: el título oculto se coloca respecto a su escena.
-    <section ref={root} data-flow-scene={scene.id} aria-label={title} className="relative flex scroll-mt-4 flex-col gap-1">
+    <section ref={root} data-flow-scene={scene.id} aria-label={spoken} className="relative flex scroll-mt-4 flex-col gap-1">
       <div className={`flex items-center gap-2 ${hideTitle ? "justify-end" : "justify-between"}`}>
         {/* Transparente y sin atrapar el ratón, pero en su sitio para el teclado y el lector de pantalla. */}
         <h3 className={hideTitle ? "pointer-events-none absolute bottom-full left-0 max-w-full opacity-0 focus-within:pointer-events-auto focus-within:opacity-100" : "min-w-0"}>
@@ -149,7 +177,7 @@ function FlowScene({ scene, known, open, hideTitle, children, dict, explain, onT
           ) : (
             <button
               type="button"
-              aria-label={fill(dict.sheet.writeIn, { title })}
+              aria-label={fill(dict.sheet.writeIn, { title: spoken })}
               onClick={() => onEnter(scene.id, "start")}
               className={`${headingClasses} text-text-muted underline-offset-4 hover:text-text hover:underline`}
             >
@@ -169,28 +197,63 @@ type SceneFlowProps = Shared & {
   openId: string | null;
   texts: Readonly<Record<string, SceneText>>;
   hideTitles: boolean;
-  /** Palabras en vivo de la escena abierta. */
-  liveWords: { sceneId: string; count: number } | null;
+  /** Entre escenas va solo un espacio, sin separador. */
+  spaceOnly: boolean;
+  /** Palabras en vivo de las escenas con texto sin guardar y de la abierta. */
+  liveWords: LiveCounts;
+  /** El libro se escribe sin escenas: el nombre de cada parte, por el id de su escena. null: con escenas. */
+  parts: ReadonlyMap<string, string> | null;
+  /** Sin escenas, se quiere escribir en un capítulo que todavía no tiene dónde. */
+  onStartChapter: (chapterId: string) => void;
   children: ReactNode;
 };
 
 // El libro seguido: todas las escenas en orden de lectura. Solo la abierta tiene editor y autoguardado en marcha; las
 // demás son texto, y pasan a ser la abierta al pulsar en ellas.
-export function SceneFlow({ outline, openId, texts, hideTitles, liveWords, children, ...shared }: SceneFlowProps) {
+export function SceneFlow({ outline, openId, texts, hideTitles, spaceOnly, liveWords, parts, onStartChapter, children, ...shared }: SceneFlowProps) {
   const t = shared.dict.structure;
+  const names = chapterLabels(outline.chapters, outline.project.chapter_numbering, chapterWords(t));
+  const spoken = chapterLabels(outline.chapters, spokenNumbering(outline.project.chapter_numbering), chapterWords(t));
   return outline.chapters.map((chapter) => (
-    <section key={chapter.id} aria-label={chapter.title || t.untitledChapter} className={`${paperClasses} flex flex-col gap-6`}>
+    <section
+      key={chapter.id}
+      data-flow-chapter={chapter.id}
+      aria-label={spoken.get(chapter.id)}
+      className={`${paperClasses} flex scroll-mt-4 flex-col gap-6`}
+    >
       <div>
-        <h2 className="heading-display text-lg font-semibold break-words">{chapter.title || t.untitledChapter}</h2>
+        <ChapterHeading book={outline.project} name={names.get(chapter.id)!} spoken={spoken.get(chapter.id)!} />
         {/* Sin `role="status"`: cambia al escribir y no se anuncia. */}
         <p className="text-sm text-text-muted">{pagesText(totalWords(chapter.scenes, liveWords), shared.dict.pages)}</p>
       </div>
-      {chapter.scenes.length === 0 && <p className="text-base text-text-muted">{t.emptyChapter}</p>}
+      {chapter.scenes.length === 0 && !parts && <p className="text-base text-text-muted">{t.emptyChapter}</p>}
+      {chapter.scenes.length === 0 && parts && (
+        <button
+          type="button"
+          aria-label={fill(shared.dict.sheet.writeIn, { title: spoken.get(chapter.id)! })}
+          onClick={() => onStartChapter(chapter.id)}
+          className={`${sceneBodyClasses} flex cursor-text items-start text-left`}
+        >
+          <span className="sheet-text text-text-muted">{shared.dict.sheet.placeholder}</span>
+        </button>
+      )}
       {chapter.scenes.map((scene, index) => (
         <Fragment key={scene.id}>
-          {/* Sin títulos, una raya corta separa las escenas. No es el «* * *» que escribe la persona. */}
-          {hideTitles && index > 0 && <div aria-hidden="true" data-scene-divider className="mx-auto w-16 border-t border-border" />}
-          <FlowScene {...shared} scene={scene} known={texts[scene.id]} open={scene.id === openId} hideTitle={hideTitles}>
+          {/* Sin títulos, entre escenas va el separador elegido, o su hueco: oculto ocupa lo mismo y nada se mueve.
+              Si una escena ya trae uno escrito a mano junto al borde, el CSS lo oculta (globals.css). */}
+          {(hideTitles || parts) && index > 0 && (
+            <div aria-hidden="true" data-scene-divider className={`sheet-text select-none ${spaceOnly ? "invisible" : ""}`}>
+              <hr />
+            </div>
+          )}
+          <FlowScene
+            {...shared}
+            scene={scene}
+            known={texts[scene.id]}
+            open={scene.id === openId}
+            hideTitle={hideTitles || parts !== null}
+            part={parts && { visible: spoken.get(chapter.id)!, spoken: parts.get(scene.id)! }}
+          >
             {scene.id === openId ? children : null}
           </FlowScene>
         </Fragment>

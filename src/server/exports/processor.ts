@@ -6,6 +6,8 @@ import { findUserById } from "../auth/repository";
 import { withUser, type WithUserOptions } from "../db/with-user";
 import { extractMentionIds } from "../manuscript/content";
 import { getProject, listChapters, listScenesWithContent } from "../manuscript/repository";
+import { getStored as getStoredPreferences } from "../preferences/repository";
+import { resolvePreferences } from "../preferences/schemas";
 import { buildBook, countElements, longestParagraph, type Book } from "./document";
 import { toDocx } from "./docx";
 import type { ExportFormat } from "./format";
@@ -61,15 +63,25 @@ export function createExportProcessor({ sql, convert = convertBook, ...options }
       const mentioned = [...new Set(scenes.flatMap((s) => extractMentionIds(s.content).ids))];
       const entities = mentioned.length === 0 ? [] : await tx<{ id: string; name: string }[]>`
         SELECT id, name FROM sunwriter.entities WHERE id = ANY(${mentioned}::uuid[])`;
-      return { project, chapters, scenes, entities };
+      const { sceneSeparator, spaceBetweenScenes } = resolvePreferences(await getStoredPreferences(tx));
+      return { project, chapters, scenes, entities, sceneSeparator, spaceBetweenScenes };
     }, { isolation: "repeatable read" });
     if (!data) return null;
     return buildBook({
       title: data.project.title,
       author,
       locale: job.locale,
-      chapters: data.chapters.map((c) => ({ title: c.title, scenes: data.scenes.filter((s) => s.chapter_id === c.id) })),
+      chapters: data.chapters.map((c) => ({
+        title: c.title,
+        numbered: c.numbered,
+        scenes: data.scenes.filter((s) => s.chapter_id === c.id),
+      })),
+      // Sin elegir todavía son arábigos, como en pantalla.
+      numbering: data.project.chapter_numbering,
+      titleFormat: { font: data.project.title_font, size: data.project.title_size, align: data.project.title_align },
       names: new Map(data.entities.map((e) => [e.id, e.name])),
+      separator: data.sceneSeparator,
+      spaceBetweenScenes: data.spaceBetweenScenes,
     });
   }
 

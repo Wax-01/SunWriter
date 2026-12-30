@@ -2,6 +2,8 @@
 // cada ficha. Todo recibe la transacción de withUser(): RLS filtra por dueño, así que no hay owner_id
 // en los WHERE y lo ajeno "no existe".
 import type { TransactionSql } from "postgres";
+import type { ChapterNumbering } from "../../lib/editor/chapter-label";
+import { CHAPTER_NUMBER } from "../manuscript/repository";
 import { docToText, extractMentionIds, mentionNames, type DocNode } from "../manuscript/content";
 
 type Tx = TransactionSql;
@@ -76,7 +78,7 @@ function orderByAppearance(doc: DocNode, rejected: Set<string>): string[] {
 }
 
 /**
- * Re-sincroniza todas las escenas de un libro desde su contenido (al meterlo o sacarlo de una saga).
+ * Re-sincroniza todas las escenas de un libro desde su contenido (al sacarlo de una saga).
  * Lee el contenido de cada escena: es poco frecuente y se documenta como límite en el ADR 0006.
  * Las escenas se leen con FOR KEY SHARE: la limpieza de la papelera o borrar el libro entretanto espera a que
  * termine (si no, el INSERT fallaría con 23514/23503 → 500). Borrar una escena o un capítulo ahora es un UPDATE de
@@ -114,6 +116,11 @@ const REWRITE_BATCH = 100;
 export async function rewriteSceneTexts(tx: Tx, entityId: string): Promise<void> {
   const ids = (await tx<{ scene_id: string }[]>`
     SELECT scene_id FROM sunwriter.scene_entities WHERE entity_id = ${entityId} ORDER BY scene_id`).map((r) => r.scene_id);
+  await rewriteTexts(tx, ids);
+}
+
+/** Pone en content_text de esas escenas (por id) los nombres actuales de las fichas que mencionan. */
+async function rewriteTexts(tx: Tx, ids: string[]): Promise<void> {
   for (let from = 0; from < ids.length; from += REWRITE_BATCH) {
     const scenes = await tx<{ id: string; content: DocNode; content_text: string }[]>`
       SELECT id, content, content_text FROM sunwriter.scenes
@@ -135,11 +142,51 @@ export async function rewriteSceneTexts(tx: Tx, entityId: string): Promise<void>
   }
 }
 
+// --- Al entrar un libro en una saga -------------------------------------------------------------
+
+/**
+ * Bloquea, por id, las escenas que el cambio puede tocar: las del libro y las de la saga que mencionan alguna de
+ * sus fichas (una mención pegada desde él, que pasa a ser válida). Va después de bloquear esas fichas y ANTES de
+ * actualizar el libro: fichas, escenas y libro, como el autoguardado.
+ */
+export async function lockScenesForJoin(tx: Tx, projectId: string, seriesId: string, entityIds: string[]): Promise<string[]> {
+  // Los ids de las menciones se sacan una vez por documento: buscar cada ficha en su texto costaba segundos.
+  return (await tx<{ id: string }[]>`
+    SELECT s.id FROM sunwriter.scenes s
+    WHERE s.project_id = ${projectId}
+       OR (s.project_id IN (SELECT id FROM sunwriter.projects WHERE series_id = ${seriesId})
+           AND lower(jsonb_path_query_array(s.content, '$.**?(@.type == "mention").attrs.id')::text)::jsonb
+               ?| ${entityIds}::text[])
+    ORDER BY s.id FOR NO KEY UPDATE`).map((r) => r.id);
+}
+
+/**
+ * Deja al día las apariciones y el texto de las escenas bloqueadas, y las apariciones de las que el libro haya
+ * ganado desde entonces. El texto de estas no se toca: ya se guarda con los nombres actuales, y bloquearlas ahora,
+ * con el libro tomado, se interbloquearía con su autoguardado. Los nombres no hace falta bloquearlos: quien renombra
+ * toma el cerrojo de estructura, que entrar en una saga tiene en exclusiva.
+ */
+export async function resyncAfterJoin(tx: Tx, projectId: string, lockedIds: string[]): Promise<void> {
+  const own = (await tx<{ id: string }[]>`
+    SELECT id FROM sunwriter.scenes WHERE project_id = ${projectId} FOR KEY SHARE`).map((r) => r.id);
+  const ids = [...new Set([...lockedIds, ...own])].sort();
+  for (let from = 0; from < ids.length; from += REWRITE_BATCH) {
+    const scenes = await tx<{ id: string; project_id: string; content: DocNode }[]>`
+      SELECT id, project_id, content FROM sunwriter.scenes
+      WHERE id = ANY(${ids.slice(from, from + REWRITE_BATCH)}::uuid[]) ORDER BY id`;
+    for (const scene of scenes) {
+      await syncSceneMentions(tx, scene.id, scene.project_id, extractMentionIds(scene.content).ids);
+    }
+  }
+  await rewriteTexts(tx, lockedIds);
+}
+
 // --- "¿En qué escenas aparece esta ficha?" ----------------------------------------------------
 
 export type AppearanceRow = {
-  book_id: string; book_title: string; scene_id: string; scene_title: string; synopsis: string;
+  book_id: string; book_title: string; without_scenes: boolean; scene_id: string; scene_title: string; synopsis: string;
   chapter_id: string; chapter_title: string;
+  chapter_number: number | null; chapter_numbering: ChapterNumbering | null;
   /** La escena la menciona (scene_entities). */
   mentioned: boolean;
   /** Texto normalizado, solo si contiene el nombre: el servicio decide si además está escrito a mano. */
@@ -155,8 +202,9 @@ export async function listEntityAppearances(
   tx: Tx, entity: { id: string; project_id: string | null; series_id: string | null }, namePattern: string | null,
 ): Promise<AppearanceRow[]> {
   return tx<AppearanceRow[]>`
-    SELECT p.id AS book_id, p.title AS book_title, s.id AS scene_id, s.title AS scene_title, s.synopsis,
+    SELECT p.id AS book_id, p.title AS book_title, p.without_scenes, s.id AS scene_id, s.title AS scene_title, s.synopsis,
            c.id AS chapter_id, c.title AS chapter_title, (se.scene_id IS NOT NULL) AS mentioned,
+           ${tx.unsafe(CHAPTER_NUMBER)} AS chapter_number, p.chapter_numbering,
            CASE WHEN s.search_text LIKE ${namePattern}::text THEN s.search_text END AS search_text
     FROM sunwriter.projects p
     JOIN sunwriter.live_scenes s ON s.project_id = p.id

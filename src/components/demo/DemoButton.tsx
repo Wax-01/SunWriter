@@ -9,7 +9,7 @@ import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill, formatWait } from "@/i18n/format";
 import { demoRequest } from "@/lib/auth/client";
 import { demoDestination } from "@/lib/demo/destination";
-import { pendingDemoText, rememberDemoIfFree, storedDemo } from "@/lib/demo/pending";
+import { pendingDemoText, rememberDemoIfFree, storedDemo, storedDemoSeparator } from "@/lib/demo/pending";
 import { manuscriptApi } from "@/lib/manuscript/client";
 import { Button } from "../Button";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -67,7 +67,7 @@ export function DemoButton({ lang, dict, errors, label }: DemoButtonProps) {
     if (reading.current) return;
     reading.current = true;
     const previous = storedDemo(storage);
-    const texts = previous ? await pendingDemoText(getDraftStore(), previous) : [];
+    const texts = previous ? await pendingDemoText(getDraftStore(), previous, storedDemoSeparator(storage, previous)) : [];
     reading.current = false;
     if (texts === null || texts.length > 0) {
       setAsking({ texts });

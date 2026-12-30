@@ -20,9 +20,13 @@ type TrashPanelProps = {
   onRestored: () => void;
   /** Pone la restauración en la fila de los cambios de estructura. false: no se pudo. */
   queueRestore: (restore: () => Promise<boolean>) => Promise<void>;
+  /** El nombre numerado de cada capítulo vivo, por id. */
+  chapterNames: ReadonlyMap<string, string>;
+  /** Una escena borrada se ve como el texto de su capítulo, y no se cuentan las que lleva un capítulo. */
+  withoutScenes: boolean;
 };
 
-export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, queueRestore }: TrashPanelProps) {
+export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, queueRestore, chapterNames, withoutScenes }: TrashPanelProps) {
   const [trash, setTrash] = useState<Trash | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** Escena cuyo capítulo también está borrado y se ofreció restaurar. */
@@ -87,7 +91,10 @@ export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, 
   }
 
   const until = (date: string) => fill(t.until, { date: dates.format(new Date(date)) });
+  // Un capítulo borrado no tiene número: solo su título.
   const chapterTitle = (title: string) => title || dict.structure.untitledChapter;
+  const chapterOf = (c: { id: string; title: string; deleted: boolean }) =>
+    (c.deleted ? undefined : chapterNames.get(c.id)) ?? chapterTitle(c.title);
   const sceneTitle = (title: string) => title || dict.structure.untitledScene;
   const empty = trash && trash.chapters.length === 0 && trash.scenes.length === 0;
 
@@ -111,7 +118,7 @@ export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, 
         <ArrowLeft aria-hidden="true" size={16} />
         {t.back}
       </button>
-      <h2 className="heading-title text-lg font-semibold">{dict.trash}</h2>
+      <h2 className="text-lg font-semibold">{dict.trash}</h2>
       <p className="text-sm text-text-muted">{t.body}</p>
       <div role="status" className="text-sm">
         {message && <p className="rounded-control border border-error bg-error-surface p-2">{message}</p>}
@@ -132,13 +139,19 @@ export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, 
       {trash && !empty && (
         <ul>
           {trash.chapters.map((c) =>
-            row(c.id, chapterTitle(c.title), [fill(t.included, { n: c.scenes.length }), until(c.restorableUntil)], () =>
-              restore(c.id, () => manuscriptApi.restoreChapter(c.id)),
+            row(
+              c.id,
+              chapterTitle(c.title),
+              [...(withoutScenes ? [] : [fill(t.included, { n: c.scenes.length })]), until(c.restorableUntil)],
+              () => restore(c.id, () => manuscriptApi.restoreChapter(c.id)),
             ),
           )}
           {trash.scenes.map((s) =>
-            row(s.id, sceneTitle(s.title), [fill(t.inChapter, { title: chapterTitle(s.chapter.title) }), until(s.restorableUntil)], () =>
-              restore(s.id, () => manuscriptApi.restoreScene(s.id), s.chapter.id),
+            row(
+              s.id,
+              withoutScenes ? fill(t.textOf, { title: chapterOf(s.chapter) }) : sceneTitle(s.title),
+              [...(withoutScenes ? [] : [fill(t.inChapter, { title: chapterOf(s.chapter) })]), until(s.restorableUntil)],
+              () => restore(s.id, () => manuscriptApi.restoreScene(s.id), s.chapter.id),
             ),
           )}
         </ul>

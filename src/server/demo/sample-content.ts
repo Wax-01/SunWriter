@@ -6,12 +6,18 @@ export type DemoLocale = (typeof DEMO_LOCALES)[number];
 
 export type DemoCharacter = { key: string; name: string; age: string; appearance: string; personality: string; origin: string };
 export type DemoPlace = { key: string; name: string; description: string };
+/** Un grupo propio: un campo y sus fichas, con el valor de ese campo. */
+export type DemoGroup = { name: string; field: string; cards: { key: string; name: string; value: string }[] };
+/** Un tipo de personaje: los campos que añade y, por clave, quiénes lo tienen con sus valores (en orden). */
+export type DemoType = { name: string; fields: string[]; members: Record<string, string[]> };
 export type DemoScene = { title: string; synopsis: string; paragraphs: string[] };
 
 export type DemoContent = {
   projectTitle: string;
   characters: DemoCharacter[];
   places: DemoPlace[];
+  group: DemoGroup;
+  types: DemoType[];
   chapters: { title: string; scenes: DemoScene[] }[];
 };
 
@@ -65,6 +71,17 @@ const es: DemoContent = {
       name: "Pizarra Grande",
       description: "El único sitio de la oficina que sobrevive al cambio de turno. Lo que no se anota aquí, se olvida.",
     },
+  ],
+  group: {
+    name: "Herramientas",
+    field: "Para qué sirve",
+    cards: [
+      { key: "prueba", name: "La prueba roja", value: "Falla antes del arreglo y pasa después. Si pasa sin arreglar nada, no prueba nada." },
+    ],
+  },
+  types: [
+    { name: "Protagonista", fields: ["Qué tiene que aprender"], members: { brujula: ["Que dar por terminado no es lo mismo que haber terminado."] } },
+    { name: "Secundario", fields: [], members: { tuerca: [], lupa: [] } },
   ],
   chapters: [
     {
@@ -184,6 +201,17 @@ const en: DemoContent = {
       name: "Big Whiteboard",
       description: "The only spot in the office that survives the change of shift. Whatever is not written here is forgotten.",
     },
+  ],
+  group: {
+    name: "Tools",
+    field: "What it is for",
+    cards: [
+      { key: "prueba", name: "The red test", value: "Fails before the fix and passes after it. If it passes with nothing fixed, it proves nothing." },
+    ],
+  },
+  types: [
+    { name: "Protagonist", fields: ["What has to be learned"], members: { brujula: ["That calling something done is not the same as finishing it."] } },
+    { name: "Supporting", fields: [], members: { tuerca: [], lupa: [] } },
   ],
   chapters: [
     {

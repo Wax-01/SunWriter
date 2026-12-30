@@ -3,11 +3,17 @@
 import { generateKeyBetween } from "fractional-indexing";
 import type { Sql, TransactionSql } from "postgres";
 import { withUser } from "../db/with-user";
+import { isNameClash } from "../entities/errors";
+import { lockProjectEntities, lockStructure, seriesHasEntities } from "../entities/repository";
+import {
+  copyGroups, createDefaultGroup, mergeBookIntoSeries, projectScope, seriesScope,
+} from "../entities/structure";
 import type { MoveTarget } from "../manuscript/service";
-import { resyncProjectMentions } from "../mentions/repository";
+import { lockScenesForJoin, resyncAfterJoin, resyncProjectMentions } from "../mentions/repository";
 import * as repo from "./repository";
 
-export type SeriesErrorCode = "not_found" | "invalid_move" | "stale_move" | "already_in_series";
+export type SeriesErrorCode =
+  | "not_found" | "invalid_move" | "stale_move" | "already_in_series" | "series_not_empty" | "duplicate_name";
 
 export class SeriesError extends Error {
   constructor(readonly code: SeriesErrorCode, message: string) {
@@ -50,10 +56,27 @@ export function createSeriesService({ sql }: { sql: Sql }) {
     return locked;
   }
 
+  /** Cambiar de saga cambia de dónde salen grupos y fichas: nada de ellos se escribe entretanto. */
+  const restructure = <T>(userId: string, fn: (tx: TransactionSql) => Promise<T>) =>
+    as(userId, async (tx) => {
+      await lockStructure(tx, "exclusive");
+      return fn(tx);
+    }).catch((err: unknown) => {
+      // Al unir o copiar grupos y tipos puede chocar un nombre que solo la BD considera repetido.
+      if (!isNameClash(err)) throw err;
+      throw new SeriesError("duplicate_name",
+        "Dos grupos o tipos tienen nombres que la base de datos considera iguales: renombra uno y vuelve a intentarlo.");
+    });
+
   return {
     listSeries: (userId: string) => as(userId, (tx) => repo.listSeries(tx)),
 
-    createSeries: (userId: string, name: string) => as(userId, (tx) => repo.insertSeries(tx, name)),
+    createSeries: (userId: string, name: string) =>
+      as(userId, async (tx) => {
+        const series = await repo.insertSeries(tx, name);
+        await createDefaultGroup(tx, seriesScope(series.id));
+        return series;
+      }),
 
     /** La saga con sus libros en orden. */
     getSeries: (userId: string, seriesId: string) =>
@@ -68,22 +91,36 @@ export function createSeriesService({ sql }: { sql: Sql }) {
         return seriesOrThrow(tx, seriesId);
       }),
 
-    /** Los libros no se borran: la FK les quita la saga y el trigger de la 0004, la posición. */
+    /**
+     * Solo una saga sin fichas. Los libros no se borran: se llevan una copia de los grupos, la FK les quita la
+     * saga y el trigger de la 0004, la posición.
+     */
     deleteSeries: (userId: string, seriesId: string) =>
-      as(userId, async (tx) => {
-        if (!(await repo.deleteSeries(tx, seriesId))) throw seriesNotFound();
+      restructure(userId, async (tx) => {
+        const id = await lockOrThrow(tx, seriesId);
+        if (await seriesHasEntities(tx, id)) {
+          throw new SeriesError("series_not_empty", "La saga tiene fichas: bórralas antes de borrar la saga.");
+        }
+        for (const book of await repo.listSeriesBooks(tx, id)) {
+          await copyGroups(tx, seriesScope(id), projectScope(book.id), { enforceLimits: false });
+        }
+        await repo.deleteSeries(tx, id);
       }),
 
     /** Agrega al final. Idempotente si ya está en esta saga (created: false). */
     addProject: (userId: string, seriesId: string, projectId: string) =>
       retryOnPositionClash(() =>
-        as(userId, async (tx) => {
+        restructure(userId, async (tx) => {
           const id = await lockOrThrow(tx, seriesId);
           const position = generateKeyBetween(await repo.lastSeriesPosition(tx, id), null);
+          // Orden de bloqueo del autoguardado: fichas, escenas y libro (este, en addToSeries).
+          const entityIds = await lockProjectEntities(tx, projectId);
+          const sceneIds = await lockScenesForJoin(tx, projectId, id, entityIds);
           const added = await repo.addToSeries(tx, projectId, id, position);
           if (added) {
             await repo.touchSeries(tx, id);
-            await resyncProjectMentions(tx, projectId); // las menciones a fichas de la saga entran en scene_entities
+            await mergeBookIntoSeries(tx, added.id, id);
+            await resyncAfterJoin(tx, added.id, sceneIds); // apariciones y texto, también en otros libros
             return { created: true, project: added };
           }
           const current = await repo.getMembership(tx, projectId);
@@ -93,10 +130,12 @@ export function createSeriesService({ sql }: { sql: Sql }) {
         }),
       ),
 
+    /** El libro se lleva una copia de los grupos; las fichas se quedan en la saga. */
     removeProject: (userId: string, seriesId: string, projectId: string) =>
-      as(userId, async (tx) => {
+      restructure(userId, async (tx) => {
         const id = await lockOrThrow(tx, seriesId);
         if (!(await repo.removeFromSeries(tx, projectId, id))) throw bookNotFound();
+        await copyGroups(tx, seriesScope(id), projectScope(projectId.toLowerCase()), { enforceLimits: false });
         await repo.touchSeries(tx, id);
         await resyncProjectMentions(tx, projectId); // quita las filas hacia fichas de la saga; el texto no se toca
       }),

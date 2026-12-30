@@ -7,9 +7,10 @@ import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { entityFieldErrors, translateEntityError } from "@/i18n/entity-errors";
 import { fill } from "@/i18n/format";
+import { appearanceCount } from "@/lib/entities/appearances";
 import { outcomeUnknown } from "@/lib/api/client";
-import { BASIC_FIELDS } from "@/lib/editor/entity-fields";
-import { entityEditApi, type Entity, type TemplateField } from "@/lib/entities/client";
+import { entityEditApi, type Entity, type Group } from "@/lib/entities/client";
+import { cardKind, fieldName, templateOf } from "@/lib/entities/groups";
 import {
   afterSave, differences, fieldValue, keepOrphan, orphanValues, rebase, saveDraft, setField, takeSaved,
   withRemovals, type Edits, type Removed,
@@ -21,8 +22,9 @@ import { keepFocus } from "../keep-focus";
 import { GuardedLink, useLeaveWarning } from "../leave-guard";
 import { TextArea } from "../TextArea";
 import { TextField } from "../TextField";
-import { Appearances, sceneCount, useAppearances } from "./Appearances";
+import { Appearances, useAppearances } from "./Appearances";
 import { ConflictCompare } from "./ConflictCompare";
+import { MoveCard } from "./MoveCard";
 import { OrphanValues } from "./OrphanValues";
 import { PageSkeleton } from "./PageSkeleton";
 
@@ -30,7 +32,8 @@ export type EntityDict = Pick<Dictionary, "entities" | "leave" | "errors"> & { s
 
 type Form = {
   entity: Entity;
-  template: TemplateField[];
+  /** Los grupos del libro (o de su saga): de ellos sale la plantilla de la ficha. */
+  groups: Group[];
   edits: Edits;
   removed: Removed;
   /** Hay que elegir entre lo escrito y lo guardado. */
@@ -39,6 +42,13 @@ type Form = {
 };
 
 type Props = { lang: Locale; projectId: string; entityId: string; dict: EntityDict };
+
+/** La plantilla de la ficha; null si su grupo no está en la lista. */
+function templateIn(groups: readonly Group[], entity: Entity) {
+  const group = groups.find((g) => g.id === entity.group_id);
+  return group ? templateOf(group, entity.type_id) : null;
+}
+const keysOf = (fields: readonly { key: string }[]) => new Set(fields.map((f) => f.key));
 
 export function EntityForm({ lang, projectId, entityId, dict }: Props) {
   const t = dict.entities;
@@ -51,6 +61,8 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
   const [message, setMessage] = useState<{ kind: "error" | "success" | "info"; text: string } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [ask, setAsk] = useState<"delete" | "useSaved" | null>(null);
+  const [moving, setMoving] = useState(false);
+  const [moveMessage, setMoveMessage] = useState<{ kind: "error" | "success" | "info"; text: string } | null>(null);
   const busy = useRef(false);
   const formElement = useRef<HTMLFormElement>(null);
   const appearances = useAppearances(entityId);
@@ -62,33 +74,36 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
     [form.edits, withRemovals(form.edits, form.removed)].some((edits) => Object.keys(rebase(form.entity, edits)).length > 0);
   useLeaveWarning(dirty);
 
-  // Se pide al mostrar la página y al volver a la pestaña: la ficha y la plantilla pudieron cambiar. Lo escrito se
+  // Se pide al mostrar la página y al volver a la pestaña: la ficha y los grupos pudieron cambiar. Lo escrito se
   // conserva; si entretanto la ficha cambió, hay que elegir.
   useEffect(() => {
     let late = false;
     async function load() {
-      const found = await entityEditApi.get(entityId);
-      const template = found.ok ? await entityEditApi.getTemplate(found.data.kind) : null;
+      const [found, listed] = await Promise.all([entityEditApi.get(entityId), entityEditApi.listGroups(projectId)]);
       if (late || busy.current) return;
       if (!found.ok && found.error.status === 404) {
         setForm((f) => f && { ...f, gone: true });
         return setLoadError(found.error);
       }
       if (!found.ok) return setLoadError(found.error);
-      if (!template?.ok) return setLoadError(template?.error ?? null);
-      setLoadError(null);
+      if (!listed.ok) return setLoadError(listed.error);
       const entity = found.data;
-      const fields = template.data.fields;
+      const groups = listed.data.groups;
+      const fields = templateIn(groups, entity);
+      // La ficha cambió de grupo entre las dos lecturas: se pide de nuevo al reintentar.
+      if (!fields) return setLoadError({ status: 0, code: "unknown" });
+      setLoadError(null);
       setForm((f) => {
-        if (!f) return { entity, template: fields, edits: {}, removed: new Set(), conflict: null, gone: false };
-        const keys = new Set(fields.map((field) => field.key));
+        if (!f) return { entity, groups, edits: {}, removed: new Set(), conflict: null, gone: false };
         const newer = entity.version > f.entity.version;
-        const current = newer ? entity : f.entity;
+        // Quitar un campo no cambia la versión de la ficha, pero sí lo que le sobra.
+        const current = newer ? entity : { ...f.entity, surplus: entity.surplus };
         const edits = newer ? rebase(entity, f.edits) : f.edits;
+        const keys = keysOf(templateIn(groups, current) ?? fields);
         // Sin nada que se pueda enviar no hay qué elegir, tampoco si el conflicto ya estaba abierto.
         const open = differences(current, withRemovals(edits, f.removed), keys).length > 0;
         const conflict = !open ? null : newer ? { unsure: false } : f.conflict;
-        return { ...f, entity: current, template: fields, edits, conflict };
+        return { ...f, entity: current, groups, edits, conflict };
       });
     }
     const onVisible = () => document.visibilityState === "visible" && void load();
@@ -98,11 +113,12 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
       late = true;
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [entityId, again]);
+  }, [entityId, projectId, again]);
 
   useLayoutEffect(
     () => () => {
       setMessage(null);
+      setMoveMessage(null);
       setAsk(null);
     },
     [],
@@ -128,17 +144,24 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
     );
   }
 
-  const { entity, template, edits, removed, conflict, gone } = form;
-  const templateKeys = new Set(template.map((f) => f.key));
+  const { entity, groups, edits, removed, conflict, gone } = form;
+  const template = templateIn(groups, entity) ?? [];
+  const templateKeys = keysOf(template);
   const toSave = withRemovals(edits, removed);
   const diffs = differences(entity, toSave, templateKeys);
   const orphans = orphanValues(entity, edits, removed, templateKeys);
-  const locked = saving || deleting;
+  const locked = saving || deleting || moving;
+
+  /** Cómo se llama un campo que la ficha ya no tiene; null si no se sabe. */
+  const surplusName = (key: string) => {
+    const found = entity.surplus.find((s) => s.key === key);
+    return found ? fieldName(found, t) : null;
+  };
 
   const label = (id: string) => {
     if (id === "name") return t.nameLabel;
-    if (Object.hasOwn(t.fields, id)) return t.fields[id as keyof typeof t.fields];
-    return template.find((f) => f.key === id)?.label ?? t.removedField;
+    const field = template.find((f) => f.key === id);
+    return (field ? fieldName(field, t) : surplusName(id)) ?? t.removedField;
   };
 
   function change(id: string, value: string) {
@@ -174,12 +197,12 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
     setSaving(true);
     const result = await saveDraft(entityEditApi, entity, toSave, templateKeys);
     // Un conflicto pudo venir con la plantilla ya cambiada: se pide antes de decidir qué se puede ofrecer.
-    let fields = template;
+    let latest = groups;
     if (result.kind === "conflict") {
-      const fresh = await entityEditApi.getTemplate(entity.kind);
-      if (fresh.ok) fields = fresh.data.fields;
+      const fresh = await entityEditApi.listGroups(projectId);
+      if (fresh.ok) latest = fresh.data.groups;
     }
-    const keys = new Set(fields.map((f) => f.key));
+    const keys = keysOf((result.kind === "conflict" ? templateIn(latest, result.entity) : null) ?? template);
     busy.current = false;
     setSaving(false);
     restoreFocus();
@@ -190,7 +213,7 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
       const next = afterSave(result.entity, edits, removed, result.kind === "saved");
       const left = differences(result.entity, withRemovals(next.edits, next.removed), keys);
       const open = result.kind === "conflict" && left.length > 0;
-      setForm((f) => f && { ...f, entity: result.entity, template: fields, ...next, conflict: open ? { unsure: result.unsure } : null });
+      setForm((f) => f && { ...f, entity: result.entity, groups: latest, ...next, conflict: open ? { unsure: result.unsure } : null });
       if (!open) {
         // Tras un conflicto sin nada que elegir puede no haberse guardado nada: entonces no se afirma.
         const pending = unsent(result.entity, next);
@@ -212,6 +235,32 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
       if (first) requestAnimationFrame(() => focusField(first));
       if (result.error.code === "invalid_extra") setAgain((n) => n + 1); // la plantilla pudo cambiar
     }
+  }
+
+  /** Cambiar de grupo o de tipo cambia los campos: se hace aparte y sin nada a medio escribir. */
+  async function move(groupId: string, typeId: string | null) {
+    if (locked || gone) return;
+    if (dirty) return setMoveMessage({ kind: "info", text: t.saveFirst });
+    setMoveMessage(null);
+    setMessage(null);
+    const restoreFocus = keepFocus();
+    busy.current = true;
+    setMoving(true);
+    const result = await entityEditApi.update(entity.id, {
+      baseVersion: entity.version,
+      ...(groupId !== entity.group_id && { groupId }),
+      typeId,
+    });
+    const fresh = result.ok ? await entityEditApi.listGroups(projectId) : null;
+    busy.current = false;
+    setMoving(false);
+    restoreFocus();
+    if (!result.ok) {
+      setMoveMessage({ kind: "error", text: translateEntityError(dict.errors, result.error) });
+      return setAgain((n) => n + 1); // la ficha, el grupo o el tipo pudieron cambiar
+    }
+    setForm((f) => f && { ...f, entity: result.data, groups: fresh?.ok ? fresh.data.groups : f.groups, edits: {}, removed: new Set(), conflict: null });
+    setMoveMessage({ kind: "success", text: t.moved });
   }
 
   function onSubmit(event: FormEvent) {
@@ -254,22 +303,21 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
     return multiline ? <TextArea key={id} {...props} /> : <TextField key={id} {...props} />;
   }
 
-  const count = appearances.state.phase === "ready" ? sceneCount(appearances.state.books) : null;
+  const found = appearances.state.phase === "ready" ? appearanceCount(appearances.state.books) : null;
   const countText =
-    count === null ? t.deleteCountUnknown
-    : count === 0 ? t.deleteCountNone
-    : count === 1 ? t.deleteCountOne
-    : fill(t.deleteCountOther, { n: count });
+    found === null ? t.deleteCountUnknown
+    : found.n === 0 ? t.deleteCountNone
+    : found.n === 1 ? { scenes: t.deleteCountOne, chapters: t.deleteCountChaptersOne, places: t.deleteCountPlacesOne }[found.unit]
+    : fill(
+        { scenes: t.deleteCountOther, chapters: t.deleteCountChaptersOther, places: t.deleteCountPlacesOther }[found.unit],
+        { n: found.n },
+      );
 
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-2">
-        <h1 className="heading-display text-xl font-semibold break-words">{entity.name}</h1>
-        <p className="text-sm text-text-muted">
-          {entity.kind === "character" ? t.character : t.place}
-          {" · "}
-          {entity.series_id ? t.fromSeries : t.fromBook}
-        </p>
+        <h1 className="text-xl font-semibold break-words">{entity.name}</h1>
+        <p className="text-sm break-words text-text-muted">{cardKind(entity, groups, t)}</p>
         {entity.series_id && <p className="rounded-control border border-border bg-surface p-3">{t.seriesNotice}</p>}
       </div>
 
@@ -293,17 +341,16 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
 
       <form ref={formElement} onSubmit={onSubmit} noValidate aria-label={entity.name} className="flex flex-col gap-4">
         {field("name", false, 200, t.nameLabel)}
-        {BASIC_FIELDS[entity.kind].map((id) => field(id, id !== "age", id === "age" ? 100 : 10_000, t.fields[id]))}
-        {template.map((f) => field(f.key, f.type === "long_text", 10_000, f.label))}
+        {template.map((f) => field(f.key, f.type === "long_text", 10_000, fieldName(f, t) ?? t.removedField))}
         <GuardedLink
-          href={`/${lang}/templates/${entity.kind}`}
+          href={`/${lang}/projects/${projectId}/groups/${entity.group_id}`}
           leave={dict.leave}
           className="inline-flex min-h-9 self-start items-center rounded-control font-medium text-accent underline underline-offset-4"
         >
-          {t.editTemplate}
+          {t.editFields}
         </GuardedLink>
         {!(conflict && diffs.length > 0) && (
-          <Button type="submit" loading={saving} loadingLabel={t.saving} disabled={gone || deleting} className="self-start">
+          <Button type="submit" loading={saving} loadingLabel={t.saving} disabled={gone || deleting || moving} className="self-start">
             {t.save}
           </Button>
         )}
@@ -313,12 +360,24 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
       {orphans.length > 0 && (
         <OrphanValues
           orphans={orphans}
+          nameOf={surplusName}
           disabled={locked}
           onRemove={(key) => markOrphan(key, true)}
           onKeep={(key) => markOrphan(key, false)}
           dict={t}
         />
       )}
+
+      <MoveCard
+        groups={groups}
+        groupId={entity.group_id}
+        typeId={entity.type_id}
+        busy={moving}
+        disabled={gone || saving || deleting}
+        message={moveMessage}
+        onMove={(groupId, typeId) => void move(groupId, typeId)}
+        dict={t}
+      />
 
       <Appearances
         lang={lang}
@@ -330,7 +389,7 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
         errors={dict.errors}
       />
 
-      <Button variant="secondary" onClick={() => setAsk("delete")} loading={deleting} loadingLabel={t.deleting} disabled={gone || saving} className="self-start">
+      <Button variant="secondary" onClick={() => setAsk("delete")} loading={deleting} loadingLabel={t.deleting} disabled={gone || saving || moving} className="self-start">
         {t.deleteCard}
       </Button>
 

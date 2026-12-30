@@ -50,7 +50,7 @@ Estado al 2026-12-24. La fuente de verdad es `docs/PLAN.md`; las decisiones téc
   - **Búsqueda por texto:** en el libro o en la saga, sin distinguir tildes ni mayúsculas.
   - **Exportación del libro:** a Word (DOCX) y PDF.
   - **Landing:** «Un día de escritura», en español e inglés, todavía sin ilustraciones.
-  - **Preferencias guardadas en la cuenta:** tema, paleta, letra y tamaño de la hoja, y paneles plegados. La paleta se elige entre Jardín (inicial), Girasol, Faro, Atardecer y Neutra.
+  - **Preferencias guardadas en la cuenta:** tema, paleta, letra y tamaño de la hoja, y paneles plegados. La paleta se elige entre Neutra (inicial), Jardín, Girasol, Faro y Atardecer.
 - **Hecho solo en el backend:**
   - sagas (carpetas de libros ordenados que comparten fichas);
   - historial de versiones de las escenas.
@@ -60,9 +60,9 @@ Estado al 2026-12-24. La fuente de verdad es `docs/PLAN.md`; las decisiones téc
   - las ilustraciones;
   - el despliegue.
 - **Idioma de la interfaz:** español e inglés desde el inicio.
-- **Personalizable por quien escribe:** la distribución de la ventana (paneles y su disposición) y la paleta de color. El tema inicial es **Jardín**, verde en claro y negro con resaltados verdes en oscuro; también se ofrecen **Girasol**, **Faro**, **Atardecer** y **Neutra**, cada uno en claro y oscuro. Los detalles se definen función a función.
+- **Personalizable por quien escribe:** la distribución de la ventana (paneles y su disposición) y la paleta de color. El tema inicial es **Neutra**; también se ofrecen **Jardín**, verde en claro y negro con resaltados verdes en oscuro, **Girasol**, **Faro** y **Atardecer**, cada uno en claro y oscuro. Los detalles se definen función a función.
 - **Restricciones técnicas:** Vercel en el plan gratuito y Supabase solo como base de datos Postgres. No hay recuperación de contraseña ni verificación de correo, porque requerirían enviar emails.
-- **Terminología:** proyecto (= libro), capítulo, escena, saga, ficha (personaje o lugar), plantilla, mención, escaleta.
+- **Terminología:** proyecto (= libro), capítulo, escena, saga, ficha (un personaje, un lugar u otro elemento del mundo, dentro de un grupo propio), plantilla, mención, escaleta.
 - **Sin decidir:** los campos y las relaciones de la ficha de lugar; los alias o apodos; si las sagas son de un nivel o anidadas; qué pasa con las fichas de saga al borrar la saga; cuántas versiones del historial conservar; el diseño completo de la escaleta.
 
 ## Brand Commitments
@@ -70,7 +70,7 @@ Estado al 2026-12-24. La fuente de verdad es `docs/PLAN.md`; las decisiones téc
 - Nombre: **SunWriter**.
 - **La escritura es arte.** La marca es artística y viva, no la de una herramienta de oficina. La landing puede ser muy expresiva; la app, viva pero al servicio del texto.
 - **Lo contrario de Scrivener:** nada de aspecto retro, y nada de muchas funciones que se ven igual de planas, sin jerarquía, y que no explican para qué sirven.
-- **Identidad (decidida el 2026-12-28):** el verde de las plantas, en la landing y en el estilo inicial de la app.
+- **Identidad (decidida el 2026-12-28):** el verde de las plantas, en la landing y en el estilo Jardín de la app.
 - **Dirección visual (decidida el 2026-12-24):** la inspiración de las ilustraciones y del estilo Girasol es la portada de *El idioma de los girasoles*, con naranjas de atardecer, amarillo claro y azul; de la contraportada vienen el mar pálido y el faro blanco y rojo. El ámbar no es color de acento. Los valores y las reglas están en `DESIGN.md`.
 - **El dibujo es parte del estilo:** tinta con color plano en las ilustraciones y los detalles pequeños de la app. La hoja y los controles quedan limpios.
 - **El marrón no va en el editor:** resulta demasiado fuerte para escribir. Queda como posibilidad para la landing.

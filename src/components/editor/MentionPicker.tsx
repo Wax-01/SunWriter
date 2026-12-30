@@ -5,10 +5,11 @@ import { createPortal } from "react-dom";
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill } from "@/i18n/format";
-import type { Entity, EntityKind } from "@/lib/entities/client";
+import type { Entity, Group } from "@/lib/entities/client";
+import { cardKind, groupName, type BuiltinNames } from "@/lib/entities/groups";
 import type { MentionState } from "@/lib/editor/mention-store";
 
-export type PickerOption = { type: "entity"; entity: Entity } | { type: "create"; kind: EntityKind; name: string };
+export type PickerOption = { type: "entity"; entity: Entity } | { type: "create"; group: Group; name: string };
 
 export const optionId = (listId: string, index: number) => `${listId}-${index}`;
 
@@ -24,13 +25,15 @@ type Props = {
   /** El texto: pulsar en él no cuenta como pulsar fuera. */
   editorElement: HTMLElement;
   dict: Dictionary["editor"]["mentions"];
+  groups: readonly Group[];
+  names: BuiltinNames;
   onActive: (index: number) => void;
   onPick: (option: PickerOption) => void;
   onOutside: () => void;
 };
 
 // La lista del `@`. El foco se queda en el texto: la opción elegida se anuncia con `aria-activedescendant`.
-export function MentionPicker({ listId, options, active, status, creating, error, anchor, editorElement, dict, onActive, onPick, onOutside }: Props) {
+export function MentionPicker({ listId, options, active, status, creating, error, anchor, editorElement, dict, groups, names, onActive, onPick, onOutside }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const results = options.filter((option) => option.type === "entity").length;
 
@@ -88,7 +91,7 @@ export function MentionPicker({ listId, options, active, status, creating, error
       <div role="listbox" id={listId} aria-label={dict.list} aria-busy={creating}>
         {options.map((option, index) => (
           <div
-            key={option.type === "entity" ? option.entity.id : option.kind}
+            key={option.type === "entity" ? option.entity.id : option.group.id}
             id={optionId(listId, index)}
             role="option"
             aria-selected={index === active}
@@ -100,14 +103,11 @@ export function MentionPicker({ listId, options, active, status, creating, error
             {option.type === "entity" ? (
               <>
                 <span className="min-w-0 break-words">{option.entity.name}</span>
-                <span className="shrink-0 text-text-muted">
-                  {option.entity.kind === "character" ? dict.character : dict.place}
-                  {option.entity.source === "series" && ` · ${dict.fromSeries}`}
-                </span>
+                <span className="max-w-1/2 shrink-0 break-words text-text-muted">{cardKind(option.entity, groups, names)}</span>
               </>
             ) : (
               <span className="min-w-0 font-medium break-words">
-                {fill(option.kind === "character" ? dict.createCharacter : dict.createPlace, { name: option.name })}
+                {fill(dict.create, { name: option.name, group: groupName(option.group, names) })}
               </span>
             )}
           </div>

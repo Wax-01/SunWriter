@@ -2,12 +2,27 @@
 // withUser(): RLS ya filtra por dueño, así que aquí no aparece owner_id en ningún WHERE, y una fila
 // ajena simplemente "no existe" (se responde 404, sin revelar que existe).
 import type { TransactionSql } from "postgres";
+import type { ChapterNumbering, TitleAlign } from "../../lib/editor/chapter-label";
+import type { Preferences } from "../preferences/schemas";
 import type { DocNode } from "./content";
 
 type Tx = TransactionSql;
 
-export type ProjectRow = { id: string; title: string; series_id: string | null; created_at: Date; updated_at: Date };
-export type ChapterRow = { id: string; project_id: string; title: string; position: string };
+/** Formato de los títulos de capítulo del libro; null es «como hasta ahora». */
+export type TitleStyle = {
+  title_font: Preferences["sheetFont"] | null; title_size: Preferences["sheetFontSize"] | null; title_align: TitleAlign | null;
+};
+export type ProjectRow = TitleStyle & {
+  id: string; title: string; series_id: string | null; chapter_numbering: ChapterNumbering | null;
+  ask_chapter_description: boolean; without_scenes: boolean; created_at: Date; updated_at: Date;
+};
+export type ChapterRow = {
+  id: string; project_id: string; title: string; description: string; numbered: boolean; position: string;
+};
+export type ProjectPatch = Partial<TitleStyle> & {
+  title?: string; chapter_numbering?: ChapterNumbering; ask_chapter_description?: boolean; without_scenes?: boolean;
+};
+export type ChapterPatch = { title?: string; description?: string; numbered?: boolean };
 export type SceneMetaRow = {
   id: string; project_id: string; chapter_id: string; title: string; synopsis: string;
   position: string; version: number; word_count: number; updated_at: Date;
@@ -23,8 +38,21 @@ export type DeletedSceneRow = {
 export type NeighborRow = { id: string; parent_id: string; position: string; deleted: boolean };
 
 // Palabras del texto plano derivado; en SQL para no traer el contenido completo solo para contar.
-const WORD_COUNT = `CASE WHEN btrim(s.content_text) = '' THEN 0
-  ELSE cardinality(regexp_split_to_array(btrim(s.content_text), '\\s+')) END`;
+// La misma regla que `countWords`: solo cuenta lo que tenga alguna letra o cifra. Estos cinco espacios separan
+// palabras en JavaScript y no en Postgres (el primero es habitual al pegar de Word): se cambian antes por un espacio.
+const WORD_COUNT = `regexp_count(translate(s.content_text, E'\\u00A0\\u1680\\u2007\\u202F\\uFEFF', '     '), '\\S*[[:alnum:]]\\S*')`;
+
+const PROJECT_COLUMNS =
+  "id, title, series_id, chapter_numbering, ask_chapter_description, without_scenes, title_font, title_size, title_align, created_at, updated_at";
+const CHAPTER_COLUMNS = "id, project_id, title, description, numbered, position";
+
+/**
+ * El número del capítulo `c` entre los vivos de su libro (null si está «sin número»): sale del orden, no se guarda.
+ * Se usa como columna en una consulta que ya tenga `live_chapters c`.
+ */
+export const CHAPTER_NUMBER = `CASE WHEN c.numbered THEN (
+  SELECT count(*)::int FROM sunwriter.live_chapters n
+  WHERE n.project_id = c.project_id AND n.numbered AND n.position <= c.position) END`;
 
 // JSONB: se envía con tx.json(). Ojo: JSON.stringify(doc) + ::jsonb en postgres.js v4 guarda un
 // *string* JSON (no el objeto); lo detectaron las pruebas de integración.
@@ -38,26 +66,27 @@ const json = (tx: Tx, doc: DocNode) => tx.json(doc as unknown as Parameters<Tx["
 
 export async function listProjects(tx: Tx): Promise<ProjectRow[]> {
   return tx<ProjectRow[]>`
-    SELECT id, title, series_id, created_at, updated_at FROM sunwriter.projects ORDER BY updated_at DESC`;
+    SELECT ${tx.unsafe(PROJECT_COLUMNS)} FROM sunwriter.projects ORDER BY updated_at DESC`;
 }
 
 export async function getProject(tx: Tx, id: string): Promise<ProjectRow | null> {
   const [row] = await tx<ProjectRow[]>`
-    SELECT id, title, series_id, created_at, updated_at FROM sunwriter.projects WHERE id = ${id}`;
+    SELECT ${tx.unsafe(PROJECT_COLUMNS)} FROM sunwriter.projects WHERE id = ${id}`;
   return row ?? null;
 }
 
 export async function insertProject(tx: Tx, title: string): Promise<ProjectRow> {
   const [row] = await tx<ProjectRow[]>`
     INSERT INTO sunwriter.projects (title) VALUES (${title})
-    RETURNING id, title, series_id, created_at, updated_at`;
+    RETURNING ${tx.unsafe(PROJECT_COLUMNS)}`;
   return row;
 }
 
-export async function updateProject(tx: Tx, id: string, title: string): Promise<ProjectRow | null> {
+/** Solo cambia lo que viene en `patch`, que trae al menos un campo. */
+export async function updateProject(tx: Tx, id: string, patch: ProjectPatch): Promise<ProjectRow | null> {
   const [row] = await tx<ProjectRow[]>`
-    UPDATE sunwriter.projects SET title = ${title} WHERE id = ${id}
-    RETURNING id, title, series_id, created_at, updated_at`;
+    UPDATE sunwriter.projects SET ${tx(patch)} WHERE id = ${id}
+    RETURNING ${tx.unsafe(PROJECT_COLUMNS)}`;
   return row ?? null;
 }
 
@@ -74,13 +103,13 @@ export async function touchProject(tx: Tx, id: string): Promise<void> {
 
 export async function listChapters(tx: Tx, projectId: string): Promise<ChapterRow[]> {
   return tx<ChapterRow[]>`
-    SELECT id, project_id, title, position FROM sunwriter.live_chapters
+    SELECT ${tx.unsafe(CHAPTER_COLUMNS)} FROM sunwriter.live_chapters
     WHERE project_id = ${projectId} ORDER BY position`;
 }
 
 export async function getChapter(tx: Tx, id: string): Promise<ChapterRow | null> {
   const [row] = await tx<ChapterRow[]>`
-    SELECT id, project_id, title, position FROM sunwriter.live_chapters WHERE id = ${id}`;
+    SELECT ${tx.unsafe(CHAPTER_COLUMNS)} FROM sunwriter.live_chapters WHERE id = ${id}`;
   return row ?? null;
 }
 
@@ -95,7 +124,7 @@ export async function lockProject(tx: Tx, id: string): Promise<boolean> {
 
 export async function lockChapter(tx: Tx, id: string): Promise<ChapterRow | null> {
   const [row] = await tx<ChapterRow[]>`
-    SELECT id, project_id, title, position FROM sunwriter.live_chapters WHERE id = ${id} FOR NO KEY UPDATE`;
+    SELECT ${tx.unsafe(CHAPTER_COLUMNS)} FROM sunwriter.live_chapters WHERE id = ${id} FOR NO KEY UPDATE`;
   return row ?? null;
 }
 
@@ -128,16 +157,20 @@ export async function lastChapterPosition(tx: Tx, projectId: string): Promise<st
   return row?.position ?? null;
 }
 
-export async function insertChapter(tx: Tx, c: { projectId: string; title: string; position: string }): Promise<ChapterRow> {
+export async function insertChapter(
+  tx: Tx, c: { projectId: string; title: string; description: string; position: string },
+): Promise<ChapterRow> {
   const [row] = await tx<ChapterRow[]>`
-    INSERT INTO sunwriter.chapters (project_id, title, position) VALUES (${c.projectId}, ${c.title}, ${c.position})
-    RETURNING id, project_id, title, position`;
+    INSERT INTO sunwriter.chapters (project_id, title, description, position)
+    VALUES (${c.projectId}, ${c.title}, ${c.description}, ${c.position})
+    RETURNING ${tx.unsafe(CHAPTER_COLUMNS)}`;
   return row;
 }
 
-export async function updateChapter(tx: Tx, id: string, title: string): Promise<ChapterRow | null> {
+/** Solo cambia lo que viene en `patch`, que trae al menos un campo. */
+export async function updateChapter(tx: Tx, id: string, patch: ChapterPatch): Promise<ChapterRow | null> {
   const [row] = await tx<ChapterRow[]>`
-    UPDATE sunwriter.live_chapters SET title = ${title} WHERE id = ${id} RETURNING id, project_id, title, position`;
+    UPDATE sunwriter.live_chapters SET ${tx(patch)} WHERE id = ${id} RETURNING ${tx.unsafe(CHAPTER_COLUMNS)}`;
   return row ?? null;
 }
 
@@ -272,6 +305,27 @@ export async function markChapterScenesDeleted(tx: Tx, chapterId: string): Promi
   return rows.toSorted((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0)).map((r) => r.id);
 }
 
+/**
+ * Al volver a «con escenas»: la escena sin título que es la única viva de un capítulo con título propio toma ese
+ * título (ADR 0023). No cambia su fecha, contenido ni versión. Llamar ANTES de bloquear el libro: bloquea las
+ * escenas por id, el mismo orden (escena y luego libro) que el autoguardado.
+ */
+export async function lockUntitledScenes(tx: Tx, projectId: string): Promise<void> {
+  await tx`
+    SELECT 1 FROM sunwriter.live_scenes WHERE project_id = ${projectId} AND title = '' ORDER BY id FOR NO KEY UPDATE`;
+}
+
+export async function titleLoneScenes(tx: Tx, projectId: string): Promise<void> {
+  // Local a la transacción: el disparador scenes_touch no cambia updated_at mientras esté activo (migración 0013).
+  await tx`SELECT set_config('app.keep_scene_dates', 'on', true)`;
+  await tx`
+    UPDATE sunwriter.live_scenes s SET title = c.title
+    FROM sunwriter.live_chapters c
+    WHERE c.id = s.chapter_id AND s.project_id = ${projectId} AND s.title = '' AND c.title <> ''
+      AND NOT EXISTS (SELECT 1 FROM sunwriter.live_scenes o WHERE o.chapter_id = s.chapter_id AND o.id <> s.id)`;
+  await tx`SELECT set_config('app.keep_scene_dates', 'off', true)`;
+}
+
 // --- Historial de versiones -------------------------------------------------------------
 
 /**
@@ -324,7 +378,7 @@ const WITHIN_WINDOW = (tx: Tx, seconds: number, column = "deleted_at") =>
 /** Capítulo borrado que sigue dentro del plazo (null si no existe, es ajeno, está vivo o ya venció). */
 export async function getDeletedChapter(tx: Tx, id: string, windowSeconds: number): Promise<DeletedChapterRow | null> {
   const [row] = await tx<DeletedChapterRow[]>`
-    SELECT id, project_id, title, position, deleted_at FROM sunwriter.chapters
+    SELECT ${tx.unsafe(CHAPTER_COLUMNS)}, deleted_at FROM sunwriter.chapters
     WHERE id = ${id} AND ${WITHIN_WINDOW(tx, windowSeconds)}`;
   return row ?? null;
 }

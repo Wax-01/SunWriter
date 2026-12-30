@@ -40,7 +40,7 @@ Cada momento empieza con un separador como el de un libro y el icono de su hora:
 
 - **Momento central:** el paso del atardecer a la noche, cuando se enciende el faro y vuelve a aparecer «Crear cuenta».
 - **Ilustración:** acuarela con tinta, original. Las cuatro escenas comparten horizonte, trazo y grano para leerse como un mismo lugar.
-- **Letras:** títulos en Sofia Sans Extra Condensed en mayúsculas y texto en Sofia Sans, como la app.
+- **Letras:** títulos en Sofia Sans Extra Condensed en mayúsculas y texto en Sofia Sans.
 - **Color:** el verde manda en los títulos, los botones y los enlaces; el fondo va del blanco al negro. En claro, texto `#13231a`, secundario `#34483b` y verde `#187a3c` (`#156d35` en el atardecer). En la noche y con el tema oscuro, texto `#f0f5ef` y verde `#7fd46b`, con títulos `#7ddb6a`. Unos títulos van en verde y otros en el color del texto, para que el verde destaque. `landing.test.ts` comprueba el contraste.
 - **Ilustraciones y verde:** las cuatro escenas se propusieron con los colores de Girasol; hay que revisarlas con esta identidad antes de encargarlas.
 - **La madera no se usa** como paleta (propuesta): los cuatro momentos ya cubren el color. Puede aparecer en la mesa de la ilustración de la tarde.

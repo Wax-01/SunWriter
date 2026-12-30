@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createMemoryDraftStore, type Draft } from "../editor/drafts";
-import { draftText, forgetDemo, pendingDemoText, rememberDemo, rememberDemoIfFree, storedDemo } from "./pending";
+import {
+  draftText, forgetDemo, pendingDemoText, rememberDemo, rememberDemoIfFree, rememberDemoSeparator, storedDemo,
+  storedDemoSeparator,
+} from "./pending";
 
 const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
 
@@ -76,11 +79,33 @@ describe("la demo recordada", () => {
     expect(storedDemo(storage)).toBe("b");
   });
 
+  it("recuerda su separador, lo usa en el texto y lo olvida con ella", async () => {
+    const storage = memoryStorage();
+    rememberDemo(storage, "a");
+    expect(storedDemoSeparator(storage, "a")).toBe("* * *");
+    rememberDemoSeparator(storage, "a", "~");
+    expect(storedDemoSeparator(storage, "a")).toBe("~");
+
+    const drafts = createMemoryDraftStore();
+    await drafts.put({ ...draft("a", "s", "", 1), content: { type: "doc", content: [paragraph("uno"), { type: "horizontalRule" }] } });
+    expect(await pendingDemoText(drafts, "a", storedDemoSeparator(storage, "a"))).toEqual(["uno\n\n~"]);
+
+    forgetDemo(storage, "a");
+    expect(storedDemoSeparator(storage, "a")).toBe("* * *");
+    // Al recordar otra demo, el de la anterior se borra.
+    rememberDemo(storage, "a");
+    rememberDemoSeparator(storage, "a", "~");
+    rememberDemo(storage, "b");
+    expect(storedDemoSeparator(storage, "a")).toBe("* * *");
+  });
+
   it("sin almacenamiento no falla", () => {
     const broken = () => {
       throw new Error("bloqueado");
     };
     rememberDemo(broken, "a");
+    rememberDemoSeparator(broken, "a", "~");
+    expect(storedDemoSeparator(broken, "a")).toBe("* * *");
     forgetDemo(broken, "a");
     expect(storedDemo(broken)).toBeNull();
   });

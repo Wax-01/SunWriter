@@ -2,19 +2,31 @@
 import path from "node:path";
 import pdfmake from "pdfmake";
 import type { Content, TDocumentDefinitions } from "pdfmake/interfaces";
-import type { Block, Book, Run } from "./document";
-import { LAYOUT, SCENE_SEPARATOR } from "./format";
+import { fontFile, fontSupports, FONTS_ROOT, type TitleFontKey } from "./fonts";
+import { pdfSupports } from "../../lib/exports/pdf-glyphs";
+import type { Block, Book, Run, TitleFormat } from "./document";
+import { LAYOUT, SCENE_SEPARATOR, TITLE_SIZES } from "./format";
 
 // next.config.ts incluye esta carpeta en la salida del build (outputFileTracingIncludes).
 const FONT_DIR = path.join(process.cwd(), "assets", "fonts", "liberation-serif");
 const font = (variant: string) => path.join(FONT_DIR, `LiberationSerif-${variant}.ttf`);
 
+/** Las letras de los títulos solo traen la redonda: es lo único que se les pide. */
+const titleFamily = (key: TitleFontKey) => {
+  const file = fontFile(key);
+  return { normal: file, bold: file, italics: file, bolditalics: file };
+};
+
 pdfmake.setFonts({
   Serif: { normal: font("Regular"), bold: font("Bold"), italics: font("Italic"), bolditalics: font("BoldItalic") },
+  serif: titleFamily("serif"),
+  literata: titleFamily("literata"),
+  geist: titleFamily("geist"),
+  sans: titleFamily("sans"),
 });
 // El documento no pide nada de fuera: ni URLs ni más archivos que las fuentes.
 pdfmake.setUrlAccessPolicy(() => false);
-pdfmake.setLocalAccessPolicy((file) => path.resolve(file).startsWith(FONT_DIR + path.sep));
+pdfmake.setLocalAccessPolicy((file) => path.resolve(file).startsWith(FONTS_ROOT + path.sep));
 
 // Una secuencia sin espacios más ancha que la línea es un problema en pdfmake: la parte midiendo todo lo que queda,
 // línea tras línea, y pdfkit guarda cada medición (con unas 20 000 letras seguidas se agotan 2 GB); y si la forman
@@ -59,8 +71,8 @@ export function splitUnbroken(runs: Run[]): Piece[] {
   return out;
 }
 
-function blockContent(block: Block): Content {
-  if (block.type === "separator") return { text: SCENE_SEPARATOR, alignment: "center" };
+function blockContent(block: Block, separator: string): Content {
+  if (block.type === "separator") return { text: separator, alignment: "center" };
   const runs = block.runs.filter((r) => r.text);
   // Un párrafo sin texto no ocuparía ninguna línea.
   if (runs.length === 0) return { text: "\u00a0" };
@@ -72,12 +84,27 @@ function blockContent(block: Block): Content {
   };
 }
 
+/** El título del capítulo. Si a la letra elegida le falta algún símbolo, va en Liberation Serif. */
+function headingContent(heading: string, { font: chosen, size, align }: TitleFormat): Content {
+  return {
+    text: heading,
+    alignment: align ?? "center",
+    margin: [0, 0, 0, 24],
+    pageBreak: "before",
+    ...(chosen && fontSupports(chosen, heading) ? { font: chosen } : {}),
+    ...(size ? { fontSize: TITLE_SIZES[size] } : {}),
+  };
+}
+
 export function toPdf(book: Book): Promise<Buffer> {
   const content: Content[] = [{ text: book.title, alignment: "center", margin: [0, LAYOUT.coverOffset, 0, 0] }];
   if (book.author) content.push({ text: book.author, alignment: "center" });
+  const separator = pdfSupports(book.separator) ? book.separator : SCENE_SEPARATOR;
   for (const chapter of book.chapters) {
-    content.push({ text: chapter.heading, alignment: "center", margin: [0, 0, 0, 24], pageBreak: "before" });
-    for (const block of chapter.blocks) content.push(blockContent(block));
+    const blocks = chapter.blocks.map((block) => blockContent(block, separator));
+    if (chapter.heading) content.push(headingContent(chapter.heading, book.titleFormat), ...blocks);
+    // Sin título: el salto de página lo lleva lo primero que haya.
+    else content.push({ stack: blocks.length > 0 ? blocks : [{ text: "\u00a0" }], pageBreak: "before" });
   }
 
   const definition: TDocumentDefinitions = {

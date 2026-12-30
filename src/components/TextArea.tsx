@@ -4,6 +4,7 @@ import { WarningCircle } from "@phosphor-icons/react/ssr";
 export type TextAreaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id" | "name" | "aria-invalid" | "aria-describedby"> & {
   name: string;
   label: string;
+  hint?: string;
   error?: string;
 };
 
@@ -15,20 +16,27 @@ const classes =
   "read-only:bg-disabled-surface disabled:cursor-not-allowed disabled:border-transparent disabled:bg-disabled-surface disabled:text-disabled-text " +
   "aria-invalid:border-error aria-invalid:border-2";
 
-export function TextArea({ name, label, error, className, ...rest }: TextAreaProps) {
+export function TextArea({ name, label, hint, error, className, ...rest }: TextAreaProps) {
   // Ids por instancia: Next conserva ocultas las páginas anteriores.
   const id = useId();
+  const hintId = hint ? `${id}-hint` : undefined;
   const errorId = error ? `${id}-error` : undefined;
+  const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-base font-medium break-words">
         {label}
       </label>
+      {hint && (
+        <p id={hintId} className="text-sm text-text-muted">
+          {hint}
+        </p>
+      )}
       <textarea
         id={id}
         name={name}
         aria-invalid={error ? true : undefined}
-        aria-describedby={errorId}
+        aria-describedby={describedBy}
         className={`${classes} ${className ?? ""}`}
         {...rest}
       />

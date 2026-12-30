@@ -12,9 +12,16 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { ArrowDown, ArrowUp, DotsSixVertical, DotsThree, PencilSimple, Plus, Trash } from "@phosphor-icons/react/ssr";
+import {
+  ArrowDown, ArrowsInLineVertical, ArrowsOutLineVertical, ArrowUp, CaretDown, CaretRight, DotsSixVertical, DotsThree, Eye,
+  EyeSlash, Note, NotePencil, PencilSimple, Plus, TextT, Trash,
+} from "@phosphor-icons/react/ssr";
+import type { Icon as IconType } from "@phosphor-icons/react";
 import { fill } from "@/i18n/format";
-import { pagesText, totalWords } from "@/lib/editor/pages";
+import { ChapterName } from "../ChapterName";
+import { chapterLabels, chapterWords, spokenNumbering } from "@/lib/editor/chapter-label";
+import { pagesText, totalWords, type LiveCounts } from "@/lib/editor/pages";
+import { toggle, type PanelView } from "@/lib/editor/panel-view";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import type { Outline, OutlineChapter, SceneMeta } from "@/lib/manuscript/client";
 import { Button } from "../Button";
@@ -32,7 +39,14 @@ export type StructureActions = {
   onCreateScene: (chapterId: string) => void;
   onMove: (kind: Kind, ids: string[], id: string, toIndex: number) => void;
   onDelete: (kind: Kind, id: string) => void;
+  /** Se pulsó un capítulo: el texto va hasta él. */
+  onShowChapter: (id: string) => void;
+  onEditTitle: (id: string) => void;
+  onEditDescription: (id: string) => void;
+  onRemoveDescription: (id: string) => void;
 };
+
+type MenuEntry = { text: string; Icon: IconType; disabled?: boolean; run: () => void };
 
 type StructureProps = StructureActions & {
   outline: Outline;
@@ -40,8 +54,11 @@ type StructureProps = StructureActions & {
   editingId: string | null;
   /** Lo escrito en los títulos que no se pudieron guardar: el campo se reabre con ello. */
   draftTitles: ReadonlyMap<string, { title: string }>;
-  /** Palabras en vivo de la escena abierta. */
-  liveWords: { sceneId: string; count: number } | null;
+  /** Palabras en vivo de las escenas con texto sin guardar y de la abierta. */
+  liveWords: LiveCounts;
+  /** Qué capítulos están contraídos y si se ven las descripciones. */
+  view: PanelView;
+  onViewChange: (next: (view: PanelView) => PanelView) => void;
   dict: Dictionary["editor"];
 };
 
@@ -83,12 +100,16 @@ type RowProps = {
   editing: boolean;
   dict: Dictionary["editor"]["structure"];
   actions: StructureActions;
+  /** Va entre el asa y el nombre: la flecha de un capítulo. */
+  lead?: ReactNode;
   /** El botón (o texto) que ocupa la fila cuando no se está renombrando. Lleva `data-row-main`. */
   label: ReactNode;
   children?: ReactNode;
+  /** Opciones propias de la fila, después de «Renombrar». */
+  extra?: MenuEntry[];
 };
 
-function SortableRow({ id, kind, title, storedTitle, draftTitle, ids, editing, dict, actions, label, children }: RowProps) {
+function SortableRow({ id, kind, title, storedTitle, draftTitle, ids, editing, dict, actions, lead, label, children, extra = [] }: RowProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
   const index = ids.indexOf(id);
   const row = useRef<HTMLDivElement>(null);
@@ -121,6 +142,7 @@ function SortableRow({ id, kind, title, storedTitle, draftTitle, ids, editing, d
         >
           <DotsSixVertical aria-hidden="true" size={16} />
         </button>
+        {lead}
         {editing ? (
           <TitleInput
             value={draftTitle ?? storedTitle}
@@ -138,11 +160,12 @@ function SortableRow({ id, kind, title, storedTitle, draftTitle, ids, editing, d
         )}
         <Menu label={fill(dict.actions, { title })} trigger={<DotsThree aria-hidden="true" size={20} weight="bold" />}>
           {(close) => {
-            const items = [
-              { text: dict.rename, Icon: PencilSimple, disabled: false, run: () => actions.onEdit(id) },
+            const items: MenuEntry[] = [
+              { text: dict.rename, Icon: PencilSimple, run: () => actions.onEdit(id) },
+              ...extra,
               { text: dict.moveUp, Icon: ArrowUp, disabled: index <= 0, run: () => actions.onMove(kind, ids, id, index - 1) },
               { text: dict.moveDown, Icon: ArrowDown, disabled: index >= ids.length - 1, run: () => actions.onMove(kind, ids, id, index + 1) },
-              { text: dict.remove, Icon: Trash, disabled: false, run: () => actions.onDelete(kind, id) },
+              { text: dict.remove, Icon: Trash, run: () => actions.onDelete(kind, id) },
             ];
             return items.map(({ text, Icon, disabled, run }) => (
               <button
@@ -218,19 +241,53 @@ function SortableList({
   );
 }
 
-export function Structure({ outline, openId, editingId, draftTitles, liveWords, dict, ...actions }: StructureProps) {
+export function Structure({
+  outline, openId, editingId, draftTitles, liveWords, view, onViewChange, dict, ...actions
+}: StructureProps) {
   const t = dict.structure;
-  const chapterTitle = (c: OutlineChapter) => c.title || t.untitledChapter;
+  // Sin escenas solo se ven los capítulos (ADR 0023).
+  const withoutScenes = outline.project.without_scenes;
+  const names = chapterLabels(outline.chapters, outline.project.chapter_numbering, chapterWords(t));
+  const spoken = chapterLabels(outline.chapters, spokenNumbering(outline.project.chapter_numbering), chapterWords(t));
+  /** Con «Capítulo» aunque a la vista solo vaya el número. */
+  const chapterTitle = (c: OutlineChapter) => spoken.get(c.id)!;
+  const collapsed = new Set(view.collapsed);
+  const scenesId = useId();
   const sceneTitle = (s: SceneMeta) => s.title || t.untitledScene;
   const chapterIds = outline.chapters.map((c) => c.id);
   const typed = (id: string) => draftTitles.get(id)?.title;
-  const words = (scene: SceneMeta) => (liveWords?.sceneId === scene.id ? liveWords.count : scene.word_count);
+  const words = (scene: SceneMeta) => liveWords.get(scene.id) ?? scene.word_count;
+  const anyExpanded = chapterIds.some((id) => !collapsed.has(id));
+  const toolButton = "inline-flex size-9 shrink-0 items-center justify-center rounded-control hover:bg-sheet active:bg-divider";
 
   return (
     <nav aria-label={t.title} className="flex flex-col gap-3 p-2">
-      <p className="px-2 text-sm text-text-muted">
-        {fill(dict.pages.total, { pages: pagesText(totalWords(outline.chapters.flatMap((c) => c.scenes), liveWords), dict.pages) })}
-      </p>
+      <div className="flex items-center gap-1">
+        <p className="min-w-0 flex-1 px-2 text-sm text-text-muted">
+          {fill(dict.pages.total, { pages: pagesText(totalWords(outline.chapters.flatMap((c) => c.scenes), liveWords), dict.pages) })}
+        </p>
+        {chapterIds.length > 0 && !withoutScenes && (
+          <button
+            type="button"
+            onClick={() => onViewChange((v) => ({ ...v, collapsed: anyExpanded ? chapterIds : [] }))}
+            aria-label={anyExpanded ? t.collapseAll : t.expandAll}
+            title={anyExpanded ? t.collapseAll : t.expandAll}
+            className={toolButton}
+          >
+            {anyExpanded ? <ArrowsInLineVertical aria-hidden="true" size={18} /> : <ArrowsOutLineVertical aria-hidden="true" size={18} />}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onViewChange((v) => ({ ...v, descriptions: !v.descriptions }))}
+          aria-pressed={view.descriptions}
+          aria-label={t.showDescriptions}
+          title={t.showDescriptions}
+          className={`${toolButton} aria-pressed:bg-selected`}
+        >
+          {view.descriptions ? <Eye aria-hidden="true" size={18} /> : <EyeSlash aria-hidden="true" size={18} />}
+        </button>
+      </div>
       {outline.chapters.length === 0 && <p className="px-2 text-base text-text-muted">{t.emptyBook}</p>}
       <SortableList
         kind="chapter"
@@ -241,6 +298,9 @@ export function Structure({ outline, openId, editingId, draftTitles, liveWords, 
       >
         {outline.chapters.map((chapter) => {
           const sceneIds = chapter.scenes.map((s) => s.id);
+          const open = !collapsed.has(chapter.id);
+          const current = withoutScenes && sceneIds.includes(openId ?? "");
+          const chapterWordCount = totalWords(chapter.scenes, liveWords);
           return (
             <SortableRow
               key={chapter.id}
@@ -253,63 +313,104 @@ export function Structure({ outline, openId, editingId, draftTitles, liveWords, 
               editing={editingId === chapter.id}
               dict={t}
               actions={actions}
-              label={
-                <h2
-                  data-row-main
-                  tabIndex={-1}
-                  onDoubleClick={() => actions.onEdit(chapter.id)}
-                  className="heading-title min-w-0 flex-1 rounded-control px-2 text-sm font-semibold break-words"
+              extra={[
+                { text: t.titleAndNumber, Icon: TextT, run: () => actions.onEditTitle(chapter.id) },
+                {
+                  text: chapter.description ? t.editDescription : t.addDescription,
+                  Icon: NotePencil,
+                  run: () => actions.onEditDescription(chapter.id),
+                },
+                ...(chapter.description
+                  ? [{ text: t.removeDescription, Icon: Note, run: () => actions.onRemoveDescription(chapter.id) }]
+                  : []),
+              ]}
+              lead={
+                withoutScenes ? undefined : <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-controls={`${scenesId}-${chapter.id}`}
+                  aria-label={fill(t.scenesOf, { title: chapterTitle(chapter) })}
+                  onClick={() => onViewChange((v) => toggle(v, chapter.id))}
+                  className="inline-flex h-9 w-6 shrink-0 items-center justify-center rounded-control text-text-muted hover:bg-sheet active:bg-divider"
                 >
-                  {chapterTitle(chapter)}
+                  {open ? <CaretDown aria-hidden="true" size={14} /> : <CaretRight aria-hidden="true" size={14} />}
+                </button>
+              }
+              label={
+                <h2 className="min-w-0 flex-1 text-sm font-semibold">
+                  <button
+                    type="button"
+                    data-row-main
+                    aria-current={current ? "true" : undefined}
+                    onClick={() => actions.onShowChapter(chapter.id)}
+                    onDoubleClick={() => actions.onEdit(chapter.id)}
+                    className="flex min-h-9 w-full items-center justify-between gap-2 rounded-control px-2 text-left break-words hover:bg-sheet active:bg-divider aria-[current=true]:bg-selected aria-[current=true]:underline aria-[current=true]:underline-offset-4"
+                  >
+                    <span className="min-w-0 break-words">
+                      <ChapterName shown={names.get(chapter.id)!} spoken={chapterTitle(chapter)} />
+                    </span>
+                    {withoutScenes && (
+                      <span className="shrink-0 font-normal text-text-muted">
+                        <span aria-hidden="true">{chapterWordCount}</span>
+                        <span className="sr-only">{chapterWordCount === 1 ? dict.wordsOne : fill(dict.wordsOther, { n: chapterWordCount })}</span>
+                      </span>
+                    )}
+                  </button>
                 </h2>
               }
             >
               <div className="pl-3">
-                {chapter.scenes.length === 0 && <p className="px-2 py-1 text-sm text-text-muted">{t.emptyChapter}</p>}
-                <SortableList
-                  kind="scene"
-                  dict={t}
-                  onMove={actions.onMove}
-                  items={chapter.scenes.map((s) => ({ id: s.id, title: sceneTitle(s) }))}
-                >
-                  {chapter.scenes.map((scene) => (
-                    <SortableRow
-                      key={scene.id}
-                      id={scene.id}
-                      kind="scene"
-                      title={sceneTitle(scene)}
-                      storedTitle={scene.title}
-                      draftTitle={typed(scene.id)}
-                      ids={sceneIds}
-                      editing={editingId === scene.id}
-                      dict={t}
-                      actions={actions}
-                      label={
-                        <button
-                          type="button"
-                          data-row-main
-                          aria-current={scene.id === openId ? "true" : undefined}
-                          onClick={() => actions.onSelect(scene.id)}
-                          className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-control px-2 text-left text-sm hover:bg-sheet active:bg-divider aria-[current=true]:bg-selected aria-[current=true]:font-semibold aria-[current=true]:underline aria-[current=true]:underline-offset-4"
-                        >
-                          <span className="min-w-0 break-words">{sceneTitle(scene)}</span>
-                          <span className="shrink-0 text-text-muted">
-                            <span aria-hidden="true">{words(scene)}</span>
-                            <span className="sr-only">{words(scene) === 1 ? dict.wordsOne : fill(dict.wordsOther, { n: words(scene) })}</span>
-                          </span>
-                        </button>
-                      }
-                    />
-                  ))}
-                </SortableList>
-                <button
-                  type="button"
-                  onClick={() => actions.onCreateScene(chapter.id)}
-                  className="flex min-h-9 items-center gap-1.5 rounded-control px-2 text-sm text-accent hover:bg-sheet active:bg-divider"
-                >
-                  <Plus aria-hidden="true" size={16} />
-                  {t.newScene}
-                </button>
+                {/* Fuera de lo que se contrae: con el ojo abierto se ve aunque el capítulo esté contraído. */}
+                {view.descriptions && chapter.description && (
+                  <p className="px-2 py-1 text-sm break-words whitespace-pre-line">{chapter.description}</p>
+                )}
+                {!withoutScenes && <div id={`${scenesId}-${chapter.id}`} hidden={!open}>
+                  {chapter.scenes.length === 0 && <p className="px-2 py-1 text-sm text-text-muted">{t.emptyChapter}</p>}
+                  <SortableList
+                    kind="scene"
+                    dict={t}
+                    onMove={actions.onMove}
+                    items={chapter.scenes.map((s) => ({ id: s.id, title: sceneTitle(s) }))}
+                  >
+                    {chapter.scenes.map((scene) => (
+                      <SortableRow
+                        key={scene.id}
+                        id={scene.id}
+                        kind="scene"
+                        title={sceneTitle(scene)}
+                        storedTitle={scene.title}
+                        draftTitle={typed(scene.id)}
+                        ids={sceneIds}
+                        editing={editingId === scene.id}
+                        dict={t}
+                        actions={actions}
+                        label={
+                          <button
+                            type="button"
+                            data-row-main
+                            aria-current={scene.id === openId ? "true" : undefined}
+                            onClick={() => actions.onSelect(scene.id)}
+                            className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-control px-2 text-left text-sm hover:bg-sheet active:bg-divider aria-[current=true]:bg-selected aria-[current=true]:font-semibold aria-[current=true]:underline aria-[current=true]:underline-offset-4"
+                          >
+                            <span className="min-w-0 break-words">{sceneTitle(scene)}</span>
+                            <span className="shrink-0 text-text-muted">
+                              <span aria-hidden="true">{words(scene)}</span>
+                              <span className="sr-only">{words(scene) === 1 ? dict.wordsOne : fill(dict.wordsOther, { n: words(scene) })}</span>
+                            </span>
+                          </button>
+                        }
+                      />
+                    ))}
+                  </SortableList>
+                  <button
+                    type="button"
+                    onClick={() => actions.onCreateScene(chapter.id)}
+                    className="flex min-h-9 items-center gap-1.5 rounded-control px-2 text-sm text-accent hover:bg-sheet active:bg-divider"
+                  >
+                    <Plus aria-hidden="true" size={16} />
+                    {t.newScene}
+                  </button>
+                </div>}
               </div>
             </SortableRow>
           );

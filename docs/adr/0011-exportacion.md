@@ -62,7 +62,8 @@ El `error.code` de un trabajo fallido es `file_too_large`, `paragraph_too_large`
   de la cuenta puede no ser el seudónimo y algunos concursos piden manuscritos anónimos); capítulos en orden, los que no
   tienen título como "Capítulo N"; entre dos escenas con texto, `* * *`, salvo que el autor ya haya
   puesto uno al final de la primera o al principio de la segunda (los suyos no se tocan). Sin sinopsis ni títulos de
-  escena. Lo de la papelera no sale.
+  escena. Lo de la papelera no sale. Desde el ADR 0019, `* * *` es el separador que haya elegido el dueño (en el PDF,
+  solo si su letra tiene todos los símbolos).
 - **Menciones:** el nombre actual de la ficha, sin `@` ni marcas; si la ficha ya no existe, el guardado en el texto.
 - **Formato:** A4, márgenes de 2,54 cm, Times 12, interlineado doble, sangría de 1,27 cm, alineado a la izquierda, cada
   capítulo en página nueva y número de página desde el primer capítulo. Todo en `format.ts`, para ajustarlo tras hablar

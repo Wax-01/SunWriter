@@ -7,21 +7,22 @@ import {
 } from "./draft";
 
 const entity: Entity = {
-  id: "e1", kind: "character", project_id: "p1", series_id: null, name: "Ana",
-  age: "30", appearance: null, personality: "Calmada", origin: null,
-  extra: { f_oficio: "Herrera", f_viejo: "Dato antiguo" }, version: 3,
+  id: "e1", group_id: "g1", type_id: null, project_id: "p1", series_id: null, name: "Ana", surplus: [],
+  extra: { f_edad: "30", f_caracter: "Calmada", f_oficio: "Herrera", f_viejo: "Dato antiguo" }, version: 3,
 };
-const keys = new Set(["f_oficio", "f_mote"]);
+/** La ficha con otros valores, como la devolvería el servidor tras un cambio. */
+const stored = (extra: Record<string, string>, version = 4): Entity => ({ ...entity, extra: { ...entity.extra, ...extra }, version });
+const keys = new Set(["f_edad", "f_aspecto", "f_caracter", "f_origen", "f_oficio", "f_mote"]);
 const edit = (pairs: [string, string][], from: Edits = {}) => pairs.reduce((e, [id, v]) => setField(entity, e, id, v), from);
 
 describe("buildPatch", () => {
   it("manda solo lo cambiado, con la versión leída", () => {
-    expect(buildPatch(entity, edit([["age", "31"]]), keys)).toEqual({ baseVersion: 3, age: "31" });
+    expect(buildPatch(entity, edit([["f_edad", "31"]]), keys)).toEqual({ baseVersion: 3, extra: { f_edad: "31" } });
   });
 
-  it("vaciar un campo lo manda como null, también en extra", () => {
-    expect(buildPatch(entity, edit([["personality", "  "], ["f_oficio", ""]]), keys)).toEqual({
-      baseVersion: 3, personality: null, extra: { f_oficio: null },
+  it("vaciar un campo lo manda como null", () => {
+    expect(buildPatch(entity, edit([["f_caracter", "  "], ["f_oficio", ""]]), keys)).toEqual({
+      baseVersion: 3, extra: { f_caracter: null, f_oficio: null },
     });
   });
 
@@ -31,15 +32,15 @@ describe("buildPatch", () => {
 
   it("sin cambios no hay nada que guardar", () => {
     expect(buildPatch(entity, {}, keys)).toBeNull();
-    expect(buildPatch(entity, edit([["name", " Ana "], ["appearance", "   "]]), keys)).toBeNull();
-    expect(edit([["age", "31"], ["age", "30"]])).toEqual({});
+    expect(buildPatch(entity, edit([["name", " Ana "], ["f_aspecto", "   "]]), keys)).toBeNull();
+    expect(edit([["f_edad", "31"], ["f_edad", "30"]])).toEqual({});
   });
 
   it("el nombre se recorta", () => {
     expect(buildPatch(entity, edit([["name", " Bea "]]), keys)).toEqual({ baseVersion: 3, name: "Bea" });
   });
 
-  it("un campo quitado de la plantilla solo se puede borrar, no escribir", () => {
+  it("un campo que la ficha ya no tiene solo se puede borrar, no escribir", () => {
     expect(buildPatch(entity, edit([["f_viejo", ""]]), keys)).toEqual({ baseVersion: 3, extra: { f_viejo: null } });
     expect(buildPatch(entity, edit([["f_viejo", "otro"]]), keys)).toBeNull();
   });
@@ -84,8 +85,8 @@ describe("orphanValues", () => {
   });
 
   it("tras guardar, lo que no se pudo enviar sigue pendiente y lo borrado desaparece", () => {
-    const edits = { ...typed, age: "31" };
-    const saved = { ...entity, age: "31", version: 4 };
+    const edits = { ...typed, f_edad: "31" };
+    const saved = stored({ f_edad: "31" });
     expect(afterSave(saved, edits, none, true).edits).toEqual(typed);
     expect(afterSave(saved, edits, new Set(["f_oficio"]), true)).toEqual({ edits: {}, removed: new Set() });
     // En un conflicto no se ha guardado nada: la marca y lo escrito siguen.
@@ -94,50 +95,50 @@ describe("orphanValues", () => {
 });
 
 describe("tras un 409", () => {
-  const edits = edit([["age", "31"], ["origin", "Norte"]]);
+  const edits = edit([["f_edad", "31"], ["f_origen", "Norte"]]);
 
   it("sin choque en el mismo campo, lo del otro se respeta y solo difiere lo propio", () => {
-    const saved = { ...entity, personality: "Nerviosa", version: 4 };
+    const saved = stored({ f_caracter: "Nerviosa" });
     expect(differences(saved, edits, keys)).toEqual([
-      { id: "age", mine: "31", saved: "30" },
-      { id: "origin", mine: "Norte", saved: "" },
+      { id: "f_edad", mine: "31", saved: "30" },
+      { id: "f_origen", mine: "Norte", saved: "" },
     ]);
-    expect(fieldValue(saved, rebase(saved, edits), "personality")).toBe("Nerviosa");
-    expect(buildPatch(saved, edits, keys)).toEqual({ baseVersion: 4, age: "31", origin: "Norte" });
+    expect(fieldValue(saved, rebase(saved, edits), "f_caracter")).toBe("Nerviosa");
+    expect(buildPatch(saved, edits, keys)).toEqual({ baseVersion: 4, extra: { f_edad: "31", f_origen: "Norte" } });
   });
 
   it("con choque en el mismo campo se ve lo guardado, y lo que coincide deja de ser un cambio", () => {
-    const saved = { ...entity, age: "40", origin: "Norte", version: 4 };
-    expect(differences(saved, edits, keys)).toEqual([{ id: "age", mine: "31", saved: "40" }]);
-    expect(rebase(saved, edits)).toEqual({ age: "31" });
+    const saved = stored({ f_edad: "40", f_origen: "Norte" });
+    expect(differences(saved, edits, keys)).toEqual([{ id: "f_edad", mine: "31", saved: "40" }]);
+    expect(rebase(saved, edits)).toEqual({ f_edad: "31" });
   });
 });
 
-describe("conflicto con un campo quitado de la plantilla", () => {
-  const onlyMote = new Set(["f_mote"]); // «Oficio» ya no está
+describe("conflicto con un campo que la ficha ya no tiene", () => {
+  const withoutJob = new Set(["f_edad", "f_mote"]); // «Oficio» ya no está
   const orphanText = edit([["f_oficio", "Herrera y espía"]]);
-  const saved = { ...entity, age: "40", version: 4 };
+  const saved = stored({ f_edad: "40" });
 
   it("sin nada más que enviar no hay nada que elegir, y el texto sigue sin guardar", () => {
-    expect(differences(saved, orphanText, onlyMote)).toEqual([]);
-    expect(orphanValues(saved, orphanText, new Set(), onlyMote)).toContainEqual(
+    expect(differences(saved, orphanText, withoutJob)).toEqual([]);
+    expect(orphanValues(saved, orphanText, new Set(), withoutJob)).toContainEqual(
       expect.objectContaining({ key: "f_oficio", value: "Herrera y espía", stored: "Herrera", unsaved: true }),
     );
   });
 
   it("con campos que sí se pueden enviar, se compara solo por esos", () => {
-    const edits = { ...orphanText, age: "31" };
-    expect(differences(saved, edits, onlyMote)).toEqual([{ id: "age", mine: "31", saved: "40" }]);
+    const edits = { ...orphanText, f_edad: "31" };
+    expect(differences(saved, edits, withoutJob)).toEqual([{ id: "f_edad", mine: "31", saved: "40" }]);
   });
 
   it("un valor marcado para borrar sí se envía y se compara", () => {
     const edits = withRemovals(orphanText, new Set(["f_oficio"]));
-    expect(differences(saved, edits, onlyMote)).toEqual([{ id: "f_oficio", mine: "", saved: "Herrera" }]);
+    expect(differences(saved, edits, withoutJob)).toEqual([{ id: "f_oficio", mine: "", saved: "Herrera" }]);
   });
 
   it("«Usar lo guardado» descarta lo comparado y conserva lo escrito en el campo quitado", () => {
-    expect(takeSaved(saved, { ...orphanText, age: "31" }, onlyMote)).toEqual({ edits: orphanText, removed: new Set() });
-    expect(takeSaved(saved, edit([["f_oficio", ""], ["age", "31"]]), onlyMote).edits).toEqual({});
+    expect(takeSaved(saved, { ...orphanText, f_edad: "31" }, withoutJob)).toEqual({ edits: orphanText, removed: new Set() });
+    expect(takeSaved(saved, edit([["f_oficio", ""], ["f_edad", "31"]]), withoutJob).edits).toEqual({});
   });
 });
 
@@ -145,10 +146,10 @@ describe("saveDraft", () => {
   const conflict: ApiError = { status: 409, code: "version_conflict" };
   const network: ApiError = { status: 0, code: "network" };
   const api = (update: unknown, get: unknown) => ({ update: vi.fn().mockResolvedValue(update), get: vi.fn().mockResolvedValue(get) });
-  const edits = edit([["age", "31"]]);
+  const edits = edit([["f_edad", "31"]]);
 
   it("guarda", async () => {
-    const saved = { ...entity, age: "31", version: 4 };
+    const saved = stored({ f_edad: "31" });
     expect(await saveDraft(api({ ok: true, data: saved }, null), entity, edits, keys)).toEqual({ kind: "saved", entity: saved });
   });
 
@@ -159,13 +160,13 @@ describe("saveDraft", () => {
   });
 
   it("ante un 409 devuelve lo guardado", async () => {
-    const saved = { ...entity, age: "50", version: 4 };
+    const saved = stored({ f_edad: "50" });
     const fake = api({ ok: false, error: conflict }, { ok: true, data: saved });
     expect(await saveDraft(fake, entity, edits, keys)).toEqual({ kind: "conflict", entity: saved, unsure: false });
   });
 
   it("sin respuesta, la da por guardada si lo guardado ya tiene lo escrito", async () => {
-    const saved = { ...entity, age: "31", version: 4 };
+    const saved = stored({ f_edad: "31" });
     const fake = api({ ok: false, error: network }, { ok: true, data: saved });
     expect(await saveDraft(fake, entity, edits, keys)).toEqual({ kind: "saved", entity: saved });
   });
