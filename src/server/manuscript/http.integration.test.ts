@@ -264,3 +264,80 @@ describe("API de la papelera", () => {
     expect(await titles(project.id)).toEqual([["I", ["b", "c"]]]);
   });
 });
+
+describe("API de capítulos: numeración, descripción y formato de los títulos", () => {
+  const newProject = async (title = "Capítulos") => json(await h.createProject(req("POST", "/api/projects", { title })));
+  const newChapter = async (projectId: string, body: object = {}) =>
+    json(await h.createChapter(req("POST", "/x", body), ctx({ projectId })));
+  const outlineOf = async (projectId: string) => json(await h.getOutline(req("GET", "/x"), ctx({ projectId })));
+  const patchBook = (projectId: string, body: object, opts?: { cookie?: string | null }) =>
+    h.renameProject(req("PATCH", "/x", body, opts), ctx({ projectId }));
+  const style = { titleFont: "geist", titleSize: "large", titleAlign: "right" };
+  const stored = { title_font: "geist", title_size: "large", title_align: "right" };
+
+  it("el libro nuevo no tiene numeración elegida y pide la descripción; el PATCH cambia solo lo que viene", async () => {
+    const project = await newProject();
+    expect(project).toMatchObject({ chapter_numbering: null, ask_chapter_description: true });
+
+    const patch = async (body: object) => json(await h.renameProject(req("PATCH", "/x", body), ctx({ projectId: project.id })));
+    expect(await patch({ chapterNumbering: "roman" }))
+      .toMatchObject({ title: "Capítulos", chapter_numbering: "roman", ask_chapter_description: true });
+    expect(await patch({ askChapterDescription: false }))
+      .toMatchObject({ chapter_numbering: "roman", ask_chapter_description: false });
+    expect(await patch({ title: "Otro" })).toMatchObject({ title: "Otro", chapter_numbering: "roman" });
+    for (const body of [{}, { chapterNumbering: "griegos" }, { title: "" }]) {
+      expect((await h.renameProject(req("PATCH", "/x", body), ctx({ projectId: project.id }))).status).toBe(400);
+    }
+  });
+
+  it("la descripción y «sin número» se guardan sin tocar el título, y el formato se puede quitar", async () => {
+    const project = await newProject();
+    const chapter = await newChapter(project.id, { title: "La llegada", description: "  Llega\nel barco  " });
+    expect(chapter).toMatchObject({ description: "Llega\nel barco", numbered: true });
+
+    const patch = (body: object) => h.renameChapter(req("PATCH", "/x", body), ctx({ chapterId: chapter.id }));
+    expect(await json(await patch({ numbered: false })))
+      .toMatchObject({ title: "La llegada", description: "Llega\nel barco", numbered: false });
+    expect(await json(await patch({ description: "" }))).toMatchObject({ title: "La llegada", description: "", numbered: false });
+    // El formato ya no es del capítulo: solo, no es un cambio.
+    for (const body of [{}, { description: "x".repeat(2001) }, { titleFont: "geist" }]) {
+      expect((await patch(body)).status).toBe(400);
+    }
+    expect((await patch({ description: "x".repeat(2000) })).status).toBe(200);
+  });
+
+  it("el formato de los títulos es del libro: se cambia por partes y se puede quitar", async () => {
+    const project = await newProject();
+    expect(project).toMatchObject({ title_font: null, title_size: null, title_align: null });
+
+    expect(await json(await patchBook(project.id, style))).toMatchObject({ title: "Capítulos", ...stored });
+    expect(await json(await patchBook(project.id, { titleFont: null })))
+      .toMatchObject({ title_font: null, title_size: "large", title_align: "right" });
+    expect((await outlineOf(project.id)).project).toMatchObject({ title_font: null, title_size: "large" });
+    for (const body of [{ titleFont: "comic" }, { titleSize: 3 }, { titleAlign: "justify" }]) {
+      expect((await patchBook(project.id, body)).status).toBe(400);
+    }
+  });
+
+  it("otro usuario recibe 404 y no cambia nada; sin sesión, 401; otro origen, 403", async () => {
+    const project = await newProject();
+    const chapter = await newChapter(project.id);
+    const { session } = await auth.register({
+      email: `http-capitulos-${Date.now()}@example.com`, name: "Intrusa", password: "contraseña segura", ip: "local",
+    });
+    const other = { cookie: `sw_session=${session.token}` };
+    const attempts = (opts: { cookie?: string | null }) => [
+      patchBook(project.id, { chapterNumbering: "none", ...style }, opts),
+      h.renameChapter(req("PATCH", "/x", { description: "robada" }, opts), ctx({ chapterId: chapter.id })),
+    ];
+    expect((await Promise.all(attempts(other))).map((r) => r.status)).toEqual([404, 404]);
+    expect((await Promise.all(attempts({ cookie: null }))).map((r) => r.status)).toEqual([401, 401]);
+    const crossSite = req("PATCH", "/x", style);
+    crossSite.headers.set("origin", "https://otro-sitio.example");
+    expect((await h.renameProject(crossSite, ctx({ projectId: project.id }))).status).toBe(403);
+
+    const after = await outlineOf(project.id);
+    expect(after.project).toMatchObject({ chapter_numbering: null, title_font: null, title_size: null, title_align: null });
+    expect(after.chapters[0]).toMatchObject({ description: "" });
+  });
+});

@@ -27,7 +27,8 @@ describe("splitFragment", () => {
 describe("mergePages", () => {
   const scene = (id: string) => ({ id, title: id, matchCount: 1, fragments: [] });
   const book = (id: string, ...chapters: [string, ...string[]][]): SearchBook => ({
-    id, title: id, chapters: chapters.map(([c, ...scenes]) => ({ id: c, title: c, scenes: scenes.map(scene) })),
+    id, title: id,
+    chapters: chapters.map(([c, ...scenes]) => ({ id: c, title: c, number: 1, numbering: null, scenes: scenes.map(scene) })),
   });
 
   it("junta un capítulo partido entre dos páginas y añade los demás", () => {

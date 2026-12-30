@@ -1,6 +1,7 @@
 // Llamadas del navegador a las fichas, sus grupos y sus tipos. Las formas son exactamente las de la API (ver
 // src/server/entities/). Solo se importan tipos del servidor: sus esquemas usan `node:crypto`.
 import { apiRequest } from "../api/client";
+import type { ChapterNumbering } from "../editor/chapter-label";
 import type { Neighbors } from "../manuscript/client";
 import type { FieldBuiltin, GroupBuiltin, TemplateField, TemplateFieldInput } from "@/server/entities/schemas";
 
@@ -64,7 +65,7 @@ export type EntityPatch = {
 /** Cómo se encontró la ficha en una escena: con una mención, con su nombre escrito a mano o con las dos. */
 export type FoundBy = "mention" | "text";
 
-export type AppearanceScene = { id: string; title: string; chapter: { id: string; title: string }; foundBy: FoundBy[] };
+export type AppearanceScene = { id: string; title: string; chapter: { id: string; title: string; number: number | null; numbering: ChapterNumbering | null }; foundBy: FoundBy[] };
 
 export type Appearances = {
   books: { id: string; title: string; scenes: AppearanceScene[] }[];

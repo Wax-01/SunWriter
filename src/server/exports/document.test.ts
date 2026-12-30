@@ -208,3 +208,20 @@ describe("separador entre escenas", () => {
     expect(blocks(doc(p("uno"), hr), doc(hr, p("dos")))).toEqual(["uno", sep, sep, "dos"]);
   });
 });
+
+describe("encabezados de capítulo", () => {
+  const chapter = (title: string, numbered = true) => ({ title, numbered, scenes: [] });
+  const chapters = [chapter("Prólogo", false), chapter(""), chapter("La llegada"), chapter("", false)];
+  const headings = (numbering: "arabic" | "roman" | "none" | null, locale: "es" | "en" = "es") =>
+    buildBook({ title: "t", author: null, locale, names: NONE, chapters, numbering }).chapters.map((c) => c.heading);
+
+  it("numera por orden saltando los «sin número», que sin título no llevan encabezado", () => {
+    expect(headings("arabic")).toEqual(["Prólogo", "Capítulo 1", "2. La llegada", ""]);
+    expect(headings("roman", "en")).toEqual(["Prólogo", "Chapter I", "II. La llegada", ""]);
+    expect(headings(null)).toEqual(headings("arabic"));
+  });
+
+  it("con título propio, el que no lo tiene sale como «Capítulo N»", () => {
+    expect(headings("none")).toEqual(["Prólogo", "Capítulo 1", "La llegada", ""]);
+  });
+});

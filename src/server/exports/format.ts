@@ -35,7 +35,10 @@ export const LAYOUT = {
 /** El separador de quien no eligió otro, y el del PDF cuando su letra no tiene algún símbolo del elegido. */
 export const SCENE_SEPARATOR = DEFAULT_SEPARATOR;
 
-export const TEXTS: Record<ExportLocale, { chapter: (n: number) => string; fileName: string }> = {
-  es: { chapter: (n) => `Capítulo ${n}`, fileName: "manuscrito" },
-  en: { chapter: (n) => `Chapter ${n}`, fileName: "manuscript" },
+/** Tamaños del título de capítulo elegido, en puntos; sin elegir va a `LAYOUT.fontSize`. */
+export const TITLE_SIZES = { small: 14, normal: 16, large: 20, xlarge: 24 } as const;
+
+export const TEXTS: Record<ExportLocale, { chapter: (n: number) => string; numbered: string; fileName: string }> = {
+  es: { chapter: (n) => `Capítulo ${n}`, numbered: "Capítulo {n}", fileName: "manuscrito" },
+  en: { chapter: (n) => `Chapter ${n}`, numbered: "Chapter {n}", fileName: "manuscript" },
 };

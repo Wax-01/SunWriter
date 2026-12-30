@@ -1,5 +1,6 @@
 // Buscar un texto en un libro o en una saga. Solo lo vivo: la papelera no aparece.
 import type { Sql, TransactionSql } from "postgres";
+import type { ChapterNumbering } from "../../lib/editor/chapter-label";
 import { seriesExists } from "../entities/repository";
 import { getProject } from "../manuscript/repository";
 import { createSearchGuard, type SearchGuardOptions } from "./limits";
@@ -18,6 +19,8 @@ export type SearchResult = {
     id: string; title: string;
     chapters: {
       id: string; title: string;
+      /** Su número entre los capítulos vivos (null si no lleva) y cómo los numera su libro. */
+      number: number | null; numbering: ChapterNumbering | null;
       scenes: { id: string; title: string; matchCount: number; fragments: Fragment[] }[];
     }[];
   }[];
@@ -47,7 +50,10 @@ export function createSearchService({ sql, ...options }: { sql: Sql } & SearchGu
       }
       let chapter = book.chapters.at(-1);
       if (chapter?.id !== row.chapter_id) {
-        chapter = { id: row.chapter_id, title: row.chapter_title, scenes: [] };
+        chapter = {
+          id: row.chapter_id, title: row.chapter_title, number: row.chapter_number, numbering: row.chapter_numbering,
+          scenes: [],
+        };
         book.chapters.push(chapter);
       }
       const matches = findMatches(row.content_text, needle, table);

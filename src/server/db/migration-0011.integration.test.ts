@@ -245,9 +245,11 @@ describe("migración 0011", () => {
     cleanups.unshift(() => admin.unsafe(`DROP ROLE IF EXISTS ${owner.name}`));
     await admin.unsafe(`GRANT CREATE ON DATABASE ${name} TO ${owner.name}`);
     await db.unsafe(`ALTER SCHEMA sunwriter OWNER TO ${owner.name}`);
-    for (const { tablename } of await db<{ tablename: string }[]>`
-      SELECT tablename FROM pg_tables WHERE schemaname = 'sunwriter'`) {
-      await db.unsafe(`ALTER TABLE sunwriter.${tablename} OWNER TO ${owner.name}`);
+    // Tablas y vistas: en Supabase todo es del mismo dueño, y las migraciones posteriores reemplazan vistas.
+    for (const { relname, relkind } of await db<{ relname: string; relkind: string }[]>`
+      SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'sunwriter' AND c.relkind IN ('r', 'v')`) {
+      await db.unsafe(`ALTER ${relkind === "v" ? "VIEW" : "TABLE"} sunwriter.${relname} OWNER TO ${owner.name}`);
     }
     const ownerUrl = withDatabase(url, name, owner);
     const restricted = postgres(ownerUrl, { max: 1, onnotice: () => {} });

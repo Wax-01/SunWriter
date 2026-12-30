@@ -3,6 +3,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill } from "@/i18n/format";
+import { chapterLabel, chapterWords } from "@/lib/editor/chapter-label";
 import type { SearchBook, SearchScene } from "@/lib/search/client";
 import { splitFragment } from "@/lib/search/results";
 import type { JumpTarget } from "@/lib/search/target";
@@ -93,7 +94,7 @@ export function SearchResults({ books, showBooks, dict, onOpen, onLeaveTop }: Pr
           {showBooks && <h3 className="text-base font-semibold break-words">{book.title}</h3>}
           {book.chapters.map((chapter) => (
             <div key={chapter.id} className="flex flex-col gap-2">
-              <h4 className="text-sm font-semibold break-words text-text-muted">{chapter.title || dict.structure.untitledChapter}</h4>
+              <h4 className="text-sm font-semibold break-words text-text-muted">{chapterLabel(chapter, chapter.numbering, chapterWords(dict.structure))}</h4>
               {chapter.scenes.map((scene) => (
                 <div key={scene.id} className="flex flex-col">
                   <h5 className="flex flex-wrap items-baseline justify-between gap-x-2 px-2 text-sm font-medium">

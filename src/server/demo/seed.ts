@@ -8,7 +8,7 @@ import type { ManuscriptService } from "../manuscript/service";
 import { DEMO_CONTENT, splitMentions, type DemoLocale } from "./sample-content";
 
 export type SeedServices = {
-  manuscript: Pick<ManuscriptService, "createProject" | "createChapter" | "createScene" | "updateSceneMeta" | "saveContent">;
+  manuscript: Pick<ManuscriptService, "createProject" | "updateProject" | "createChapter" | "createScene" | "updateSceneMeta" | "saveContent">;
   entities: Pick<
     EntityService,
     "createProjectEntity" | "listProjectGroups" | "createProjectPlacesGroup" | "createProjectGroup" | "updateGroup" |
@@ -21,6 +21,8 @@ export async function seedDemo(
 ): Promise<void> {
   const content = DEMO_CONTENT[locale];
   const project = await manuscript.createProject(userId, content.projectTitle);
+  // Los capítulos de ejemplo tienen título propio: no se numeran ni se pregunta cómo nombrarlos.
+  await manuscript.updateProject(userId, project.id, { chapter_numbering: "none" });
 
   const mentionable = new Map<string, { id: string; name: string }>();
   async function card(key: string, name: string, groupId: string, extra: Record<string, string>, typeId?: string) {

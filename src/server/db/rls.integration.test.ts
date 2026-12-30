@@ -193,6 +193,10 @@ describe("aislamiento entre escritores (RLS)", () => {
     // Y una escritura a través de la vista tampoco alcanza lo ajeno.
     const updated = await withUser(app, bob, (tx) => tx`UPDATE sunwriter.live_scenes SET deleted_at = now() WHERE id = ${a.sceneId}`);
     expect(updated.count).toBe(0);
+    // Ni los ajustes de capítulos, que entraron en la vista al recrearla (0012).
+    const described = await withUser(app, bob, (tx) =>
+      tx`UPDATE sunwriter.live_chapters SET description = 'intruso', numbered = false WHERE id = ${a.chapterId}`);
+    expect(described.count).toBe(0);
   });
 
   it("la limpieza de un usuario no borra lo vencido de otro", async () => {

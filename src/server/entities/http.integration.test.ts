@@ -360,7 +360,7 @@ describe("API de fichas, grupos y tipos", () => {
       books: [{
         id: projectId, title: "Novela",
         scenes: [{
-          id: scene.id, title: "Escena", synopsis: "", chapter: { id: chapter.id, title: "Capítulo" },
+          id: scene.id, title: "Escena", synopsis: "", chapter: { id: chapter.id, title: "Capítulo", number: 1, numbering: null },
           foundBy: ["mention"],
         }],
       }],

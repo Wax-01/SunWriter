@@ -119,6 +119,11 @@ export function createManuscriptService(deps: ManuscriptDeps) {
     return scene;
   }
 
+  const updateProject = (userId: string, projectId: string, patch: repo.ProjectPatch) =>
+    as(userId, async (tx) => (await repo.updateProject(tx, projectId, patch)) ?? Promise.reject(notFound("Libro")));
+  const updateChapter = (userId: string, chapterId: string, patch: repo.ChapterPatch) =>
+    as(userId, async (tx) => (await repo.updateChapter(tx, chapterId, patch)) ?? Promise.reject(notFound("Capítulo")));
+
   return {
     // --- Libros --------------------------------------------------------------------------
     listProjects: (userId: string) => as(userId, (tx) => repo.listProjects(tx)),
@@ -156,8 +161,10 @@ export function createManuscriptService(deps: ManuscriptDeps) {
         };
       }),
 
-    renameProject: (userId: string, projectId: string, title: string) =>
-      as(userId, async (tx) => (await repo.updateProject(tx, projectId, title)) ?? Promise.reject(notFound("Libro"))),
+    /** Título, numeración y formato de los títulos de capítulo: solo cambia lo que viene. */
+    updateProject,
+
+    renameProject: (userId: string, projectId: string, title: string) => updateProject(userId, projectId, { title }),
 
     deleteProject: (userId: string, projectId: string) =>
       as(userId, async (tx) => {
@@ -167,19 +174,21 @@ export function createManuscriptService(deps: ManuscriptDeps) {
       }),
 
     // --- Capítulos -----------------------------------------------------------------------
-    createChapter: (userId: string, projectId: string, title: string) =>
+    createChapter: (userId: string, projectId: string, title: string, description = "") =>
       retryOnPositionClash(() =>
         as(userId, async (tx) => {
           if (!(await repo.lockProject(tx, projectId))) throw notFound("Libro");
           const position = generateKeyBetween(await repo.lastChapterPosition(tx, projectId), null);
-          const chapter = await repo.insertChapter(tx, { projectId, title, position });
+          const chapter = await repo.insertChapter(tx, { projectId, title, description, position });
           await repo.touchProject(tx, projectId);
           return chapter;
         }),
       ),
 
-    renameChapter: (userId: string, chapterId: string, title: string) =>
-      as(userId, async (tx) => (await repo.updateChapter(tx, chapterId, title)) ?? Promise.reject(notFound("Capítulo"))),
+    /** Título, descripción y «sin número»: solo cambia lo que viene. */
+    updateChapter,
+
+    renameChapter: (userId: string, chapterId: string, title: string) => updateChapter(userId, chapterId, { title }),
 
     /** Borrado suave: el capítulo y sus escenas vivas van a la papelera (ADR 0008). */
     deleteChapter: async (userId: string, chapterId: string) => {

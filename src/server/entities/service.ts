@@ -1,6 +1,7 @@
 // Casos de uso de las fichas, sus grupos y tipos. Todo corre dentro de withUser(): RLS aísla a cada escritor.
 // Editar fichas no toca el updated_at del libro: las fichas no son el manuscrito.
 import type { Sql, TransactionSql } from "postgres";
+import type { ChapterNumbering } from "../../lib/editor/chapter-label";
 import { withUser } from "../db/with-user";
 import { docToText } from "../manuscript/content";
 import { listEntityAppearances, listSceneContents, rewriteSceneTexts } from "../mentions/repository";
@@ -152,7 +153,8 @@ export function createEntityService({ sql, ...searchOptions }: { sql: Sql } & Se
         const books: {
           id: string; title: string;
           scenes: {
-            id: string; title: string; synopsis: string; chapter: { id: string; title: string }; foundBy: FoundBy;
+            id: string; title: string; synopsis: string; foundBy: FoundBy;
+            chapter: { id: string; title: string; number: number | null; numbering: ChapterNumbering | null };
           }[];
         }[] = [];
         const needle = await normalizeText(tx, cleanQuery(row.name));
@@ -172,7 +174,8 @@ export function createEntityService({ sql, ...searchOptions }: { sql: Sql } & Se
           }
           book.scenes.push({
             id: r.scene_id, title: r.scene_title, synopsis: r.synopsis,
-            chapter: { id: r.chapter_id, title: r.chapter_title }, foundBy,
+            foundBy,
+            chapter: { id: r.chapter_id, title: r.chapter_title, number: r.chapter_number, numbering: r.chapter_numbering },
           });
         }
         const { id, group_id, type_id, name, project_id, series_id } = row;
