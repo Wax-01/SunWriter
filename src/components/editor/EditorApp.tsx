@@ -1028,6 +1028,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
                 autoDash={autoDash}
                 separator={separator}
                 mentionsDict={t.mentions}
+                entitiesDict={dict.entities}
                 errors={dict.errors}
                 onNotice={setNotice}
               />
@@ -1515,6 +1516,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
           live={live}
           currentChapterId={currentChapter(shownOutline.chapters, openId)?.id ?? null}
           entities={mentionState.entities}
+          groups={mentionState.groups}
           entitiesStatus={mentionState.status}
           loadingCards={t.mentions.loading}
           onReloadEntities={mentionStore.reload}

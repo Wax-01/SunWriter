@@ -12,7 +12,15 @@ describe.each([
   it("tiene texto para los códigos de las fichas", () => {
     for (const code of [
       "not_found", "invalid_input", "version_conflict", "invalid_extra", "invalid_template", "payload_too_large", "search_timeout",
+      "duplicate_name", "limit_reached", "last_group", "group_not_empty", "stale_move", "invalid_move",
     ] as const) expect(say(code), code).toBe(dict.errors.entities[code]);
+  });
+
+  it("dice qué límite se superaría", () => {
+    for (const limit of ["groups", "types", "fields"] as const) {
+      const message = translateEntityError(dict.errors, { status: 409, code: "limit_reached", limit });
+      expect(message).toBe(dict.errors.entities[`limit_${limit}`]);
+    }
   });
 
   it("los comunes usan los textos generales", () => {

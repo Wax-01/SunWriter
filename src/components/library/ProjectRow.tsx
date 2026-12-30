@@ -11,7 +11,9 @@ import { translateEntityError } from "@/i18n/entity-errors";
 import { fill } from "@/i18n/format";
 import { translateManuscriptError } from "@/i18n/manuscript-errors";
 import { requestSheetFocus } from "@/lib/editor/sheet-focus";
-import { entitiesApi, type Entity, type EntityKind } from "@/lib/entities/client";
+import { entitiesApi, type Entity, type Group } from "@/lib/entities/client";
+import { groupName, typeOf } from "@/lib/entities/groups";
+import { entitySections } from "@/lib/editor/entity-sections";
 import { createChapterWithScene, createFirstScene, type NewChapterResult } from "@/lib/library/new-chapter";
 import { manuscriptApi, type OutlineChapter, type Preferences } from "@/lib/manuscript/client";
 import { Button, buttonClasses } from "../Button";
@@ -21,6 +23,8 @@ import { LocalDate } from "./LocalDate";
 
 export type LibraryDict = {
   library: Dictionary["library"];
+  /** De aquí salen los nombres de los grupos por defecto. */
+  entities: Dictionary["entities"];
   updated: string;
   untitledChapter: string;
   errors: Dictionary["errors"];
@@ -236,17 +240,20 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
 // Los accesos a las fichas abren otra pestaña, y su nombre lo dice.
 function Cards({ lang, projectId, dict }: ColumnProps) {
   const t = dict.library;
-  const [state, setState] = useState<Load<Entity[]>>({ phase: "loading" });
+  const [state, setState] = useState<Load<{ entities: Entity[]; groups: Group[] }>>({ phase: "loading" });
   const [again, setAgain] = useState(0);
   const list = `/${lang}/projects/${projectId}/entities`;
 
   useEffect(() => {
     let late = false;
-    void entitiesApi.listAvailable(projectId).then((result) => {
+    void Promise.all([entitiesApi.list(projectId), entitiesApi.listGroups(projectId)]).then(([result, groups]) => {
       if (late) return;
-      if (result.ok) return setState({ phase: "ready", data: result.data.entities });
+      if (result.ok && groups.ok) {
+        return setState({ phase: "ready", data: { entities: result.data.entities, groups: groups.data.groups } });
+      }
+      const error = !result.ok ? result.error : !groups.ok ? groups.error : null;
       // Si falla al volver a la pestaña, se conserva lo que ya se veía.
-      setState((s) => (s.phase === "ready" ? s : { phase: "error", error: result.error }));
+      if (error) setState((s) => (s.phase === "ready" ? s : { phase: "error", error }));
     });
     return () => {
       late = true;
@@ -269,23 +276,11 @@ function Cards({ lang, projectId, dict }: ColumnProps) {
       <span className="sr-only">{t.newTab}</span>
     </a>
   );
-  const group = (kind: EntityKind, title: string, empty: string, cards: Entity[]) => {
-    const found = cards.filter((e) => e.kind === kind);
-    return (
-      <div className="flex flex-col gap-1">
-        <h3 className="text-sm font-medium text-text-muted">{title}</h3>
-        {found.length === 0 ? (
-          <p className="px-2 text-text-muted">{empty}</p>
-        ) : (
-          <ul className="flex flex-col">
-            {found.map((e) => (
-              <li key={e.id}>{newTab(row, `${list}/${e.id}`, e.name, e.source === "series" ? t.fromSeries : undefined)}</li>
-            ))}
-          </ul>
-        )}
-      </div>
-    );
-  };
+  // Solo los grupos que tienen fichas.
+  const sections =
+    state.phase === "ready"
+      ? entitySections(state.data.entities, state.data.groups, lang).filter((s) => s.entities.length > 0)
+      : [];
 
   return (
     <section className="flex min-w-0 flex-col gap-3">
@@ -302,13 +297,19 @@ function Cards({ lang, projectId, dict }: ColumnProps) {
         />
       )}
       {state.phase === "ready" &&
-        (state.data.length === 0 ? (
+        (sections.length === 0 ? (
           <p className="text-text-muted">{t.noCards}</p>
         ) : (
-          <>
-            {group("character", t.characters, t.noCharacters, state.data)}
-            {group("place", t.places, t.noPlaces, state.data)}
-          </>
+          sections.map(({ group, entities }) => (
+            <div key={group.id} className="flex flex-col gap-1">
+              <h3 className="text-sm font-medium break-words text-text-muted">{groupName(group, dict.entities)}</h3>
+              <ul className="flex flex-col">
+                {entities.map((e) => (
+                  <li key={e.id}>{newTab(row, `${list}/${e.id}`, e.name, typeOf(group, e.type_id)?.name)}</li>
+                ))}
+              </ul>
+            </div>
+          ))
         ))}
       <div className="flex flex-wrap gap-3">
         {newTab(`${buttonClasses("secondary")} gap-2`, `${list}/new`, t.newCard)}

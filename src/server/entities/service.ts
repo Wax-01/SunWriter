@@ -1,6 +1,5 @@
-// Casos de uso de las fichas de personaje y lugar y de la plantilla de campos del autor.
-// Todo corre dentro de withUser(): RLS aísla a cada escritor. Editar fichas no toca el
-// updated_at del libro: las fichas no son el manuscrito.
+// Casos de uso de las fichas, sus grupos y tipos. Todo corre dentro de withUser(): RLS aísla a cada escritor.
+// Editar fichas no toca el updated_at del libro: las fichas no son el manuscrito.
 import type { Sql, TransactionSql } from "postgres";
 import { withUser } from "../db/with-user";
 import { docToText } from "../manuscript/content";
@@ -8,34 +7,18 @@ import { listEntityAppearances, listSceneContents, rewriteSceneTexts } from "../
 import { createSearchGuard, type SearchGuardOptions } from "../search/limits";
 import { loadCharTable, normalizeText } from "../search/repository";
 import { cleanQuery, containsWholeWord, likeContains, normalizeWithMap } from "../search/text";
+import { conflict, EntityError, notFound } from "./errors";
+import {
+  createGroupUseCases, groupNotFound, projectStructureScope, seriesStructureScope, typeNotFound,
+} from "./groups";
 import * as repo from "./repository";
 import {
-  InvalidExtraError, InvalidTemplateError, KIND_FIELDS, mergeExtra, resolveTemplate,
-  type CreateEntityInput, type EntityKind, type SaveTemplateInput, type UpdateEntityInput,
+  InvalidExtraError, mergeExtra, relocateValues,
+  type CreateEntityInput, type TemplateField, type UpdateEntityInput,
 } from "./schemas";
+import { fieldNames, loadGroups, scopeOf, type Group } from "./structure";
 
-export type EntityErrorCode = "not_found" | "version_conflict" | "invalid_input" | "invalid_extra" | "invalid_template";
-
-export class EntityError extends Error {
-  constructor(readonly code: EntityErrorCode, message: string, readonly details?: unknown) {
-    super(message);
-  }
-}
-
-const notFound = (message: string) => new EntityError("not_found", message);
-const conflict = (what: string, currentVersion: number) =>
-  new EntityError("version_conflict", `${what} se guardó desde otro lugar.`, { currentVersion });
-
-type TypeField = (typeof KIND_FIELDS)[EntityKind][number];
-
-/** Ficha tal como sale de la API: solo los campos de su tipo. */
-function toEntity(row: repo.EntityRow) {
-  const { id, kind, project_id, series_id, name, extra, version, created_at, updated_at } = row;
-  const fields = Object.fromEntries(KIND_FIELDS[kind].map((f) => [f, row[f]])) as Partial<
-    Pick<repo.EntityRow, TypeField>
-  >;
-  return { id, kind, project_id, series_id, name, ...fields, extra, version, created_at, updated_at };
-}
+export { EntityError, type EntityErrorCode } from "./errors";
 
 /** Cómo aparece una ficha en una escena: con `@`, escrita a mano, o las dos. */
 export type FoundBy = ("mention" | "text")[];
@@ -63,46 +46,73 @@ export function createEntityService({ sql, ...searchOptions }: { sql: Sql } & Se
   const as = <T>(userId: string, fn: (tx: TransactionSql) => Promise<T>) => withUser(sql, userId, fn);
   // Las apariciones leen texto como la búsqueda: comparten su límite y su tiempo máximo.
   const guarded = createSearchGuard(sql, searchOptions);
+  /**
+   * Leer, crear y editar fichas convive entre sí, pero no con un cambio de grupos o de saga a medias: fichas y
+   * grupos se leen en consultas distintas y podrían no coincidir.
+   */
+  const stable = <T>(userId: string, fn: (tx: TransactionSql) => Promise<T>) =>
+    as(userId, async (tx) => {
+      await repo.lockStructure(tx, "shared");
+      return fn(tx);
+    });
 
-  /** Valida `patch` contra la plantilla actual del tipo (en la misma transacción) y lo fusiona. */
-  async function mergedExtra(
-    tx: TransactionSql, kind: EntityKind, current: Record<string, string>,
-    patch: Record<string, string | null> | undefined,
+  /** El grupo y el tipo pedidos, y la plantilla que suman. Los de otro libro o saga "no existen". */
+  function templateOf(groups: Group[], groupId: string, typeId: string | null) {
+    const group = groups.find((g) => g.id === groupId.toLowerCase());
+    if (!group) throw groupNotFound();
+    const type = typeId === null ? null : group.types.find((t) => t.id === typeId.toLowerCase());
+    if (type === undefined) throw typeNotFound();
+    return { group, type, fields: [...group.fields, ...(type?.fields ?? [])] };
+  }
+
+  /**
+   * Fichas tal como salen de la API. `surplus` nombra los valores de campos que la ficha ya no tiene (quitados,
+   * o de otro tipo o grupo).
+   */
+  async function toEntities(tx: TransactionSql, groups: Group[], rows: repo.EntityRow[]) {
+    const names = await fieldNames(tx, groups, rows.flatMap((r) => Object.keys(r.extra)));
+    return rows.map((row) => {
+      const own = new Set(templateOf(groups, row.group_id, row.type_id).fields.map((f) => f.key));
+      const surplus = Object.keys(row.extra).filter((key) => !own.has(key)).map((key) => {
+        const known = names.get(key);
+        return {
+          key, label: known?.label ?? null, builtin: known?.builtin ?? null,
+          type: known?.type ?? ("long_text" as const),
+        };
+      });
+      return { ...row, surplus };
+    });
+  }
+
+  const toEntity = async (tx: TransactionSql, row: repo.EntityRow) =>
+    (await toEntities(tx, await loadGroups(tx, scopeOf(row)), [row]))[0];
+
+  function mergedExtra(
+    current: Record<string, string>, patch: Record<string, string | null> | undefined, template: TemplateField[],
   ) {
-    if (!patch || Object.keys(patch).length === 0) return current;
-    const template = await repo.getTemplate(tx, kind, { lock: true });
     try {
-      return mergeExtra(current, patch, template?.fields ?? []);
+      return mergeExtra(current, patch ?? {}, template);
     } catch (err) {
       if (err instanceof InvalidExtraError) throw new EntityError("invalid_extra", err.message);
       throw err;
     }
   }
 
-  async function insert(
-    tx: TransactionSql, owner: { project_id: string } | { series_id: string }, input: CreateEntityInput,
-  ) {
-    const fields: Partial<Record<TypeField, string | null>> = input;
-    const row = await repo.insertEntity(tx, owner, input.kind, {
-      name: input.name,
-      description: fields.description ?? null,
-      age: fields.age ?? null,
-      appearance: fields.appearance ?? null,
-      personality: fields.personality ?? null,
-      origin: fields.origin ?? null,
-      extra: await mergedExtra(tx, input.kind, {}, input.extra),
+  async function insert(tx: TransactionSql, scope: repo.Scope, input: CreateEntityInput) {
+    const groups = await loadGroups(tx, scope);
+    const { group, type, fields } = templateOf(groups, input.groupId, input.typeId ?? null);
+    const row = await repo.insertEntity(tx, scope, {
+      name: input.name, group_id: group.id, type_id: type?.id ?? null,
+      extra: mergedExtra({}, input.extra, fields),
     });
-    return toEntity(row);
+    return (await toEntities(tx, groups, [row]))[0];
   }
 
-  async function projectOrThrow(tx: TransactionSql, id: string) {
-    const project = await repo.findProject(tx, id);
-    if (!project) throw notFound("Libro no encontrado.");
-    return project;
-  }
-
-  async function seriesOrThrow(tx: TransactionSql, id: string) {
-    if (!(await repo.seriesExists(tx, id))) throw notFound("Saga no encontrada.");
+  async function list(tx: TransactionSql, scope: repo.Scope, groupId?: string) {
+    const groups = await loadGroups(tx, scope);
+    // Un grupo ajeno, de otro libro o inexistente no es "un grupo vacío".
+    if (groupId !== undefined && !groups.some((g) => g.id === groupId.toLowerCase())) throw groupNotFound();
+    return toEntities(tx, groups, await repo.listEntities(tx, scope, groupId));
   }
 
   async function entityOrThrow(tx: TransactionSql, id: string) {
@@ -112,43 +122,24 @@ export function createEntityService({ sql, ...searchOptions }: { sql: Sql } & Se
   }
 
   return {
+    ...createGroupUseCases(as, stable),
+
     // --- Fichas --------------------------------------------------------------------------
-    listProjectEntities: (userId: string, projectId: string, kind?: EntityKind) =>
-      as(userId, async (tx) => {
-        await projectOrThrow(tx, projectId);
-        return (await repo.listByProject(tx, projectId, kind)).map(toEntity);
-      }),
+    /** Las que se usan en el libro: las suyas o, si está en una saga, las de la saga. */
+    listProjectEntities: (userId: string, projectId: string, groupId?: string) =>
+      stable(userId, async (tx) => list(tx, await projectStructureScope(tx, projectId), groupId)),
 
-    listSeriesEntities: (userId: string, seriesId: string, kind?: EntityKind) =>
-      as(userId, async (tx) => {
-        await seriesOrThrow(tx, seriesId);
-        return (await repo.listBySeries(tx, seriesId, kind)).map(toEntity);
-      }),
-
-    /** Fichas que se pueden usar en un libro: las suyas y las de su saga, con su origen. */
-    listAvailableEntities: (userId: string, projectId: string, kind?: EntityKind) =>
-      as(userId, async (tx) => {
-        const { series_id } = await projectOrThrow(tx, projectId);
-        return (await repo.listAvailable(tx, projectId, series_id, kind)).map((row) => ({
-          ...toEntity(row),
-          source: row.project_id ? ("project" as const) : ("series" as const),
-        }));
-      }),
+    listSeriesEntities: (userId: string, seriesId: string, groupId?: string) =>
+      stable(userId, async (tx) => list(tx, await seriesStructureScope(tx, seriesId), groupId)),
 
     createProjectEntity: (userId: string, projectId: string, input: CreateEntityInput) =>
-      as(userId, async (tx) => {
-        await projectOrThrow(tx, projectId);
-        return insert(tx, { project_id: projectId }, input);
-      }),
+      stable(userId, async (tx) => insert(tx, await projectStructureScope(tx, projectId), input)),
 
     createSeriesEntity: (userId: string, seriesId: string, input: CreateEntityInput) =>
-      as(userId, async (tx) => {
-        await seriesOrThrow(tx, seriesId);
-        return insert(tx, { series_id: seriesId }, input);
-      }),
+      stable(userId, async (tx) => insert(tx, await seriesStructureScope(tx, seriesId), input)),
 
     getEntity: (userId: string, entityId: string) =>
-      as(userId, async (tx) => toEntity(await entityOrThrow(tx, entityId))),
+      stable(userId, async (tx) => toEntity(tx, await entityOrThrow(tx, entityId))),
 
     /**
      * ¿En qué escenas aparece la ficha? Con `@` o con el nombre completo escrito a mano (palabra entera).
@@ -184,69 +175,42 @@ export function createEntityService({ sql, ...searchOptions }: { sql: Sql } & Se
             chapter: { id: r.chapter_id, title: r.chapter_title }, foundBy,
           });
         }
-        const { id, kind, name, project_id, series_id } = row;
-        return { entity: { id, kind, name, project_id, series_id }, books };
+        const { id, group_id, type_id, name, project_id, series_id } = row;
+        return { entity: { id, group_id, type_id, name, project_id, series_id }, books };
       }),
 
-    /** Edición parcial con bloqueo optimista: nunca pisa lo guardado desde otro lugar. */
+    /**
+     * Edición parcial con bloqueo optimista: nunca pisa lo guardado desde otro lugar. Al cambiar de grupo o de
+     * tipo, los valores siguen al campo de igual nombre; un cambio de grupo sin typeId deja la ficha sin tipo.
+     */
     updateEntity: (userId: string, entityId: string, input: UpdateEntityInput) =>
-      as(userId, async (tx) => {
+      stable(userId, async (tx) => {
         const current = await entityOrThrow(tx, entityId);
-        const { baseVersion, extra, ...changes } = input;
-        const allowed: readonly string[] = ["name", ...KIND_FIELDS[current.kind]];
-        const foreign = Object.entries(changes).filter(([f, v]) => v !== undefined && !allowed.includes(f));
-        if (foreign.length > 0) {
-          throw new EntityError("invalid_input", "Datos inválidos.",
-            foreign.map(([field]) => ({ field, message: "Este campo no existe en este tipo de ficha." })));
-        }
         // La fusión de abajo parte de la fila leída: solo vale si es la versión que el cliente conoce.
-        if (current.version !== baseVersion) throw conflict("La ficha", current.version);
-        const pick = (f: keyof typeof changes) => (changes[f] === undefined ? current[f] : changes[f]);
-        const row = await repo.updateEntity(tx, entityId, baseVersion, {
-          name: changes.name ?? current.name,
-          description: pick("description"),
-          age: pick("age"),
-          appearance: pick("appearance"),
-          personality: pick("personality"),
-          origin: pick("origin"),
-          extra: await mergedExtra(tx, current.kind, current.extra, extra),
+        if (current.version !== input.baseVersion) throw conflict("La ficha", current.version);
+        const groups = await loadGroups(tx, scopeOf(current));
+        const groupId = input.groupId?.toLowerCase() ?? current.group_id;
+        const typeId = input.typeId !== undefined
+          ? input.typeId
+          : groupId === current.group_id ? current.type_id : null;
+        const { group, type, fields } = templateOf(groups, groupId, typeId);
+        const moved = group.id !== current.group_id || (type?.id ?? null) !== current.type_id;
+        const values = moved
+          ? relocateValues(current.extra, await fieldNames(tx, groups, Object.keys(current.extra)), fields)
+          : current.extra;
+        const row = await repo.updateEntity(tx, entityId, input.baseVersion, {
+          name: input.name ?? current.name, group_id: group.id, type_id: type?.id ?? null,
+          extra: mergedExtra(values, input.extra, fields),
         });
         if (!row) throw conflict("La ficha", (await entityOrThrow(tx, entityId)).version);
         // El texto que ve la búsqueda lleva el nombre nuevo (la ficha ya está bloqueada por el UPDATE).
         if (row.name !== current.name) await rewriteSceneTexts(tx, entityId);
-        return toEntity(row);
+        return (await toEntities(tx, groups, [row]))[0];
       }),
 
     deleteEntity: (userId: string, entityId: string) =>
       as(userId, async (tx) => {
         if (!(await repo.deleteEntity(tx, entityId))) throw notFound("Ficha no encontrada.");
-      }),
-
-    // --- Plantillas ----------------------------------------------------------------------
-    getTemplate: (userId: string, kind: EntityKind) =>
-      as(userId, async (tx) => {
-        const template = await repo.getTemplate(tx, kind);
-        return { kind, fields: template?.fields ?? [], version: template?.version ?? 0 };
-      }),
-
-    /** Reemplaza la plantilla. Quitar un campo no borra los valores ya guardados en las fichas. */
-    saveTemplate: (userId: string, kind: EntityKind, input: SaveTemplateInput) =>
-      as(userId, async (tx) => {
-        const current = await repo.getTemplate(tx, kind);
-        const currentVersion = current?.version ?? 0;
-        if (input.baseVersion !== currentVersion) throw conflict("La plantilla", currentVersion);
-        let fields;
-        try {
-          fields = resolveTemplate(current?.fields ?? [], input.fields);
-        } catch (err) {
-          if (err instanceof InvalidTemplateError) throw new EntityError("invalid_template", err.message);
-          throw err;
-        }
-        const saved = current
-          ? await repo.updateTemplate(tx, kind, input.baseVersion, fields)
-          : await repo.insertTemplate(tx, kind, fields);
-        if (!saved) throw conflict("La plantilla", (await repo.getTemplate(tx, kind))?.version ?? 0);
-        return { kind, fields: saved.fields, version: saved.version };
       }),
   };
 }

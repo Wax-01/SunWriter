@@ -31,8 +31,10 @@ JavaScript separan palabras y en Postgres no.
 - Top 5 de un capítulo. No distingue mayúsculas ni puntuación; sí tildes. Formas verbales y plurales van aparte.
 - Un guion o un apóstrofo unen («franco-alemán», «don't»); una raya separa. «Ana's» es «Ana». Las cifras solas no
   entran. En un empate va primero la que aparece antes.
-- Se excluyen los nombres de los personajes del libro y de su saga, completos y por partes, con o sin tilde (la ñ no es
-  una n con tilde). Los lugares no. Un apodo que no forme parte del nombre sí sale: las fichas no tienen ese campo.
+- Se excluyen los nombres de las fichas del libro y de su saga, completos y por partes, con o sin tilde (la ñ no es
+  una n con tilde), de todos los grupos salvo «Lugares» por defecto (SW-27, ADR 0020). Los grupos propios también se
+  excluyen. Si «Lugares» se renombra deja de ser el de por defecto y sus nombres se excluyen: se acepta. Un apodo que no
+  forme parte del nombre sí sale: las fichas no tienen ese campo.
 - Se excluyen las palabras vacías de español e inglés, unidas, sea cual sea el idioma de la interfaz: artículos,
   preposiciones, conjunciones, pronombres, las formas de ser, estar, haber, *be*, *have* y *do*, y los adverbios comunes
   de negación, afirmación, cantidad, lugar, tiempo y modo. También los modales del inglés (*would*, *could*, *can*,
@@ -40,6 +42,6 @@ JavaScript separan palabras y en Postgres no.
   cambio *will*, *can*, *may* o *might* usados como sustantivo no salen. Los terminados en «-mente» o *-ly* con significado propio
   («lentamente», *slowly*) sí salen. A cambio, puede desaparecer alguna palabra con significado: «son» o «sea» en un
   texto en inglés, o «bien» y «mal» usadas como sustantivo.
-- Qué ficha es de un personaje se decide en una sola función (`characterNames`).
+- Qué nombres se excluyen se decide en una sola función (`characterNames`).
 
 Todo se calcula en el navegador, con la ruta del manuscrito que ya existía: sin migraciones ni rutas nuevas.

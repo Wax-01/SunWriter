@@ -99,6 +99,8 @@ type SheetProps = {
   /** El autor cambió el texto. */
   onType: () => void;
   mentionsDict: Dictionary["editor"]["mentions"];
+  /** De aquí salen los nombres de los grupos por defecto. */
+  entitiesDict: Dictionary["entities"];
   errors: Dictionary["errors"];
   onNotice: (message: string) => void;
   /** Cambia cada vez que se pide saltar a un resultado de la búsqueda. */
@@ -112,7 +114,7 @@ type SheetProps = {
 };
 
 // Una escena en TipTap: párrafos, negrita, cursiva, separador y menciones. Se monta de nuevo por cada escena que se abre.
-export function Sheet({ content: opened, saver, editable, label, toolbar, dict, takeEntry, placedSceneId, onLeave, onWords, onMentions, onType, mentionsDict, errors, onNotice, jumpTurn, searching, autoDash, separator }: SheetProps) {
+export function Sheet({ content: opened, saver, editable, label, toolbar, dict, takeEntry, placedSceneId, onLeave, onWords, onMentions, onType, mentionsDict, entitiesDict, errors, onNotice, jumpTurn, searching, autoDash, separator }: SheetProps) {
   const counting = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { store, activate } = useMentions();
   const mentionState = useMentionState(store);
@@ -239,9 +241,9 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
   const results = picker ? searchEntities(mentionState.entities, query) : [];
   const options: PickerOption[] = [
     ...results.map((entity) => ({ type: "entity" as const, entity })),
-    // Con la lista en camino no se sabe si la ficha ya existe; si no se pudo cargar, se deja crear.
+    // Con la lista en camino no se sabe si la ficha ya existe. Si nunca cargó, no hay grupos donde crearla.
     ...(picker && mentionState.status !== "loading" && name && name.length <= 200
-      ? (["character", "place"] as const).map((kind) => ({ type: "create" as const, kind, name }))
+      ? mentionState.groups.map((group) => ({ type: "create" as const, group, name }))
       : []),
   ];
   // Sin resultados no hay nada preseleccionado: Intro hace un párrafo nuevo y a «Crear» se llega con la flecha.
@@ -276,7 +278,7 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
       range.to = transaction.mapping.map(range.to, -1);
     };
     editor.on("transaction", follow);
-    const result = await store.create(option.kind, option.name);
+    const result = await store.create(option.group.id, option.name);
     editor.off("transaction", follow);
     if (!result) return;
     if (!result.ok) {
@@ -434,6 +436,8 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
           anchor={picker.clientRect}
           editorElement={editor.view.dom}
           dict={mentionsDict}
+          groups={mentionState.groups}
+          names={entitiesDict}
           onActive={(index) => setChosen({ query, index })}
           onPick={(option) => void pick(option)}
           onOutside={closePicker}

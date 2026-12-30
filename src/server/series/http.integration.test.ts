@@ -10,7 +10,8 @@ import { createSeriesHandlers } from "./http";
 import { createSeriesService } from "./service";
 
 const sql = postgres(inject("appDbUrl"), { onnotice: () => {} });
-afterAll(() => sql.end());
+const owner = postgres(inject("ownerDbUrl"), { onnotice: () => {} });
+afterAll(() => Promise.all([sql.end(), owner.end()]));
 
 const auth = createAuthService({
   sql, keyring: parseKeyring(`v1:${randomBytes(32).toString("base64")}`, "v1"), backupPepper: randomBytes(32),
@@ -127,6 +128,19 @@ describe("API de sagas", () => {
     expect(removed.status).toBe(204);
     expect((await h.deleteSeries(req("DELETE"), sid)).status).toBe(204);
     expect((await h.getSeries(req("GET"), sid)).status).toBe(404);
+  });
+
+  it("borrar una saga con fichas: 409 series_not_empty", async () => {
+    const created = await json(await h.createSeries(req("POST", { name: "Con fichas" })));
+    const sid = ctx({ seriesId: created.id });
+    // El dueño de la saga crea en ella una ficha.
+    await owner`
+      INSERT INTO sunwriter.entities (owner_id, series_id, group_id, name)
+      SELECT owner_id, series_id, id, 'Eva' FROM sunwriter.entity_groups WHERE series_id = ${created.id}`;
+    const res = await h.deleteSeries(req("DELETE"), sid);
+    expect(res.status).toBe(409);
+    expect((await json(res)).error.code).toBe("series_not_empty");
+    expect((await h.getSeries(req("GET"), sid)).status).toBe(200);
   });
 
   it("valida el nombre y el projectId", async () => {

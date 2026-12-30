@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  createEntitySchema, generateFieldKey, InvalidExtraError, InvalidTemplateError, mergeExtra, resolveTemplate,
-  saveTemplateSchema, updateEntitySchema, type TemplateField,
+  createEntitySchema, fieldNameKey, generateFieldKey, groupNameKey, InvalidExtraError, InvalidTemplateError,
+  mergeExtra, relocateValues, resolveTemplate, updateEntitySchema, updateTemplateSchema, type TemplateField,
 } from "./schemas";
 
 const template: TemplateField[] = [
@@ -36,14 +36,83 @@ describe("keys de la plantilla", () => {
     for (const fields of bad) expect(() => resolveTemplate(template, fields)).toThrow(InvalidTemplateError);
   });
 
-  it("el esquema limita cantidad, etiqueta y tipo", () => {
+  it("el esquema limita etiqueta y tipo, y pide nombre o campos", () => {
     const field = { label: "x", type: "text" };
-    const ok = (fields: unknown[]) => saveTemplateSchema.safeParse({ baseVersion: 0, fields }).success;
-    expect(ok(Array.from({ length: 50 }, () => field))).toBe(true);
-    expect(ok(Array.from({ length: 51 }, () => field))).toBe(false);
+    const ok = (fields: unknown[]) => updateTemplateSchema.safeParse({ baseVersion: 1, fields }).success;
+    expect(ok([field, { ...field, key: "f_aaaaaaaaaa", label: null }])).toBe(true);
+    expect(updateTemplateSchema.safeParse({ baseVersion: 1 }).success).toBe(false);
     expect(ok([{ ...field, label: "   " }])).toBe(false);
     expect(ok([{ ...field, label: "x".repeat(101) }])).toBe(false);
     expect(ok([{ ...field, type: "number" }])).toBe(false);
+  });
+});
+
+describe("campos por defecto y límite", () => {
+  const age: TemplateField = { key: "f_cccccccccc", label: null, type: "text", builtin: "age" };
+
+  it("un campo por defecto sigue sin etiqueta hasta que se renombra", () => {
+    expect(resolveTemplate([age], [{ key: age.key, label: null, type: "long_text" }]))
+      .toEqual([{ ...age, type: "long_text" }]);
+    expect(resolveTemplate([age], [{ key: age.key, label: "Años", type: "text" }]))
+      .toEqual([{ key: age.key, label: "Años", type: "text" }]);
+    // Ni un campo nuevo ni uno propio pueden quedarse sin etiqueta.
+    expect(() => resolveTemplate([age], [{ label: null, type: "text" }])).toThrow(InvalidTemplateError);
+    expect(() => resolveTemplate(template, [{ key: fears, label: null, type: "text" }])).toThrow(InvalidTemplateError);
+  });
+
+  it("el nombre por defecto, en cualquiera de los dos idiomas, cuenta como igual", () => {
+    for (const label of ["Edad", " age "]) {
+      expect(() => resolveTemplate([age], [{ key: age.key, label: null, type: "text" }, { label, type: "text" }]))
+        .toThrow(InvalidTemplateError);
+      expect(fieldNameKey({ label })).toBe(fieldNameKey(age));
+    }
+    expect(groupNameKey({ name: "Personajes", builtin: null }))
+      .toBe(groupNameKey({ name: null, builtin: "characters" }));
+    expect(groupNameKey({ name: "Places", builtin: null })).toBe(groupNameKey({ name: null, builtin: "places" }));
+  });
+
+  it("pasa a minúsculas letra a letra, como la BD", () => {
+    expect(groupNameKey({ name: "ΑΣ", builtin: null })).toBe(groupNameKey({ name: "ασ", builtin: null }));
+    expect(groupNameKey({ name: "İ", builtin: null })).toBe(groupNameKey({ name: "i", builtin: null }));
+  });
+
+  it("una plantilla que ya pasa de 50 campos se puede conservar y reducir, pero no ampliar", () => {
+    const big: TemplateField[] = Array.from({ length: 53 }, (_, i) => ({
+      key: `f_${String(i).padStart(10, "0")}`, label: `c${i}`, type: "text",
+    }));
+    const same = big.map(({ key, label, type }) => ({ key, label, type }));
+    expect(resolveTemplate(big, same)).toHaveLength(53);
+    expect(resolveTemplate(big, same.slice(1))).toHaveLength(52);
+    expect(() => resolveTemplate(big, [...same.slice(1), { label: "nuevo", type: "text" }])).toThrow(InvalidTemplateError);
+    expect(() => resolveTemplate([], Array.from({ length: 51 }, (_, i) => ({ label: `n${i}`, type: "text" as const }))))
+      .toThrow(InvalidTemplateError);
+  });
+
+  it("los repetidos que ya había se conservan mientras no se toquen", () => {
+    const twins: TemplateField[] = [age, { key: "f_dddddddddd", label: "Edad", type: "text" }];
+    const same = twins.map(({ key, label, type }) => ({ key, label, type }));
+    expect(resolveTemplate(twins, same)).toEqual(twins);
+    expect(() => resolveTemplate(twins, [...same, { label: "age", type: "text" }])).toThrow(InvalidTemplateError);
+  });
+});
+
+describe("relocateValues", () => {
+  const target: TemplateField[] = [
+    { key: "f_1111111111", label: "Miedos", type: "text" },
+    { key: "f_2222222222", label: null, type: "text", builtin: "age" },
+  ];
+  const names = new Map<string, { label: string | null; builtin?: string | null }>([
+    [fears, { label: "miedos" }], ["f_3333333333", { label: "Age" }], [nick, { label: "Apodo" }],
+  ]);
+
+  it("el valor pasa al campo de igual nombre; lo que no encaja se queda con su key", () => {
+    expect(relocateValues({ [fears]: "mar", f_3333333333: "30", [nick]: "Nico", f_4444444444: "?" }, names, target))
+      .toEqual({ f_1111111111: "mar", f_2222222222: "30", [nick]: "Nico", f_4444444444: "?" });
+  });
+
+  it("si el campo de destino ya tiene texto, no se pisa", () => {
+    const extra = { [fears]: "viejo", f_1111111111: "nuevo" };
+    expect(relocateValues(extra, names, target)).toEqual(extra);
   });
 });
 
@@ -70,23 +139,23 @@ describe("mergeExtra", () => {
 });
 
 describe("esquemas de fichas", () => {
-  it("normaliza vacíos a null y recorta el nombre", () => {
-    const parsed = createEntitySchema.parse({ kind: "character", name: "  Ana ", age: "  ", origin: "" });
-    expect(parsed).toEqual({ kind: "character", name: "Ana", age: null, origin: null });
-    expect(updateEntitySchema.parse({ baseVersion: 1, age: null })).toEqual({ baseVersion: 1, age: null });
+  const groupId = "00000000-0000-4000-8000-000000000000";
+
+  it("recorta el nombre y admite ficha sin tipo", () => {
+    expect(createEntitySchema.parse({ name: "  Ana ", groupId })).toEqual({ name: "Ana", groupId });
+    expect(updateEntitySchema.parse({ baseVersion: 1, typeId: null })).toEqual({ baseVersion: 1, typeId: null });
   });
 
-  it("rechaza campos ajenos al tipo, nombre vacío, límites y caracteres que la BD no admite", () => {
+  it("rechaza campos sueltos, nombre vacío, límites y caracteres que la BD no admite", () => {
     const bad = [
-      { kind: "character", name: "Ana", description: "x" },
-      { kind: "place", name: "Puerto", age: "300" },
-      { kind: "place", name: "   " },
-      { kind: "monster", name: "x" },
-      { kind: "character", name: "x".repeat(201) },
-      { kind: "character", name: "x", age: "x".repeat(101) },
-      { kind: "place", name: "x", description: "x".repeat(10_001) },
-      { kind: "place", name: "x\u0000" },
-      { kind: "place", name: "x", extra: { a: 3 } },
+      { name: "Ana", groupId, age: "3" },
+      { name: "Ana", groupId, kind: "character" },
+      { name: "Ana" },
+      { name: "Ana", groupId: "x" },
+      { name: "   ", groupId },
+      { name: "x".repeat(201), groupId },
+      { name: "x\u0000", groupId },
+      { name: "x", groupId, extra: { a: 3 } },
     ];
     for (const body of bad) expect(createEntitySchema.safeParse(body).success).toBe(false);
   });
@@ -95,7 +164,7 @@ describe("esquemas de fichas", () => {
     for (const body of [{ baseVersion: 1 }, { baseVersion: 1, extra: {} }]) {
       expect(updateEntitySchema.safeParse(body).success).toBe(false);
     }
-    for (const body of [{ baseVersion: 1, age: null }, { baseVersion: 1, extra: { f_aaaaaaaaaa: null } }]) {
+    for (const body of [{ baseVersion: 1, groupId }, { baseVersion: 1, extra: { f_aaaaaaaaaa: null } }]) {
       expect(updateEntitySchema.safeParse(body).success).toBe(true);
     }
   });
@@ -104,15 +173,15 @@ describe("esquemas de fichas", () => {
     // JSON.parse, como la API: un literal { __proto__: … } no crearía la propiedad.
     for (const key of ["__proto__", "constructor", "nope", "f_corta", "f_AAAAAAAAAA"]) {
       const extra = JSON.parse(`{ "${key}": "x" }`);
-      expect(createEntitySchema.safeParse({ kind: "place", name: "x", extra }).success, key).toBe(false);
+      expect(createEntitySchema.safeParse({ name: "x", groupId, extra }).success, key).toBe(false);
       expect(updateEntitySchema.safeParse({ baseVersion: 1, extra }).success, key).toBe(false);
     }
-    const parsed = createEntitySchema.parse({ kind: "place", name: "x" });
+    const parsed = createEntitySchema.parse({ name: "x", groupId });
     expect(parsed).not.toHaveProperty("extra");
   });
 
-  it("el PATCH exige baseVersion, no admite kind y no deja borrar el nombre", () => {
-    for (const body of [{ name: "x" }, { baseVersion: 1, kind: "place" }, { baseVersion: 1, name: null }]) {
+  it("el PATCH exige baseVersion, no admite campos sueltos y no deja borrar el nombre", () => {
+    for (const body of [{ name: "x" }, { baseVersion: 1, age: "1" }, { baseVersion: 1, name: null }]) {
       expect(updateEntitySchema.safeParse(body).success).toBe(false);
     }
   });

@@ -47,13 +47,13 @@ export function typedAt(transaction: Transaction, pos: number): boolean {
 /** Sin mayúsculas ni acentos. */
 export const normalizeName = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-/** Las fichas cuyo nombre contiene lo escrito: primero las que empiezan así y, dentro, las del libro antes. */
+/** Las fichas cuyo nombre contiene lo escrito: primero las que empiezan así. */
 export function searchEntities(entities: readonly Entity[], query: string): Entity[] {
   const wanted = normalizeName(query.trim());
   return entities
     .flatMap((entity) => {
       const at = normalizeName(entity.name).indexOf(wanted);
-      return at === -1 ? [] : [{ entity, rank: (at === 0 ? 0 : 2) + (entity.source === "series" ? 1 : 0) }];
+      return at === -1 ? [] : [{ entity, rank: at === 0 ? 0 : 1 }];
     })
     .sort((a, b) => a.rank - b.rank || a.entity.name.localeCompare(b.entity.name))
     .map(({ entity }) => entity);

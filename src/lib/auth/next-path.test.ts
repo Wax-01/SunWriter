@@ -5,7 +5,7 @@ describe("safeNextPath", () => {
   it("acepta las rutas propias que exigen sesión, con sus parámetros", () => {
     for (const path of [
       "/es/projects", "/en/projects/0b7e/entities/new", "/es/projects/0b7e?scene=1a2b",
-      "/en/templates/place", "/es/account",
+      "/en/projects/0b7e/groups/1a2b", "/es/account",
     ]) {
       expect(safeNextPath(path), path).toBe(path);
     }
@@ -42,7 +42,7 @@ describe("loginPath y afterLoginPath", () => {
     }
   });
   it("viniendo de una demo, respeta las demás páginas", () => {
-    for (const path of ["/es/account", "/es/templates/place", "/es/projects"]) {
+    for (const path of ["/es/account", "/es/projects"]) {
       expect(afterLoginPath("es", path, true), path).toBe(path);
     }
   });

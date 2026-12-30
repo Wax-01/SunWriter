@@ -29,7 +29,7 @@ async function NewEntity({ params }: { params: Promise<{ projectId: string }> })
         {t.backToCards}
       </BackLink>
       <h1 className="text-xl font-semibold">{t.newTitle}</h1>
-      <NewEntityForm key={project.id} lang={lang} projectId={project.id} seriesId={project.seriesId} dict={t} errors={dict.errors} />
+      <NewEntityForm key={project.id} lang={lang} projectId={project.id} dict={t} errors={dict.errors} />
     </div>
   );
 }

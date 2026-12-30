@@ -3,6 +3,8 @@
 import { generateKeyBetween } from "fractional-indexing";
 import type { Sql, TransactionSql } from "postgres";
 import { withUser } from "../db/with-user";
+import { lockStructure } from "../entities/repository";
+import { createDefaultGroup, projectScope } from "../entities/structure";
 import {
   countWords, docToText, extractMentionIds, InvalidDocumentError, mentionNames, validateDoc, type DocNode,
 } from "./content";
@@ -121,7 +123,12 @@ export function createManuscriptService(deps: ManuscriptDeps) {
     // --- Libros --------------------------------------------------------------------------
     listProjects: (userId: string) => as(userId, (tx) => repo.listProjects(tx)),
 
-    createProject: (userId: string, title: string) => as(userId, (tx) => repo.insertProject(tx, title)),
+    createProject: (userId: string, title: string) =>
+      as(userId, async (tx) => {
+        const project = await repo.insertProject(tx, title);
+        await createDefaultGroup(tx, projectScope(project.id));
+        return project;
+      }),
 
     /** Estructura del libro: capítulos en orden, cada uno con sus escenas (sin el texto). */
     getOutline: (userId: string, projectId: string) =>
@@ -154,6 +161,8 @@ export function createManuscriptService(deps: ManuscriptDeps) {
 
     deleteProject: (userId: string, projectId: string) =>
       as(userId, async (tx) => {
+        // No a la vez que el libro entra en una saga: bloquean fichas y libro en orden contrario.
+        await lockStructure(tx, "shared");
         if (!(await repo.deleteProject(tx, projectId))) throw notFound("Libro");
       }),
 

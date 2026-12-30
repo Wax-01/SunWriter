@@ -1,5 +1,5 @@
 // Pegar varios campos en la plantilla: separar el texto en nombres y decidir cuáles se pueden agregar. Sin navegador.
-import { MAX_FIELDS, MAX_LABEL, type DraftField } from "./template-draft";
+import { MAX_FIELDS, MAX_LABEL } from "./template-draft";
 
 export type PasteRejection = "tooLong" | "duplicate" | "limit";
 export type PasteResult = { accepted: string[]; rejected: { name: string; reason: PasteRejection }[] };
@@ -39,7 +39,7 @@ export function splitNames(text: string, { commas = true }: { commas?: boolean }
 }
 
 /** Reparte los nombres entre los que caben en la lista y los que no. Los rechazados no gastan cupo. */
-export function classifyNames(names: readonly string[], fields: readonly Pick<DraftField, "label">[]): PasteResult {
+export function classifyNames(names: readonly string[], fields: readonly { label: string }[]): PasteResult {
   const seen = new Set(fields.map((f) => f.label.trim().toLowerCase()));
   const result: PasteResult = { accepted: [], rejected: [] };
   for (const name of names) {

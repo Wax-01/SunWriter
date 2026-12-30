@@ -3,8 +3,8 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { withUser } from "../db/with-user";
 import * as repo from "./repository";
-import { createEntitySchema } from "../entities/schemas";
 import { createEntityService } from "../entities/service";
+import { addProjectEntity } from "../entities/test-fixtures";
 import type { DocNode } from "./content";
 import { createManuscriptService, ManuscriptError, TRASH_RETENTION_DAYS, type ManuscriptService } from "./service";
 
@@ -163,13 +163,12 @@ describe("borrar", () => {
 });
 
 describe("menciones", () => {
-  const character = (name: string) => createEntitySchema.parse({ kind: "character", name });
   const appearances = async (userId: string, entityId: string) =>
     (await ents.listEntityScenes(userId, entityId)).books.flatMap((b) => b.scenes.map((s) => s.title));
 
   it("'¿en qué escenas aparece?' no muestra lo borrado y lo vuelve a mostrar al restaurar", async () => {
     const { ch1, a, b } = await seedBook();
-    const ent = await ents.createProjectEntity(alice, a.project_id, character("Ana"));
+    const ent = await addProjectEntity(ents, alice, a.project_id, "Ana");
     await svc.saveContent(alice, a.id, { content: mdoc(ent.id), baseVersion: 1 });
     await svc.saveContent(alice, b.id, { content: mdoc(ent.id), baseVersion: 1 });
     expect(await appearances(alice, ent.id)).toEqual(["a", "b"]);
@@ -187,7 +186,7 @@ describe("menciones", () => {
 
   it("al restaurar se re-sincronizan las menciones desde el contenido (una escena y un capítulo)", async () => {
     const { ch1, a, b } = await seedBook();
-    const ent = await ents.createProjectEntity(alice, a.project_id, character("Ana"));
+    const ent = await addProjectEntity(ents, alice, a.project_id, "Ana");
     await svc.saveContent(alice, a.id, { content: mdoc(ent.id), baseVersion: 1 });
     await svc.saveContent(alice, b.id, { content: mdoc(ent.id), baseVersion: 1 });
     await svc.deleteScene(alice, a.id);
@@ -399,9 +398,8 @@ describe("papelera", () => {
 
 describe("limpieza definitiva", () => {
   it("al vencer el plazo se elimina de verdad, con sus versiones y menciones, al borrar, restaurar o listar", async () => {
-    const ent = createEntitySchema.parse({ kind: "character", name: "Ana" });
     const { project, ch1, ch2, a, b } = await seedBook();
-    const ana = await ents.createProjectEntity(alice, project.id, ent);
+    const ana = await addProjectEntity(ents, alice, project.id, "Ana");
     await svc.saveContent(alice, a.id, { content: mdoc(ana.id), baseVersion: 1 });
     await svc.createManualVersion(alice, a.id);
     await svc.createManualVersion(alice, b.id);

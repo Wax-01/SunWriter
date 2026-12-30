@@ -1,21 +1,23 @@
 "use client";
 
-// El panel de fichas del editor: «Resaltar todas», una sección plegable por tipo y la ficha desplegada (ADR 0016).
+// El panel de fichas del editor: «Resaltar todas», una sección plegable por grupo y la ficha desplegada (ADR 0016).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { CaretDown, CaretRight, Highlighter, X } from "@phosphor-icons/react/ssr";
 import { translateEntityError } from "@/i18n/entity-errors";
 import { entitySections } from "@/lib/editor/entity-sections";
 import { visibleFields } from "@/lib/editor/entity-fields";
 import { isHighlighted } from "@/lib/editor/mention-highlight";
-import { entitiesApi, type EntityKind } from "@/lib/entities/client";
-import { CardBody, EntityCard, focusPanel, keepFocusInPanel, keepFocusNearby, LoadingLines, type CardDetail, type DetailProps } from "./EntityCard";
+import { entitiesApi } from "@/lib/entities/client";
+import { groupName, templateOf, typeOf } from "@/lib/entities/groups";
+import { fill } from "@/i18n/format";
+import { CardBody,EntityCard, focusPanel, keepFocusInPanel, keepFocusNearby, LoadingLines, type CardDetail, type DetailProps } from "./EntityCard";
 import { useMentions, useMentionState } from "./mentions";
 
 /** Una mención pulsada; `n` cambia con cada pulsación, también en la misma. */
 export type Activation = { id: string; n: number };
 
-/** Al entrar al editor: personajes a la vista y lugares plegados. No se recuerda entre visitas. */
-const OPEN_AT_START: Record<EntityKind, boolean> = { character: true, place: false };
+/** Al entrar al editor: el primer grupo a la vista y los demás plegados. No se recuerda entre visitas. */
+const OPEN_AT_START: Readonly<Record<string, boolean>> = {};
 
 type Props = Pick<DetailProps, "lang" | "projectId" | "newTab" | "dict" | "errors" | "entitiesDict" | "onOpenScene"> & {
   activation: Activation | null;
@@ -31,14 +33,14 @@ export function EntityPanel({ activation, turn, onClose, onHighlight, onHighligh
   const { lang, projectId, newTab, dict, errors, entitiesDict } = shared;
   const t = dict.entityPanel;
   const { store } = useMentions();
-  const { status, entities, highlight } = useMentionState(store);
+  const { status, entities, groups, highlight } = useMentionState(store);
   const [open, setOpen] = useState(OPEN_AT_START);
   /** La única ficha desplegada, en minúsculas. */
   const [expanded, setExpanded] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<CardDetail | null>(null);
   const [again, setAgain] = useState(0);
   const [seen, setSeen] = useState(0);
-  /** Falta abrir la sección de la mención pulsada: su tipo no se sabe hasta tener la lista. */
+  /** Falta abrir la sección de la mención pulsada: su grupo no se sabe hasta tener la lista. */
   const [reveal, setReveal] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   /** La última pulsación cuya ficha ya se llevó a la vista. */
@@ -52,7 +54,7 @@ export function EntityPanel({ activation, turn, onClose, onHighlight, onHighligh
     setReveal(true);
   } else if (reveal && row) {
     setReveal(false);
-    setOpen((o) => ({ ...o, [row.kind]: true }));
+    setOpen((o) => ({ ...o, [row.group_id]: true }));
   }
 
   // Next conserva oculta la página al salir: al volver las secciones están como al entrar.
@@ -98,16 +100,19 @@ export function EntityPanel({ activation, turn, onClose, onHighlight, onHighligh
       }
       if (store.getState().status === "ready" && !listed()) return setLoaded({ id, phase: "elsewhere" });
       store.remember(entity);
-      const template = await entitiesApi.getTemplate(entity.kind);
+      // Los grupos se piden de nuevo: sus campos pudieron cambiar en otra pestaña.
+      const found = await entitiesApi.listGroups(projectId);
       if (late) return;
-      if (!template.ok) return fail(template.error);
-      setLoaded({ id, phase: "ready", entity, fields: visibleFields(entity, template.data.fields, t.fields) });
+      if (!found.ok) return fail(found.error);
+      const group = found.data.groups.find((g) => g.id === entity.group_id);
+      if (!group) return fail({ status: 0, code: "unknown" });
+      setLoaded({ id, phase: "ready", entity, fields: visibleFields(entity, templateOf(group, entity.type_id), entitiesDict) });
     }
     void load(expanded);
     return () => {
       late = true;
     };
-  }, [expanded, turn, again, store, t.fields]);
+  }, [expanded, turn, again, store, projectId, entitiesDict]);
 
   // Lo cargado de otra ficha no se muestra.
   const detail = loaded && loaded.id === expanded ? loaded : null;
@@ -146,11 +151,7 @@ export function EntityPanel({ activation, turn, onClose, onHighlight, onHighligh
   }
 
   const body = <CardBody {...shared} detail={detail} onRetry={retry} />;
-  const sections = entitySections(entities, lang);
-  const titles: Record<EntityKind, { title: string; empty: string; create: string }> = {
-    character: { title: entitiesDict.characters, empty: t.noCharacters, create: t.createCharacter },
-    place: { title: entitiesDict.places, empty: t.noPlaces, create: t.createPlace },
-  };
+  const sections = entitySections(entities, groups, lang);
 
   return (
     <div ref={root} className="flex flex-col gap-3 p-3">
@@ -223,37 +224,37 @@ export function EntityPanel({ activation, turn, onClose, onHighlight, onHighligh
       )}
 
       {status === "ready" &&
-        (["character", "place"] as const).map((kind) => {
-          const cards = sections[kind];
-          const { title, empty, create } = titles[kind];
-          const id = `${sectionId}-${kind}`;
+        sections.map(({ group, entities: cards }, index) => {
+          const title = groupName(group, entitiesDict);
+          const shown = open[group.id] ?? index === 0;
+          const id = `${sectionId}-${group.id}`;
           return (
-            <div key={kind} data-focus-home className="flex flex-col gap-1">
+            <div key={group.id} data-focus-home className="flex flex-col gap-1">
               <h3>
                 <button
                   type="button"
                   data-focus-target
-                  onClick={() => setOpen((o) => ({ ...o, [kind]: !o[kind] }))}
-                  aria-expanded={open[kind]}
+                  onClick={() => setOpen((o) => ({ ...o, [group.id]: !shown }))}
+                  aria-expanded={shown}
                   aria-controls={id}
                   className="flex min-h-10 w-full items-center gap-1.5 rounded-control px-1 text-left font-semibold hover:bg-sheet active:bg-divider"
                 >
-                  {open[kind] ? <CaretDown aria-hidden="true" size={16} /> : <CaretRight aria-hidden="true" size={16} />}
-                  {title}
+                  {shown ? <CaretDown aria-hidden="true" size={16} /> : <CaretRight aria-hidden="true" size={16} />}
+                  <span className="min-w-0 break-words">{title}</span>
                   <span className="ml-auto text-sm font-normal text-text-muted">{cards.length}</span>
                 </button>
               </h3>
-              <div id={id} hidden={!open[kind]}>
+              <div id={id} hidden={!shown}>
                 {cards.length === 0 ? (
                   <div ref={keepFocusNearby} className="flex flex-col items-start gap-1 px-1 text-sm">
-                    <p className="text-text-muted">{empty}</p>
+                    <p className="break-words text-text-muted">{fill(t.empty, { group: title })}</p>
                     <a
-                      href={`/${lang}/projects/${projectId}/entities/new?kind=${kind}`}
+                      href={`/${lang}/projects/${projectId}/entities/new?group=${group.id}`}
                       target="_blank"
                       rel="noopener"
                       className="inline-flex min-h-9 items-center rounded-control font-medium text-accent underline underline-offset-4"
                     >
-                      {create}
+                      {fill(t.createIn, { group: title })}
                       <span className="sr-only"> {newTab}</span>
                     </a>
                   </div>
@@ -265,6 +266,7 @@ export function EntityPanel({ activation, turn, onClose, onHighlight, onHighligh
                         <EntityCard
                           key={key}
                           entity={entity}
+                          type={typeOf(group, entity.type_id)?.name}
                           expanded={expanded === key}
                           highlighted={isHighlighted(highlight, key)}
                           dict={dict}

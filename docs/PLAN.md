@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-28 (SW-25: información del libro, contador y palabras repetidas; SW-26: pegar varios campos en las plantillas; SW-19: landing y estilos Jardín, Girasol, Faro, Atardecer y Neutra; SW-18: criterios para las pruebas; SW-17: panel de fichas y resaltado por ficha; SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
+> Última actualización: 2026-12-29 (SW-27: grupos propios, tipos y campos editables en las fichas; SW-25: información del libro, contador y palabras repetidas; SW-26: pegar varios campos en las plantillas; SW-19: landing y estilos Jardín, Girasol, Faro, Atardecer y Neutra; SW-18: criterios para las pruebas; SW-17: panel de fichas y resaltado por ficha; SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
 > PDF; SW-8: editor de escenas; SW-10: demo temporal y mantenimiento periódico)
 
 ## Estado de las decisiones
@@ -20,7 +20,7 @@
 | Archivos exportados | `bytea` temporal en Postgres con `expires_at` | Decidido |
 | Editor | TipTap, solo párrafo, negrita, cursiva, separador y menciones (ADR 0010, SW-8 y SW-9) | Decidido |
 | Menciones | Nodo de mención de TipTap, invisible fuera del editor; al guardar se sincroniza `scene_entities` y las inválidas se ignoran e informan en `ignoredMentions` (ADR 0006, SW-5). UI: buscador de `@`, crear ficha, nombre actual y panel de la ficha (ADR 0010, SW-9) | Decidido |
-| Fichas | Campos básicos + `extra jsonb` + plantilla por autor; API de personajes y lugares (ADR 0004). UI: lista, alta, ficha, apariciones, borrado y plantillas; biblioteca desplegable con capítulos y fichas (ADR 0013, SW-13); pegar varios campos en una plantilla (ADR 0013, SW-26) | Decidido (lugar provisional) |
+| Fichas | Grupos propios por saga o libro suelto, tipos opcionales y campos editables en `extra jsonb` (ADR 0020, SW-27). UI: lista, alta, ficha, grupos, apariciones y borrado; biblioteca desplegable con capítulos y fichas (ADR 0013, SW-13); pegar varios campos (ADR 0013, SW-26) | Decidido |
 | Sagas | Carpetas que agrupan proyectos (libros) en orden y comparten fichas (ADR 0005) | Decidido (detalle abajo) |
 | Orden en el manuscrito | Mover capítulos y escenas exige vecinos contiguos, como en sagas; si no, `409 stale_move` (ADR 0003, SW-4) | Decidido |
 | Idioma de la interfaz | Español e inglés desde el inicio; prefijo en la ruta (`/es`, `/en`), diccionarios propios y cookie de idioma (ADR 0007, SW-6) | Decidido |
@@ -60,7 +60,7 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 
 - Al escribir `@` se abre un buscador de fichas y se inserta un **nodo de mención** `{id, label}`. El `@` es solo el atajo: en el editor la mención se ve como texto normal.
 - **Resaltado opcional:** desde el panel de fichas, por ficha o con "Resaltar todas". "Todas" está apagado por defecto y se guarda en la cuenta (`highlightMentions`); la selección por ficha dura mientras el editor está abierto (ADR 0016, SW-17). *Pendiente:* resaltarlas también al buscar una ficha.
-- **Panel de fichas:** secciones plegables de Personajes y Lugares con todas las del libro y su saga; se despliega una a la vez (ADR 0016, SW-17).
+- **Panel de fichas:** una sección plegable por grupo con todas las fichas del libro o su saga; se despliega una a la vez (ADR 0016 y 0020).
 - **Exportación:** la mención se convierte en el nombre como texto plano, sin `@`, sin estilo y sin marcas.
 - **Renombrar una ficha:** el nombre se resuelve por `id`, así que el cambio se refleja en todas las escenas.
 - **"¿En qué escenas aparece?"** *(backend hecho en SW-5, ADR 0006; falta la UI)*:
@@ -72,15 +72,14 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
 - **Búsqueda por texto** *(backend hecho en SW-12, ADR 0012; UI en SW-15, ADR 0014)*: `GET /api/projects/[projectId]/search` y `GET /api/series/[seriesId]/search`, solo en el texto de las escenas vivas. Buscar en títulos, sinopsis y fichas queda fuera.
 - Pendientes: alias o apodos para la búsqueda, convertir las menciones en texto plano (al borrar una ficha o sacar un libro de su saga) y rellenar `scene_entities` de escenas anteriores a SW-5 (no hay datos reales todavía).
 
-## Fichas y plantillas por autor
+## Fichas, grupos y tipos
 
-*Backend hecho en SW-3 (ADR 0004). UI hecha en SW-13 (ADR 0013). En SW-26 se añadió pegar varios campos a la vez.*
+*Backend hecho en SW-3 (ADR 0004). UI hecha en SW-13 (ADR 0013). SW-26: pegar varios campos a la vez. SW-27: grupos, tipos y campos editables (ADR 0020).*
 
-- **Personaje:** nombre, edad, apariencia, personalidad y origen. La edad es **texto** (máx. 100), para admitir "unos 300 años" o "desconocida".
-- **Lugar** (provisional): nombre, descripción y campos extra. La API es genérica por tipo desde ya, para no rehacerla cuando se definan los lugares.
-  - Sigue abierta la asociación a uno o varios personajes, o a un "grupo de personajes". No hay tabla para eso todavía.
-- **Plantilla por autor y por tipo** (`entity_templates`): lista de campos `{key, label, type}` validada con zod.
-  - Tipos: `text` y `long_text`. Máximo 50 campos; `key` y `label` únicos; `label` de 1 a 100 caracteres.
+- **Grupos** por saga o libro suelto («Personajes» al crear; máximo 20), con **tipos** opcionales (máximo 20 por grupo). Una ficha muestra los campos del grupo más los de su tipo. Solo el nombre de la ficha es fijo.
+  - Sigue abierta la asociación entre fichas (por ejemplo, un lugar con sus personajes). No hay tabla para eso todavía.
+- **Plantillas** de grupo y de tipo: lista de campos `{key, label, type}` validada con zod.
+  - Clases: `text` y `long_text`. Máximo 50 campos; `label` de 1 a 100 caracteres.
   - El servidor genera la `key` (`f_` + 10 caracteres) y es **estable**: renombrar la etiqueta no pierde valores.
 - **`extra`:** valores por `key`. En una edición se fusiona por `key`, y `null` borra la `key`. Una `key` que no está en la plantilla se rechaza (400).
 - **Campos borrados de la plantilla:** los valores se conservan en `extra` (no se pierde texto del autor) y se devuelven al leer la ficha.
@@ -95,11 +94,11 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
   - Un libro está como mucho en una saga. Meter un libro que ya está en otra responde 409: hay que sacarlo primero.
   - Reordenar exige que los vecinos sigan siendo contiguos (si no, `409 stale_move`).
   - Meter, sacar u ordenar libros no cambia su `updated_at` (no suben en "recientes").
-  - Borrar una saga **no borra sus libros**: quedan sin saga y sin posición. **Sí borra sus fichas de saga** (`ON DELETE CASCADE`; ver preguntas abiertas).
+  - Borrar una saga **no borra sus libros**: quedan sin saga y sin posición. Una saga con fichas no se puede borrar (409, ADR 0020).
 - Una ficha pertenece **a un proyecto o a una saga** (exactamente uno de los dos, garantizado con `CHECK`).
 - En una escena se puede mencionar cualquier ficha de su proyecto o de la saga a la que pertenece ese proyecto.
 - "¿En qué escenas aparece?", para una ficha de saga, muestra resultados de todos los libros de la saga, agrupados por libro.
-- Propuesta: si un proyecto entra en una saga, sus fichas siguen siendo del proyecto y se ofrece "mover a la saga". Al sacar un proyecto de la saga, se quitan sus filas de `scene_entities` hacia fichas de la saga y el texto no se toca (SW-5, ADR 0006); convertir esas menciones en texto plano sigue pendiente.
+- Si un proyecto entra en una saga, sus fichas pasan a la saga y los grupos de igual nombre se unen; al salir, se lleva copia de los grupos (ADR 0020). Al sacar un proyecto de la saga, se quitan sus filas de `scene_entities` hacia fichas de la saga y el texto no se toca (SW-5, ADR 0006); convertir esas menciones en texto plano sigue pendiente.
 - Pendiente: ¿un solo nivel (saga → libros) o carpetas anidadas?
 
 ## Ideas futuras (fuera del alcance mínimo)
@@ -136,7 +135,7 @@ Se reutilizan los **patrones y la lógica** del proyecto MFA, pero no su infraes
   páginas «Acerca de» y legales con su contenido (otro ticket).
 - Panel de fichas (SW-17): pendiente de diseño un color de resaltado por personaje, la jerarquía del panel y sus iconos (ADR 0016).
 - Menciones (SW-9): sin probar en Android, con Pinyin en Mac ni en Firefox (ADR 0010, límites conocidos).
-- Fichas (SW-13): faltan «mover a la saga», la UI de sagas y la dirección visual. El botón «atrás» no avisa de los cambios
+- Fichas (SW-13): faltan la UI de sagas y la dirección visual. El botón «atrás» no avisa de los cambios
   sin guardar (ADR 0013, límites conocidos).
 
 ## Notas del entorno de desarrollo
@@ -183,10 +182,11 @@ scenes           (id, chapter_id, project_id, owner_id, title, synopsis,
                   content jsonb, content_text, search_text (generada), position, version, updated_at)
 scene_versions   (id, scene_id, owner_id, content jsonb, created_at)
 entities         (id, owner_id, project_id null, series_id null,   -- uno de los dos
-                  kind 'character'|'place', name, description,
-                  age text, appearance, personality, origin, extra jsonb, version)
+                  group_id, type_id null, name, extra jsonb, version)
+entity_groups    (id, owner_id, project_id null, series_id null, name null, builtin null, fields jsonb, position, version)
+entity_types     (id, owner_id, group_id, name, fields jsonb, position, version)
+entity_retired_fields (owner_id, key, label null, builtin null, type)
 entity_links     (from_entity_id, to_entity_id, owner_id)  -- lugar ↔ personaje(s); provisional, NO creada
-entity_templates (owner_id, kind, fields jsonb, version) unique(owner_id, kind)
 scene_entities   (scene_id, entity_id, owner_id)         -- derivada de las menciones
 export_jobs      (id, project_id, owner_id, format, locale, include_author, status, attempts, error_code,
                   file bytea, created_at, started_at, finished_at, expires_at)
@@ -251,7 +251,7 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
 ## Preguntas abiertas
 
 - [x] Autenticación propia (portada desde MFA); 2FA opcional.
-- [ ] Ficha de lugar: los campos (nombre, descripción, extra) son provisionales; falta definir la asociación a personajes y qué es un "grupo de personajes".
+- [x] Campos de las fichas: los define cada quien por grupo y tipo (ADR 0020, SW-27). Sigue sin definir la relación entre fichas.
 - [ ] Alias o apodos en las fichas (para la búsqueda).
 - [x] Menciones inválidas al guardar: se ignoran e informan en `ignoredMentions` (SW-5).
 - [ ] Convertir las menciones en texto plano al borrar una ficha o sacar un libro de su saga.
@@ -259,7 +259,7 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
 - [x] Tipos de campo en las plantillas: `text` y `long_text` (SW-3).
 - [x] Fichas compartibles en sagas (carpetas de proyectos).
 - [ ] Sagas: ¿un nivel o carpetas anidadas? ¿Qué pasa con las fichas al mover proyectos entre sagas?
-- [ ] Borrar una saga borra sus fichas de saga: ¿avisarlo en la UI, impedirlo si tiene fichas o pasarlas a los libros?
+- [x] Borrar una saga con fichas: se impide (SW-27, ADR 0020).
 - [ ] Historial: ¿cuántas versiones conservar y por cuánto tiempo? ¿Hace falta comparar versiones?
 - [ ] Escaleta completa (tras la entrevista). Incluye: ¿puede existir una escena sin capítulo? (hoy `chapter_id` es obligatorio).
 - [ ] ¿Hay más texto del enunciado del curso para `docs/enunciado.md`?

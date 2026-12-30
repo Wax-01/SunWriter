@@ -4,6 +4,7 @@ import { strFromU8, unzipSync } from "fflate";
 import postgres, { type TransactionSql } from "postgres";
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import { createEntityService } from "../entities/service";
+import { addProjectEntity } from "../entities/test-fixtures";
 import { createManuscriptService } from "../manuscript/service";
 import { createPreferencesService } from "../preferences/service";
 import { doc, mention, p } from "./fixtures";
@@ -136,8 +137,8 @@ describe("procesar", () => {
   it("convierte el libro vivo: sin papelera, con el nombre actual de cada ficha y el autor solo si se pide", async () => {
     const userId = await createUser("Autora Ñíguez");
     const projectId = await createBook(userId, "Novela");
-    const ana = await entities.createProjectEntity(userId, projectId, { kind: "character", name: "Ana" });
-    const gone = await entities.createProjectEntity(userId, projectId, { kind: "character", name: "Bruno" });
+    const ana = await addProjectEntity(entities, userId, projectId, "Ana");
+    const gone = await addProjectEntity(entities, userId, projectId, "Bruno");
     const one = await manuscript.createChapter(userId, projectId, "Uno");
     await addScene(userId, one.id, p("Llega ", mention(ana.id, "Ana"), " con ", mention(gone.id, "Bruno")));
     await manuscript.deleteScene(userId, await addScene(userId, one.id, p("ESCENA BORRADA")));

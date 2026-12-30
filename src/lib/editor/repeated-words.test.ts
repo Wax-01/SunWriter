@@ -45,9 +45,12 @@ describe("palabras más repetidas", () => {
     expect(top("pena Peña", ["Peña"])).toEqual([["pena", 1]]);
   });
 
-  it("solo los personajes: un lugar no se excluye", () => {
-    const names = characterNames([{ kind: "character", name: "Luz" }, { kind: "place", name: "Casa del Río" }]);
-    expect(top("Luz casa río", names)).toEqual([["casa", 1], ["río", 1]]);
+  it("excluye las fichas de todos los grupos salvo «Lugares» por defecto", () => {
+    const names = characterNames(
+      [{ group_id: "c", name: "Luz" }, { group_id: "p", name: "Casa del Río" }, { group_id: "own", name: "Nix" }],
+      [{ id: "c", builtin: "characters" }, { id: "p", builtin: "places" }, { id: "own", builtin: null }],
+    );
+    expect(top("Luz casa río Nix", names)).toEqual([["casa", 1], ["río", 1]]);
   });
 
   it("las cifras solas no entran", () => {

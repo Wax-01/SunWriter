@@ -3,17 +3,17 @@ import type { EntitiesApi, Entity } from "@/lib/entities/client";
 import { createMentionStore } from "./mention-store";
 
 const entity = (id: string, name: string): Entity => ({
-  id, name, kind: "character", project_id: "libro", series_id: null, extra: {}, version: 1, source: "project",
+  id, name, group_id: "g", type_id: null, project_id: "libro", series_id: null, extra: {}, surplus: [], version: 1,
 });
 const ok = <T>(data: T) => ({ ok: true as const, data });
 const fail = (status: number, code: string) => ({ ok: false as const, error: { status, code } });
 
 function setup(...listed: Entity[]) {
   const api = {
-    listAvailable: vi.fn().mockResolvedValue(ok({ entities: listed })),
+    list: vi.fn().mockResolvedValue(ok({ entities: listed })),
+    listGroups: vi.fn().mockResolvedValue(ok({ groups: [] })),
     create: vi.fn().mockResolvedValue(ok(entity("nueva", "Nueva"))),
     get: vi.fn(),
-    getTemplate: vi.fn(),
   };
   return { api, store: createMentionStore(api as unknown as EntitiesApi, "libro") };
 }
@@ -22,7 +22,7 @@ describe("cómo se ve una mención", () => {
   it("mientras carga, o si falla, el nombre guardado y sin marcarla", async () => {
     const { api, store } = setup();
     expect(store.lookup("a", "Ana")).toEqual({ name: "Ana", missing: false, highlighted: false });
-    api.listAvailable.mockResolvedValueOnce(fail(0, "network"));
+    api.list.mockResolvedValueOnce(fail(0, "network"));
     expect(await store.reload()).toBe(false);
     expect(store.getState().status).toBe("error");
     expect(store.lookup("a", "Ana")).toEqual({ name: "Ana", missing: false, highlighted: false });
@@ -37,11 +37,11 @@ describe("cómo se ve una mención", () => {
 
   it("la que el servidor no aceptó se marca hasta que la lista la traiga", async () => {
     const { api, store } = setup();
-    api.listAvailable.mockResolvedValueOnce(fail(0, "network"));
+    api.list.mockResolvedValueOnce(fail(0, "network"));
     await store.reload();
     store.addIgnored(["A"]);
     expect(store.lookup("a", "Ana").missing).toBe(true);
-    api.listAvailable.mockResolvedValueOnce(ok({ entities: [entity("a", "Ana")] }));
+    api.list.mockResolvedValueOnce(ok({ entities: [entity("a", "Ana")] }));
     await store.reload();
     expect(store.lookup("a", "Ana").missing).toBe(false);
   });
@@ -49,7 +49,7 @@ describe("cómo se ve una mención", () => {
   it("una recarga fallida conserva la lista que ya había", async () => {
     const { api, store } = setup(entity("a", "Ana"));
     await store.reload();
-    api.listAvailable.mockResolvedValueOnce(fail(0, "network"));
+    api.list.mockResolvedValueOnce(fail(0, "network"));
     await store.reload();
     expect(store.getState()).toMatchObject({ status: "ready" });
     expect(store.getState().entities).toHaveLength(1);
@@ -58,9 +58,9 @@ describe("cómo se ve una mención", () => {
   it("una respuesta que llega tarde se descarta", async () => {
     const { api, store } = setup();
     let answer!: (value: unknown) => void;
-    api.listAvailable.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    api.list.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     const first = store.reload();
-    api.listAvailable.mockResolvedValueOnce(ok({ entities: [entity("a", "Nuevo")] }));
+    api.list.mockResolvedValueOnce(ok({ entities: [entity("a", "Nuevo")] }));
     await store.reload();
     answer(ok({ entities: [entity("a", "Viejo")] }));
     await first;
@@ -70,12 +70,12 @@ describe("cómo se ve una mención", () => {
   it("crear una ficha con la lista en camino no la pierde: se vuelve a pedir", async () => {
     const { api, store } = setup(entity("nueva", "Nueva"));
     let answer!: (value: unknown) => void;
-    api.listAvailable.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    api.list.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     const loading = store.reload();
-    await store.create("character", "Nueva");
+    await store.create("g","Nueva");
     answer(ok({ entities: [] })); // leída antes de crear
     expect(await loading).toBe(true);
-    expect(api.listAvailable).toHaveBeenCalledTimes(2);
+    expect(api.list).toHaveBeenCalledTimes(2);
     expect(store.getState().status).toBe("ready");
     expect(store.lookup("nueva", "x")).toEqual({ name: "Nueva", missing: false, highlighted: false });
   });
@@ -83,7 +83,7 @@ describe("cómo se ve una mención", () => {
   it("olvidar una ficha con la lista en camino no la trae de vuelta", async () => {
     const { api, store } = setup();
     let answer!: (value: unknown) => void;
-    api.listAvailable.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    api.list.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     const loading = store.reload();
     store.forget("a");
     answer(ok({ entities: [entity("a", "Ana")] })); // leída antes del borrado
@@ -95,10 +95,10 @@ describe("cómo se ve una mención", () => {
   it("si al volver a pedirla falla, no se queda cargando", async () => {
     const { api, store } = setup();
     let answer!: (value: unknown) => void;
-    api.listAvailable.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    api.list.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     const loading = store.reload();
     store.remember(entity("a", "Ana"));
-    api.listAvailable.mockResolvedValueOnce(fail(0, "network"));
+    api.list.mockResolvedValueOnce(fail(0, "network"));
     answer(ok({ entities: [] }));
     expect(await loading).toBe(false);
     expect(store.getState().status).toBe("error");
@@ -108,7 +108,7 @@ describe("cómo se ve una mención", () => {
   it("una recarga sustituida no se resuelve hasta que se aplica la posterior", async () => {
     const { api, store } = setup();
     const answers: ((value: unknown) => void)[] = [];
-    api.listAvailable.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    api.list.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
     let settled = false;
     const first = store.reload().then((done) => ((settled = true), done));
     const second = store.reload();
@@ -121,9 +121,19 @@ describe("cómo se ve una mención", () => {
     expect(store.getState().entities).toHaveLength(1);
   });
 
+  it("trae los grupos; si ellos fallan, la carga falla", async () => {
+    const { api, store } = setup(entity("a", "Ana"));
+    api.listGroups.mockResolvedValueOnce(fail(0, "network"));
+    expect(await store.reload()).toBe(false);
+    expect(store.getState().status).toBe("error");
+    api.listGroups.mockResolvedValueOnce(ok({ groups: [{ id: "g" }] }));
+    expect(await store.reload()).toBe(true);
+    expect(store.getState().groups).toEqual([{ id: "g" }]);
+  });
+
   it("guarda por qué falló la carga", async () => {
     const { api, store } = setup();
-    api.listAvailable.mockResolvedValueOnce(fail(401, "unauthenticated"));
+    api.list.mockResolvedValueOnce(fail(401, "unauthenticated"));
     await store.reload();
     expect(store.lastError()).toMatchObject({ status: 401, code: "unauthenticated" });
   });
@@ -179,8 +189,8 @@ describe("crear desde el buscador", () => {
   it("añade la ficha a la lista", async () => {
     const { api, store } = setup();
     await store.reload();
-    expect(await store.create("character", "Nueva")).toMatchObject({ ok: true });
-    expect(api.create).toHaveBeenCalledWith("libro", "character", "Nueva");
+    expect(await store.create("g","Nueva")).toMatchObject({ ok: true });
+    expect(api.create).toHaveBeenCalledWith("libro", "g", "Nueva");
     expect(store.lookup("nueva", "x")).toEqual({ name: "Nueva", missing: false, highlighted: false });
   });
 
@@ -188,9 +198,9 @@ describe("crear desde el buscador", () => {
     const { api, store } = setup();
     let answer!: (value: unknown) => void;
     api.create.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
-    const first = store.create("place", "Puerto");
+    const first = store.create("g","Puerto");
     expect(store.getState().creating).toBe(true);
-    expect(await store.create("place", "Puerto")).toBeNull();
+    expect(await store.create("g","Puerto")).toBeNull();
     answer(ok(entity("p", "Puerto")));
     await first;
     expect(store.getState().creating).toBe(false);
@@ -200,24 +210,24 @@ describe("crear desde el buscador", () => {
   it("con un resultado incierto recarga la lista antes de dejar repetir", async () => {
     const { api, store } = setup();
     api.create.mockResolvedValueOnce(fail(0, "network"));
-    expect(await store.create("character", "Ana")).toMatchObject({ ok: false, error: { code: "network" } });
-    expect(api.listAvailable).toHaveBeenCalledTimes(1);
-    expect(await store.create("character", "Ana")).toMatchObject({ ok: true });
+    expect(await store.create("g","Ana")).toMatchObject({ ok: false, error: { code: "network" } });
+    expect(api.list).toHaveBeenCalledTimes(1);
+    expect(await store.create("g","Ana")).toMatchObject({ ok: true });
   });
 
   it("si tampoco se pudo recargar, el siguiente intento no crea: primero hay que ver la lista", async () => {
     const { api, store } = setup();
     api.create.mockResolvedValueOnce(fail(0, "network"));
-    api.listAvailable.mockResolvedValueOnce(fail(0, "network"));
-    await store.create("character", "Ana");
-    expect(await store.create("character", "Ana")).toEqual({ ok: false, checkFirst: true });
+    api.list.mockResolvedValueOnce(fail(0, "network"));
+    await store.create("g","Ana");
+    expect(await store.create("g","Ana")).toEqual({ ok: false, checkFirst: true });
     expect(api.create).toHaveBeenCalledTimes(1);
   });
 
   it("un rechazo del servidor no obliga a recargar", async () => {
     const { api, store } = setup();
     api.create.mockResolvedValueOnce(fail(400, "invalid_input"));
-    expect(await store.create("character", "Ana")).toMatchObject({ ok: false, error: { code: "invalid_input" } });
-    expect(api.listAvailable).not.toHaveBeenCalled();
+    expect(await store.create("g","Ana")).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(api.list).not.toHaveBeenCalled();
   });
 });

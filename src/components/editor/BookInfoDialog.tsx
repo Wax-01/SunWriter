@@ -6,7 +6,7 @@ import type { ApiError } from "@/i18n/auth-errors";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill, formatNumber } from "@/i18n/format";
-import type { Entity } from "@/lib/entities/client";
+import type { Entity, Group } from "@/lib/entities/client";
 import { bookStats, countCharacters, latestDocs } from "@/lib/editor/book-stats";
 import type { MentionState } from "@/lib/editor/mention-store";
 import type { LiveCounts } from "@/lib/editor/pages";
@@ -32,6 +32,8 @@ type BookInfoDialogProps = {
   loadingCards: string;
   /** Las fichas del libro y de su saga. */
   entities: readonly Entity[];
+  /** Sus grupos: dicen qué nombres se cuentan. */
+  groups: readonly Group[];
   entitiesStatus: MentionState["status"];
   /** Vuelve a pedir las fichas; se resuelve al llegar la respuesta, haya ido bien o no. */
   onReloadEntities: () => Promise<unknown>;
@@ -51,7 +53,7 @@ function onBackdrop({ target, currentTarget, clientX, clientY }: MouseEvent) {
 
 // Diálogo nativo modal, como el de exportar: atrapa el foco y se cierra con Escape; además, al pulsar fuera. Se monta
 // al abrirlo.
-export function BookInfoDialog({ projectId, lang, dict, chapters, createdAt, live, currentChapterId, loadingCards, entities, entitiesStatus, onReloadEntities, explain, onClose }: BookInfoDialogProps) {
+export function BookInfoDialog({ projectId, lang, dict, chapters, createdAt, live, currentChapterId, loadingCards, entities, groups, entitiesStatus, onReloadEntities, explain, onClose }: BookInfoDialogProps) {
   const t = dict.bookInfo;
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -103,7 +105,7 @@ export function BookInfoDialog({ projectId, lang, dict, chapters, createdAt, liv
   const stats = bookStats(chapters, live);
   const characters = plain ? countCharacters(textsOf(chapters.flatMap((c) => c.scenes))) : null;
   const chapter = chapters.find((c) => c.id === chosen) ?? chapters[0];
-  const repeated = chapter && plain && entitiesStatus === "ready" ? repeatedWords(textsOf(chapter.scenes), characterNames(entities)) : null;
+  const repeated = chapter && plain && entitiesStatus === "ready" ? repeatedWords(textsOf(chapter.scenes), characterNames(entities, groups)) : null;
 
   const number = (value: number) => formatNumber(value, lang);
   const wordsText = (words: number) => (words === 1 ? dict.wordsOne : fill(dict.wordsOther, { n: number(words) }));

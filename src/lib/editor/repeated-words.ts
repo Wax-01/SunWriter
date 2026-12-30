@@ -1,6 +1,6 @@
 // Las palabras más repetidas de un capítulo (ADR 0021): sin mayúsculas ni puntuación, con tildes, y sin los nombres
 // de los personajes ni las palabras vacías.
-import type { Entity } from "@/lib/entities/client";
+import type { Entity, Group } from "@/lib/entities/client";
 import { STOP_WORDS } from "./stop-words";
 
 export const TOP_WORDS = 5;
@@ -16,9 +16,16 @@ export const splitWords = (text: string): string[] =>
 const fold = (word: string) =>
   word.split("ñ").map((part) => part.normalize("NFD").replace(/\p{M}/gu, "")).join("ñ");
 
-/** Los nombres que no se cuentan. Es el único lugar que decide qué ficha es de un personaje. */
-export const characterNames = (entities: readonly Pick<Entity, "kind" | "name">[]): string[] =>
-  entities.filter((entity) => entity.kind === "character").map((entity) => entity.name);
+/**
+ * Los nombres que no se cuentan. Es el único lugar que decide qué ficha es de un personaje: la de cualquier grupo salvo
+ * el de «Lugares» por defecto (al renombrarlo deja de serlo).
+ */
+export const characterNames = (
+  entities: readonly Pick<Entity, "group_id" | "name">[], groups: readonly Pick<Group, "id" | "builtin">[],
+): string[] => {
+  const places = new Set(groups.filter((group) => group.builtin === "places").map((group) => group.id));
+  return entities.filter((entity) => !places.has(entity.group_id)).map((entity) => entity.name);
+};
 
 const HYPHEN = /[‐‑-]/;
 

@@ -43,13 +43,16 @@ const addSession = (userId: string, expiresIn: string) => owner`
   INSERT INTO sunwriter.sessions (user_id, token_hash, stage, expires_at)
   VALUES (${userId}, ${randomUUID()}, 'full', now() + ${expiresIn}::interval)`;
 
-/** Cuenta con algo en cada tabla: la siembra de la demo, saga, versiones, plantilla, papelera y sesión. */
+/** Cuenta con algo en cada tabla: la siembra de la demo, saga, versiones, grupos, papelera y sesión. */
 async function fullAccount(demoExpiresIn: string | null): Promise<string> {
   const userId = await createUser(demoExpiresIn);
   await seedDemo({ manuscript, entities }, userId, "es");
   const [project] = await manuscript.listProjects(userId);
   await owner`INSERT INTO sunwriter.series (owner_id, name) VALUES (${userId}, 'Saga')`;
-  await entities.saveTemplate(userId, "character", { baseVersion: 0, fields: [{ label: "Oficio", type: "text" }] });
+  // Un campo que se crea y se quita deja su nombre anotado (entity_retired_fields).
+  const group = await entities.createProjectGroup(userId, project.id, "Barcos");
+  await entities.updateGroup(userId, group.id, { baseVersion: 1, fields: [{ label: "Oficio", type: "text" }] });
+  await entities.updateGroup(userId, group.id, { baseVersion: 2, fields: [] });
   await owner`INSERT INTO sunwriter.user_preferences (owner_id) VALUES (${userId})`;
   const { chapters } = await manuscript.getOutline(userId, project.id);
   await manuscript.createManualVersion(userId, chapters[0].scenes[0].id);
@@ -75,6 +78,9 @@ async function ageTrash(userId: string, days: number) {
               WHERE owner_id = ${userId} AND deleted_at IS NOT NULL`;
 }
 
+/** Sembrar tres cuentas completas se acerca a los 5 s por defecto en una máquina cargada. */
+const SEEDS_TIMEOUT = 20_000;
+
 describe("runMaintenance", () => {
   it("borra una demo vencida con todo lo suyo y no toca lo vigente ni las cuentas normales", async () => {
     await runMaintenance({ sql }); // parte de una base sin nada vencido
@@ -94,7 +100,7 @@ describe("runMaintenance", () => {
     expect(n).toBe(0);
     expect(await rowsOf(alive)).toEqual(aliveRows);
     expect(await rowsOf(real)).toEqual(realRows);
-  });
+  }, SEEDS_TIMEOUT);
 
   it("borra sesiones, ventanas y exportaciones vencidas y la papelera vencida de varias cuentas; repetirlo da cero", async () => {
     await runMaintenance({ sql });
@@ -125,7 +131,7 @@ describe("runMaintenance", () => {
     expect(await rowsOf(recent)).toEqual(recentRows);
 
     expect((await runMaintenance({ sql })).deleted).toEqual({ demoUsers: 0, sessions: 0, rateLimitWindows: 0, exports: 0, trash: 0 });
-  });
+  }, SEEDS_TIMEOUT);
 
   it("si una parte falla, las demás siguen y el informe la nombra", async () => {
     const id = await createUser("-1 second");
