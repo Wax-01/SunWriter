@@ -77,6 +77,8 @@ async function Library() {
             viewCards: t.viewCards,
             row: {
               library: dict.library,
+              withoutScenes: dict.withoutScenes.library,
+              withoutScenesErrors: dict.withoutScenes.errors.manuscript,
               entities: dict.entities,
               updated: t.updated,
               words: chapterWords(dict.editor.structure),

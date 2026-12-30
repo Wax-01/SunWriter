@@ -68,7 +68,7 @@ export type FoundBy = "mention" | "text";
 export type AppearanceScene = { id: string; title: string; chapter: { id: string; title: string; number: number | null; numbering: ChapterNumbering | null }; foundBy: FoundBy[] };
 
 export type Appearances = {
-  books: { id: string; title: string; scenes: AppearanceScene[] }[];
+  books: { id: string; title: string; withoutScenes: boolean; scenes: AppearanceScene[] }[];
 };
 
 /** Nombre y/o plantilla (que se reemplaza entera). Sin `name` no se toca: así un nombre por defecto se sigue traduciendo. */

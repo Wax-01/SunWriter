@@ -7,6 +7,7 @@ import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { entityFieldErrors, translateEntityError } from "@/i18n/entity-errors";
 import { fill } from "@/i18n/format";
+import { appearanceCount } from "@/lib/entities/appearances";
 import { outcomeUnknown } from "@/lib/api/client";
 import { entityEditApi, type Entity, type Group } from "@/lib/entities/client";
 import { cardKind, fieldName, templateOf } from "@/lib/entities/groups";
@@ -21,7 +22,7 @@ import { keepFocus } from "../keep-focus";
 import { GuardedLink, useLeaveWarning } from "../leave-guard";
 import { TextArea } from "../TextArea";
 import { TextField } from "../TextField";
-import { Appearances, sceneCount, useAppearances } from "./Appearances";
+import { Appearances, useAppearances } from "./Appearances";
 import { ConflictCompare } from "./ConflictCompare";
 import { MoveCard } from "./MoveCard";
 import { OrphanValues } from "./OrphanValues";
@@ -302,12 +303,15 @@ export function EntityForm({ lang, projectId, entityId, dict }: Props) {
     return multiline ? <TextArea key={id} {...props} /> : <TextField key={id} {...props} />;
   }
 
-  const count = appearances.state.phase === "ready" ? sceneCount(appearances.state.books) : null;
+  const found = appearances.state.phase === "ready" ? appearanceCount(appearances.state.books) : null;
   const countText =
-    count === null ? t.deleteCountUnknown
-    : count === 0 ? t.deleteCountNone
-    : count === 1 ? t.deleteCountOne
-    : fill(t.deleteCountOther, { n: count });
+    found === null ? t.deleteCountUnknown
+    : found.n === 0 ? t.deleteCountNone
+    : found.n === 1 ? { scenes: t.deleteCountOne, chapters: t.deleteCountChaptersOne, places: t.deleteCountPlacesOne }[found.unit]
+    : fill(
+        { scenes: t.deleteCountOther, chapters: t.deleteCountChaptersOther, places: t.deleteCountPlacesOther }[found.unit],
+        { n: found.n },
+      );
 
   return (
     <div className="flex flex-col gap-8">

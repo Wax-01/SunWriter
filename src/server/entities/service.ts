@@ -151,7 +151,7 @@ export function createEntityService({ sql, ...searchOptions }: { sql: Sql } & Se
       guarded(userId, async (tx) => {
         const row = await entityOrThrow(tx, entityId);
         const books: {
-          id: string; title: string;
+          id: string; title: string; withoutScenes: boolean;
           scenes: {
             id: string; title: string; synopsis: string; foundBy: FoundBy;
             chapter: { id: string; title: string; number: number | null; numbering: ChapterNumbering | null };
@@ -169,7 +169,7 @@ export function createEntityService({ sql, ...searchOptions }: { sql: Sql } & Se
           if (foundBy.length === 0) continue;
           let book = books.at(-1);
           if (book?.id !== r.book_id) {
-            book = { id: r.book_id, title: r.book_title, scenes: [] };
+            book = { id: r.book_id, title: r.book_title, withoutScenes: r.without_scenes, scenes: [] };
             books.push(book);
           }
           book.scenes.push({

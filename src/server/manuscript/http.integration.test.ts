@@ -282,6 +282,9 @@ describe("API de capítulos: numeración, descripción y formato de los títulos
     const patch = async (body: object) => json(await h.renameProject(req("PATCH", "/x", body), ctx({ projectId: project.id })));
     expect(await patch({ chapterNumbering: "roman" }))
       .toMatchObject({ title: "Capítulos", chapter_numbering: "roman", ask_chapter_description: true });
+    for (const chapterNumbering of ["arabic_plain", "roman_plain", "roman"]) {
+      expect(await patch({ chapterNumbering })).toMatchObject({ chapter_numbering: chapterNumbering });
+    }
     expect(await patch({ askChapterDescription: false }))
       .toMatchObject({ chapter_numbering: "roman", ask_chapter_description: false });
     expect(await patch({ title: "Otro" })).toMatchObject({ title: "Otro", chapter_numbering: "roman" });
@@ -317,6 +320,22 @@ describe("API de capítulos: numeración, descripción y formato de los títulos
     for (const body of [{ titleFont: "comic" }, { titleSize: 3 }, { titleAlign: "justify" }]) {
       expect((await patchBook(project.id, body)).status).toBe(400);
     }
+  });
+
+  it("el modo sin escenas se cambia en la ruta del libro; un valor no válido es 400 y un libro ajeno, 404", async () => {
+    const project = await newProject();
+    expect(project).toMatchObject({ without_scenes: false });
+    expect(await json(await patchBook(project.id, { withoutScenes: true })))
+      .toMatchObject({ title: "Capítulos", without_scenes: true });
+    for (const body of [{ withoutScenes: "sí" }, { withoutScenes: null }]) {
+      expect((await patchBook(project.id, body)).status).toBe(400);
+    }
+    const { session } = await auth.register({
+      email: `http-modo-${Date.now()}@example.com`, name: "Intrusa", password: "contraseña segura", ip: "local",
+    });
+    const other = { cookie: `sw_session=${session.token}` };
+    expect((await patchBook(project.id, { withoutScenes: false }, other)).status).toBe(404);
+    expect((await outlineOf(project.id)).project.without_scenes).toBe(true);
   });
 
   it("otro usuario recibe 404 y no cambia nada; sin sesión, 401; otro origen, 403", async () => {

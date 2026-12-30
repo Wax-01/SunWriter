@@ -1,3 +1,4 @@
+import type { ChapterNumbering } from "../../lib/editor/chapter-label";
 import { describe, expect, it } from "vitest";
 import type { DocNode } from "../manuscript/content";
 import { buildBook, cleanLine, countElements, docToBlocks, longestParagraph, type Block } from "./document";
@@ -212,13 +213,18 @@ describe("separador entre escenas", () => {
 describe("encabezados de capítulo", () => {
   const chapter = (title: string, numbered = true) => ({ title, numbered, scenes: [] });
   const chapters = [chapter("Prólogo", false), chapter(""), chapter("La llegada"), chapter("", false)];
-  const headings = (numbering: "arabic" | "roman" | "none" | null, locale: "es" | "en" = "es") =>
+  const headings = (numbering: ChapterNumbering | null, locale: "es" | "en" = "es") =>
     buildBook({ title: "t", author: null, locale, names: NONE, chapters, numbering }).chapters.map((c) => c.heading);
 
   it("numera por orden saltando los «sin número», que sin título no llevan encabezado", () => {
     expect(headings("arabic")).toEqual(["Prólogo", "Capítulo 1", "2. La llegada", ""]);
     expect(headings("roman", "en")).toEqual(["Prólogo", "Chapter I", "II. La llegada", ""]);
     expect(headings(null)).toEqual(headings("arabic"));
+  });
+
+  it("solo el número: la cifra, sin «Capítulo» ni «Chapter»", () => {
+    expect(headings("arabic_plain")).toEqual(["Prólogo", "1", "2. La llegada", ""]);
+    expect(headings("roman_plain", "en")).toEqual(["Prólogo", "I", "II. La llegada", ""]);
   });
 
   it("con título propio, el que no lo tiene sale como «Capítulo N»", () => {

@@ -16,6 +16,35 @@ export type AppearancesView = {
 
 export type AppearancesStore = ReturnType<typeof createAppearances>;
 
+type Book = Appearances["books"][number];
+export type Place = Book["scenes"][number];
+
+/**
+ * Lo que se lista de un libro: sus escenas, o, si se escribe sin ellas, una entrada por capítulo que lleva a la
+ * primera parte donde aparece y junta cómo se encontró.
+ */
+export function placesOf(book: Book): Place[] {
+  if (!book.withoutScenes) return book.scenes;
+  const chapters = new Map<string, Place>();
+  for (const scene of book.scenes) {
+    const known = chapters.get(scene.chapter.id);
+    if (!known) chapters.set(scene.chapter.id, scene);
+    else {
+      const found = new Set([...known.foundBy, ...scene.foundBy]);
+      chapters.set(scene.chapter.id, { ...known, foundBy: (["mention", "text"] as const).filter((f) => found.has(f)) });
+    }
+  }
+  return [...chapters.values()];
+}
+
+/** En cuántos sitios aparece, y en qué se cuenta: `places` si hay libros de los dos modos. */
+export function appearanceCount(books: readonly Book[]) {
+  const unit = books.every((b) => !b.withoutScenes) ? "scenes" as const
+    : books.every((b) => b.withoutScenes) ? "chapters" as const
+    : "places" as const;
+  return { n: books.reduce((n, book) => n + placesOf(book).length, 0), unit };
+}
+
 export function createAppearances(api: Pick<EntityEditApi, "appearances">, entityId: string) {
   let view: AppearancesView = { open: false, result: { phase: "idle" } };
   let asked = 0;

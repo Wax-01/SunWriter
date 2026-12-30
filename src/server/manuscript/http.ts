@@ -28,6 +28,7 @@ const schemas = {
       title: requiredTitle.optional(),
       chapterNumbering: z.enum(CHAPTER_NUMBERINGS).optional(),
       askChapterDescription: z.boolean().optional(),
+      withoutScenes: z.boolean().optional(),
       // null quita el formato.
       titleFont: z.enum(SHEET_FONTS).nullable().optional(),
       titleSize: z.enum(SHEET_FONT_SIZES).nullable().optional(),
@@ -94,6 +95,7 @@ export function createManuscriptHandlers(
         title: body.title,
         chapter_numbering: body.chapterNumbering,
         ask_chapter_description: body.askChapterDescription,
+        without_scenes: body.withoutScenes,
         title_font: body.titleFont,
         title_size: body.titleSize,
         title_align: body.titleAlign,

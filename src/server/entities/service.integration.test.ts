@@ -559,6 +559,20 @@ describe("aislamiento entre autores", () => {
       ]);
     });
 
+    it("cada libro dice si se escribe sin escenas, también en una saga mezclada", async () => {
+      const series = await createSeries(alice);
+      const [b1, b2] = [await newBook(alice), await newBook(alice)];
+      await put(alice, b1, "a0", series);
+      await put(alice, b2, "a1", series);
+      await books.updateProject(alice, b2, { without_scenes: true });
+      const eva = await addSeriesEntity(svc, alice, series, "Eva");
+      await sceneMentioning(alice, b1, "Uno", "s-uno", eva.id);
+      await sceneMentioning(alice, b2, "Dos", "", eva.id);
+
+      const res = await svc.listEntityScenes(alice, eva.id);
+      expect(res.books.map((b) => [b.id, b.withoutScenes])).toEqual([[b1, false], [b2, true]]);
+    });
+
     it("ficha de saga: un grupo por libro en el orden de la saga; los libros sin apariciones se omiten", async () => {
       const series = await createSeries(alice);
       const [b1, b2, b3] = [await newBook(alice), await newBook(alice), await newBook(alice)];

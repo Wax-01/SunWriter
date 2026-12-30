@@ -1,8 +1,8 @@
 // Cómo se llama un capítulo en pantalla y en lo exportado: el número sale del orden de los capítulos vivos, nunca se
 // guarda (ADR 0022). Lo usan el navegador y el servidor, así que aquí no se importa nada.
 
-export const CHAPTER_NUMBERINGS = ["arabic", "roman", "none"] as const;
-/** `none` es «título propio». En un libro, `null` es «todavía no se eligió» y se enseña como `arabic`. */
+export const CHAPTER_NUMBERINGS = ["arabic", "roman", "arabic_plain", "roman_plain", "none"] as const;
+/** `none` es «título propio» y los `_plain`, solo el número («1», «I»), sin la palabra «Capítulo». En un libro, `null` es «todavía no se eligió» y se enseña como `arabic`. */
 export type ChapterNumbering = (typeof CHAPTER_NUMBERINGS)[number];
 
 export const TITLE_ALIGNS = ["left", "center", "right"] as const;
@@ -30,21 +30,29 @@ export function toRoman(n: number): string {
   return out;
 }
 
+/**
+ * Cómo se nombra un capítulo donde un «1» suelto no se entiende (nombres accesibles y frases): con «Capítulo». Lo
+ * demás queda igual.
+ */
+export const spokenNumbering = (numbering: ChapterNumbering | null): ChapterNumbering | null =>
+  numbering === "arabic_plain" ? "arabic" : numbering === "roman_plain" ? "roman" : numbering;
+
 /** El número de cada capítulo, en el orden dado: los marcados «sin número» no lo tienen y no lo gastan. */
 export function chapterNumbers(chapters: readonly { numbered: boolean }[]): (number | null)[] {
   let last = 0;
   return chapters.map((c) => (c.numbered ? ++last : null));
 }
 
-/** «Capítulo III», «3. La llegada», el título propio o «Capítulo sin título». */
+/** «Capítulo III», «III», «3. La llegada», el título propio o «Capítulo sin título». */
 export function chapterLabel(
   { title, number }: { title: string; number: number | null },
   numbering: ChapterNumbering | null,
   words: ChapterWords,
 ): string {
   if (numbering === "none" || number === null) return title || words.untitled;
-  const figure = numbering === "roman" ? toRoman(number) : String(number);
-  return title ? `${figure}. ${title}` : words.numbered.replace("{n}", () => figure);
+  const figure = numbering === "roman" || numbering === "roman_plain" ? toRoman(number) : String(number);
+  if (title) return `${figure}. ${title}`;
+  return numbering === "arabic_plain" || numbering === "roman_plain" ? figure : words.numbered.replace("{n}", () => figure);
 }
 
 /** El nombre de cada capítulo del libro, por id. `chapters` son los vivos, en orden. */

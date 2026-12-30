@@ -14,6 +14,8 @@ export type Project = {
   /** Null: todavía no se eligió (se enseña como arábigos). */
   chapter_numbering: ChapterNumbering | null;
   ask_chapter_description: boolean;
+  /** Se escribe directamente en el capítulo y la interfaz no muestra escenas (ADR 0023). */
+  without_scenes: boolean;
   title_font: TitleStyle["titleFont"];
   title_size: TitleStyle["titleSize"];
   title_align: TitleStyle["titleAlign"];
@@ -34,7 +36,9 @@ export type Chapter = {
   numbered: boolean;
   position: string;
 };
-export type ProjectPatch = Partial<TitleStyle> & { chapterNumbering?: ChapterNumbering; askChapterDescription?: boolean };
+export type ProjectPatch = Partial<TitleStyle> & {
+  chapterNumbering?: ChapterNumbering; askChapterDescription?: boolean; withoutScenes?: boolean;
+};
 export type ChapterPatch = { title?: string; description?: string; numbered?: boolean };
 export type SceneMeta = {
   id: string;
@@ -82,8 +86,8 @@ export const manuscriptApi = {
 
   updateProject: (projectId: string, patch: ProjectPatch) => apiRequest<Project>("PATCH", `/api/projects/${projectId}`, patch),
 
-  createChapter: (projectId: string, description = "") =>
-    apiRequest<Chapter>("POST", `/api/projects/${projectId}/chapters`, { description }),
+  createChapter: (projectId: string, description = "", title = "") =>
+    apiRequest<Chapter>("POST", `/api/projects/${projectId}/chapters`, { title, description }),
   renameChapter: (id: string, title: string) => apiRequest<Chapter>("PATCH", `/api/chapters/${id}`, { title }),
   updateChapter: (id: string, patch: ChapterPatch) => apiRequest<Chapter>("PATCH", `/api/chapters/${id}`, patch),
   deleteChapter: (id: string) => apiRequest<{ id: string; sceneIds: string[] }>("DELETE", `/api/chapters/${id}`),

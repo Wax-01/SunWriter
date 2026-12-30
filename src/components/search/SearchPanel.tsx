@@ -6,7 +6,7 @@ import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill } from "@/i18n/format";
 import { translateSearchError } from "@/i18n/search-errors";
 import { readQuery } from "@/lib/search/query";
-import { sceneIds } from "@/lib/search/results";
+import { loadedCount } from "@/lib/search/results";
 import { Button } from "../Button";
 import { Skeleton } from "../Skeleton";
 import { firstResultSelector, SearchResults, type OpenResult } from "./SearchResults";
@@ -41,10 +41,12 @@ export function SearchPanel({ search, dict, errors, inputRef, onBack, onOpen }: 
     root.current?.querySelector<HTMLElement>(`[data-scene="${CSS.escape(added.sceneId)}"]`)?.focus();
   }, [added]);
 
+  const chapters = state.phase === "ready" && state.unit === "chapters";
   const count =
     state.phase !== "ready" ? null
-    : state.total === 0 ? fill(t.none, { q: state.query })
-    : fill(state.total === 1 ? t.foundOne : t.foundOther, { n: state.total, q: state.query });
+    : state.total === 0 ? fill(chapters ? t.noneChapters : t.none, { q: state.query })
+    : state.total === 1 ? fill(chapters ? t.foundOneChapter : t.foundOne, { q: state.query })
+    : fill(chapters ? t.foundOtherChapters : t.foundOther, { n: state.total, q: state.query });
 
   return (
     <section ref={root} aria-label={t.title} className="flex flex-col gap-3 p-3">
@@ -109,7 +111,7 @@ export function SearchPanel({ search, dict, errors, inputRef, onBack, onOpen }: 
           <p className="rounded-control border border-error bg-error-surface p-2">{translateSearchError(errors, state.error)}</p>
         )}
         {state.phase === "ready" && state.added && (
-          <p className="sr-only">{fill(t.showing, { n: sceneIds(state.books).length, total: state.total })}</p>
+          <p className="sr-only">{fill(chapters ? t.showingChapters : t.showing, { n: loadedCount(state.books, state.unit), total: state.total })}</p>
         )}
         {state.phase === "ready" && typeof state.more === "object" && (
           <p className="mt-2 rounded-control border border-error bg-error-surface p-2">{translateSearchError(errors, state.more)}</p>

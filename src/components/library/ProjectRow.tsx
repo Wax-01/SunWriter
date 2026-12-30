@@ -10,8 +10,9 @@ import type { Dictionary } from "@/i18n/dictionaries/es";
 import { translateEntityError } from "@/i18n/entity-errors";
 import { fill } from "@/i18n/format";
 import { translateManuscriptError } from "@/i18n/manuscript-errors";
-import { chapterLabels, type ChapterWords } from "@/lib/editor/chapter-label";
+import { chapterLabels, spokenNumbering, type ChapterNumbering, type ChapterWords } from "@/lib/editor/chapter-label";
 import { requestSheetFocus } from "@/lib/editor/sheet-focus";
+import { ChapterName } from "../ChapterName";
 import { entitiesApi, type Entity, type Group } from "@/lib/entities/client";
 import { groupName, typeOf } from "@/lib/entities/groups";
 import { entitySections } from "@/lib/editor/entity-sections";
@@ -26,6 +27,9 @@ import { outsideSceneHref } from "@/lib/editor/panel-view";
 
 export type LibraryDict = {
   library: Dictionary["library"];
+  /** Los de `library` que cambian en un libro que se escribe sin escenas. */
+  withoutScenes: Dictionary["withoutScenes"]["library"];
+  withoutScenesErrors: Dictionary["withoutScenes"]["errors"]["manuscript"];
   /** De aquí salen los nombres de los grupos por defecto. */
   entities: Dictionary["entities"];
   updated: string;
@@ -110,9 +114,11 @@ function Failed({ message, retry, onRetry }: { message: string; retry: string; o
 
 // Se monta al desplegar, así que cada vez se vuelven a pedir los datos.
 function Chapters({ lang, projectId, dict }: ColumnProps) {
-  const t = dict.library;
   const router = useRouter();
   const [state, setState] = useState<Load<Outline>>({ phase: "loading" });
+  const withoutScenes = state.phase === "ready" && state.data.project.without_scenes;
+  const t = withoutScenes ? { ...dict.library, ...dict.withoutScenes } : dict.library;
+  const errors = withoutScenes ? { ...dict.errors, manuscript: { ...dict.errors.manuscript, ...dict.withoutScenesErrors } } : dict.errors;
   const [setup, setSetup] = useState<{ askNumbering: boolean; askDescription: boolean } | null>(null);
   /** Los capítulos con la descripción desplegada. */
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -162,14 +168,14 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
         requestSheetFocus(result.sceneId);
         router.push(outsideSceneHref(lang, projectId, result.sceneId));
       } else if (result.kind === "not_created") {
-        setNotice(translateManuscriptError(dict.errors, result.error));
+        setNotice(translateManuscriptError(errors, result.error));
         if (result.bookSaved) {
           // Sin verlo, el siguiente intento volvería a preguntar y podría pisar lo elegido.
           stale.current = true;
           await reload();
         }
       } else if (result.kind === "missing_scene") {
-        setNotice(fill(t.sceneFailed, { message: translateManuscriptError(dict.errors, result.error) }));
+        setNotice(fill(t.sceneFailed, { message: translateManuscriptError(errors, result.error) }));
         // El capítulo ya existe: hasta verlo en la lista no se puede pedir otro.
         stale.current = true;
         await reload();
@@ -199,10 +205,11 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
       if (!next.delete(id)) next.add(id);
       return next;
     });
-  const names =
-    state.phase === "ready"
-      ? chapterLabels(state.data.chapters, state.data.project.chapter_numbering, dict.words)
-      : new Map<string, string>();
+  const named = (numbering: ChapterNumbering | null) =>
+    state.phase === "ready" ? chapterLabels(state.data.chapters, numbering, dict.words) : new Map<string, string>();
+  const names = named(state.phase === "ready" ? state.data.project.chapter_numbering : null);
+  /** Para los nombres accesibles: con «Capítulo» aunque a la vista solo vaya el número. */
+  const spoken = named(state.phase === "ready" ? spokenNumbering(state.data.project.chapter_numbering) : null);
 
   return (
     <section className="flex min-w-0 flex-col items-start gap-3">
@@ -214,7 +221,7 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
       )}
       {state.phase === "error" && (
         <Failed
-          message={translateManuscriptError(dict.errors, state.error)}
+          message={translateManuscriptError(errors, state.error)}
           retry={t.retry}
           onRetry={() => {
             setState({ phase: "loading" });
@@ -229,7 +236,7 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
           ) : (
             <ol className="flex w-full flex-col">
               {state.data.chapters.map((chapter) => {
-                const title = names.get(chapter.id)!;
+                const title = spoken.get(chapter.id)!;
                 const panel = `${descriptionId}-${chapter.id}`;
                 const shown = expanded.has(chapter.id);
                 const Arrow = shown ? CaretDown : CaretRight;
@@ -245,7 +252,9 @@ function Chapters({ lang, projectId, dict }: ColumnProps) {
                         className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-control px-2 text-left hover:bg-surface active:bg-divider"
                       >
                         <Arrow aria-hidden="true" size={14} className="shrink-0" />
-                        <span className="min-w-0 break-words">{title}</span>
+                        <span className="min-w-0 break-words">
+                          <ChapterName shown={names.get(chapter.id)!} spoken={title} />
+                        </span>
                       </button>
                       {first ? (
                         <Link

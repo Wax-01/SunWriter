@@ -124,7 +124,8 @@ describe("búsqueda en un libro", () => {
   it("una consulta que queda vacía al normalizar no devuelve nada", async () => {
     const { projectId, chapterId } = await addBook(alice);
     await addScene(alice, chapterId, "s", "texto");
-    expect(await svc.searchProject(alice, projectId, params("\u0301\u0301"))).toEqual({ books: [], nextCursor: null, totalScenes: 0 });
+    expect(await svc.searchProject(alice, projectId, params("\u0301\u0301")))
+      .toEqual({ books: [], nextCursor: null, unit: "scenes", totalScenes: 0, totalChapters: 0 });
   });
 
   it("da el número de cada capítulo entre los vivos, con la numeración del libro", async () => {
@@ -214,6 +215,47 @@ describe("total de escenas", () => {
     expect(first.totalScenes).toBe(3);
     const second = await svc.searchSeries(alice, series, params("faro", { limit: "1", cursor: first.nextCursor! }));
     expect(second.totalScenes).toBeNull();
+  });
+});
+
+describe("libros sin escenas", () => {
+  const withoutScenes = (projectId: string) => books.updateProject(alice, projectId, { without_scenes: true });
+
+  it("en el libro: se cuenta en capítulos, con el total en la primera página y la paginación por escena", async () => {
+    const { projectId, chapterId } = await addBook(alice);
+    const two = await books.createChapter(alice, projectId, "II");
+    for (const id of [chapterId, chapterId, two.id]) await addScene(alice, id, "", "faro");
+    expect(await svc.searchProject(alice, projectId, params("faro")))
+      .toMatchObject({ unit: "scenes", totalScenes: 3, totalChapters: 2, books: [{ withoutScenes: false }] });
+
+    await withoutScenes(projectId);
+    const first = await svc.searchProject(alice, projectId, params("faro", { limit: "1" }));
+    expect(first).toMatchObject({ unit: "chapters", totalScenes: 3, totalChapters: 2, books: [{ withoutScenes: true }] });
+    const second = await svc.searchProject(alice, projectId, params("faro", { limit: "2", cursor: first.nextCursor! }));
+    expect(second).toMatchObject({ unit: "chapters", totalScenes: null, totalChapters: null });
+    expect(idsOf(second)).toHaveLength(2);
+    expect(await svc.searchProject(alice, projectId, params("nada de eso")))
+      .toMatchObject({ unit: "chapters", totalScenes: 0, totalChapters: 0 });
+  });
+
+  it("en una saga mezclada: cada libro dice su modo y se cuenta en capítulos aunque el otro no tenga resultados", async () => {
+    const series = await createSeries(alice);
+    const one = await addBook(alice, "Con");
+    const two = await addBook(alice, "Sin");
+    await joinSeries(alice, one.projectId, series);
+    await joinSeries(alice, two.projectId, series);
+    await withoutScenes(two.projectId);
+    await addScene(alice, one.chapterId, "a", "faro");
+    await addScene(alice, one.chapterId, "b", "faro");
+    await addScene(alice, two.chapterId, "", "faro y torre");
+
+    const res = await svc.searchSeries(alice, series, params("faro"));
+    expect(res).toMatchObject({ unit: "chapters", totalScenes: 3, totalChapters: 2 });
+    expect(res.books.map((b) => [b.title, b.withoutScenes])).toEqual([["Con", false], ["Sin", true]]);
+
+    await addScene(alice, one.chapterId, "c", "puerto");
+    expect(await svc.searchSeries(alice, series, params("puerto")))
+      .toMatchObject({ unit: "chapters", totalChapters: 1, books: [{ withoutScenes: false }] });
   });
 });
 

@@ -31,3 +31,12 @@ agradecimientos, extras), anotar de qué trata cada uno y dar formato a su títu
 - Los `PATCH` de libro y de capítulo cambian solo los campos que reciben.
 - Tamaños exportados del título: 14, 16, 20 y 24 pt; sin elegir, 12 pt como antes.
 - Que Word abra bien las letras incrustadas no lo cubren las pruebas: se comprueba a mano.
+
+## Ampliación (SW-24)
+
+- **Solo el número.** Dos numeraciones más, `arabic_plain` («1») y `roman_plain` («I»), sin la palabra «Capítulo». Con
+  título se lee «1. La llegada», como en las otras. La 0013 amplía el `CHECK`; ningún libro cambia.
+- **Donde un «1» suelto no se entiende** (nombres accesibles y frases como «¿Borrar «Capítulo 1»?») se sigue diciendo
+  «Capítulo 1». A la vista y en lo exportado va solo el número.
+- **El título se puede escribir en la ventana de capítulo nuevo**, con «Título propio» y siempre que se pide la
+  descripción. Se crea con el capítulo; si la ventana lo ofreció, no se vuelve a pedir en la estructura.

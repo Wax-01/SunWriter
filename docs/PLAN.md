@@ -1,7 +1,7 @@
 # SunWriter — Plan de trabajo (documento vivo)
 
 > Se actualiza con cada decisión nueva y con lo que salga de las entrevistas con escritoras.
-> Última actualización: 2026-12-29 (SW-27: grupos propios, tipos y campos editables en las fichas; SW-25: información del libro, contador y palabras repetidas; SW-26: pegar varios campos en las plantillas; SW-19: landing y estilos Jardín, Girasol, Faro, Atardecer y Neutra; SW-18: criterios para las pruebas; SW-17: panel de fichas y resaltado por ficha; SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
+> Última actualización: 2026-12-30 (SW-24: cuadro de bienvenida y modo «escribir sin escenas»; SW-27: grupos propios, tipos y campos editables en las fichas; SW-25: información del libro, contador y palabras repetidas; SW-26: pegar varios campos en las plantillas; SW-19: landing y estilos Jardín, Girasol, Faro, Atardecer y Neutra; SW-18: criterios para las pruebas; SW-17: panel de fichas y resaltado por ficha; SW-16: interfaz de la demo y del 2FA; SW-15: interfaz de la búsqueda; SW-13: fichas, plantillas y biblioteca desplegable; SW-14: interfaz de la exportación; SW-9: menciones y panel de la ficha; SW-12: búsqueda por texto; SW-11: exportación a DOCX y
 > PDF; SW-8: editor de escenas; SW-10: demo temporal y mantenimiento periódico)
 
 ## Estado de las decisiones
@@ -32,7 +32,8 @@
 | Borrar capítulos y escenas | **Papelera de 7 días**: borrado suave (`deleted_at`), restaurar, listar la papelera por libro y limpieza perezosa por usuario. Lo vivo se lee por las vistas `live_chapters` / `live_scenes`. Backend hecho en SW-7 (ADR 0008) y UI en SW-8 (ADR 0010). A quien no vuelve lo limpia el mantenimiento periódico (ADR 0009) | Decidido |
 | Landing y estilo | Landing «Un día de escritura» con «Crear cuenta» como acción principal; estilos Neutra (inicial), Jardín, Girasol, Faro y Atardecer, que cambian solo colores, guardados en la cuenta y en una cookie (ADR 0018 y 0019, SW-19 y SW-20) | Decidido |
 | Conteos del libro | Contador del libro o del capítulo (preferencia `wordCountScope`), ventana «Información del libro» y 5 palabras más repetidas por capítulo; cuentan lo no guardado. Es palabra lo que tenga alguna letra o cifra (ADR 0021, SW-25) | Decidido |
-| Capítulos: numeración y formato | El número sale del orden (arábigos, romanos o título propio) y puede saltar capítulos «sin número»; descripción de hasta 2000 caracteres; letra, tamaño y alineación de los títulos para todo el libro, que respetan Word y PDF (ADR 0022, SW-23) | Decidido |
+| Capítulos: numeración y formato | El número sale del orden (arábigos, romanos, solo el número o título propio) y puede saltar capítulos «sin número»; descripción de hasta 2000 caracteres; letra, tamaño y alineación de los títulos para todo el libro, que respetan Word y PDF (ADR 0022, SW-23; título en la ventana y «solo número», SW-24) | Decidido |
+| Primeros pasos y escribir sin escenas | Un libro sin escenas muestra un cuadro que explica cómo empezar y lo hace; «Escribir sin escenas» es un ajuste del libro, solo de interfaz: el texto sigue en escenas (ADR 0023, SW-24) | Decidido |
 | Demo para reclutadores | Cuenta propia por visitante con contenido de ejemplo, 24 horas, sin 2FA y sin topes de contenido; 5 por hora y por IP (ADR 0009, SW-10). UI: botón en la landing, aviso de cuenta temporal y demo vencida (ADR 0015, SW-16) | Decidido |
 | Mantenimiento periódico | `GET /api/cron/maintenance` cada hora con Vercel Schedules y `CRON_SECRET`; en local, `npm run maintenance` (ADR 0009, SW-10) | Decidido |
 | Pruebas | Cada caso se prueba en la capa más baja que lo tiene; cada ruta conserva su prueba de aislamiento; lo protegido solo se fusiona o se quita con equivalencia demostrada (ADR 0017, SW-18) | Decidido |
@@ -178,6 +179,7 @@ backup_codes   (id, user_id, code_hash, used_at)
 series           (id, owner_id, name, …)                -- sagas
 projects         (id, owner_id, series_id null, series_position, title, …)
                  -- posición si y solo si hay saga; UNIQUE (series_id, series_position)
+                 -- without_scenes: la interfaz no muestra escenas (ADR 0023)
 chapters         (id, project_id, owner_id, title, position)
 scenes           (id, chapter_id, project_id, owner_id, title, synopsis,
                   content jsonb, content_text, search_text (generada), position, version, updated_at)

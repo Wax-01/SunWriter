@@ -76,6 +76,17 @@ function createDashRule() {
   };
 }
 
+/** El texto de la hoja vacía, que puede cambiar sin volver a montar el editor (al pasar a «sin escenas»). */
+function createPlaceholder(initial: string) {
+  let text = initial;
+  return {
+    set: (value: string) => {
+      text = value;
+    },
+    extension: Placeholder.configure({ placeholder: () => text, showOnlyWhenEditable: false }),
+  };
+}
+
 const COUNT_DELAY = 300;
 
 type SheetProps = {
@@ -125,6 +136,7 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
   const [createError, setCreateError] = useState<string | null>(null);
   const [bridge] = useState(createPickerBridge);
   const [dash] = useState(createDashRule);
+  const [placeholder] = useState(() => createPlaceholder(dict.placeholder));
   const pointer = useRef("mouse");
 
   const [mention] = useState(() =>
@@ -161,7 +173,7 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
       dash.extension,
       UndoRedo,
       SearchHighlight,
-      Placeholder.configure({ placeholder: dict.placeholder, showOnlyWhenEditable: false }),
+      placeholder.extension,
     ],
     content: content.content?.length ? content : { type: "doc", content: [{ type: "paragraph" }] },
     editable,
@@ -343,6 +355,12 @@ export function Sheet({ content: opened, saver, editable, label, toolbar, dict, 
   }, [editor, editable]);
 
   useEffect(() => dash.setEnabled(autoDash), [dash, autoDash]);
+
+  useEffect(() => {
+    placeholder.set(dict.placeholder);
+    // Una transacción vacía: la decoración se vuelve a calcular. No cambia el texto ni guarda nada.
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
+  }, [editor, placeholder, dict.placeholder]);
 
   useEffect(() => {
     const at = editor && takeEntry();
