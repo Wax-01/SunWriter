@@ -140,6 +140,9 @@ export const en: Dictionary = {
   projects: {
     title: "Projects",
     listLabel: "Your projects",
+    viewLabel: "Project view",
+    viewRows: "Rows",
+    viewCards: "Grid",
     emptyTitle: "You don't have any projects yet",
     emptyBody: "A project is a book. Give it a title and create it to start writing.",
     newTitle: "New project",
@@ -477,8 +480,9 @@ export const en: Dictionary = {
   entities: {
     listTitle: "Cards of “{title}”",
     listPageTitle: "Cards",
-    backToProjects: "Projects",
+    backToProjects: "Back to projects",
     backToList: "Book cards",
+    backToCards: "Back to book cards",
     newTitle: "New card",
     filterLabel: "Show",
     all: "All",
@@ -619,7 +623,7 @@ export const en: Dictionary = {
     lost: "These fields were removed somewhere else and your changes to them weren't applied: {fields}.",
     loading: "Loading…",
     retry: "Retry",
-    backToProjects: "Projects",
+    backToProjects: "Back to projects",
   },
   demo: {
     start: "Try the demo",
@@ -652,7 +656,7 @@ export const en: Dictionary = {
   },
   account: {
     title: "Account",
-    back: "Projects",
+    back: "Back to projects",
     nameLabel: "Name",
     emailLabel: "Email",
     paletteTitle: "Style",

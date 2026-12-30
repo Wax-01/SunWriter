@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import { DemoNotice } from "@/components/demo/DemoNotice";
 import { NewProjectForm } from "@/components/library/NewProjectForm";
-import { ProjectRow } from "@/components/library/ProjectRow";
+import { ProjectList } from "@/components/library/ProjectList";
 import { PaletteSync } from "@/components/PaletteSync";
 import { Skeleton } from "@/components/Skeleton";
 import { getDictionary, getLocale } from "@/i18n/get-dictionary";
@@ -44,7 +44,7 @@ async function Library() {
   const session = await getCurrentSession();
   if (!session || session.stage !== "full") redirect(loginPath(lang, `/${lang}/projects`));
   const projects = await manuscriptService().listProjects(session.user.id);
-  const { palette } = await getCurrentPreferences();
+  const { palette, projectsView } = await getCurrentPreferences();
   const t = dict.projects;
   const demoExpiresAt = session.user.demoExpiresAt;
   return (
@@ -65,21 +65,23 @@ async function Library() {
           <p className="text-base text-text-muted">{t.emptyBody}</p>
         </div>
       ) : (
-        <ul aria-label={t.listLabel} className="divide-y divide-divider rounded-sheet border border-divider bg-sheet">
-          {projects.map((project) => (
-            <ProjectRow
-              key={project.id}
-              lang={lang}
-              project={{ id: project.id, title: project.title, updatedAt: project.updated_at.toISOString() }}
-              dict={{
-                library: dict.library,
-                updated: t.updated,
-                untitledChapter: dict.editor.structure.untitledChapter,
-                errors: dict.errors,
-              }}
-            />
-          ))}
-        </ul>
+        <ProjectList
+          lang={lang}
+          initialView={projectsView}
+          projects={projects.map((project) => ({ id: project.id, title: project.title, updatedAt: project.updated_at.toISOString() }))}
+          dict={{
+            listLabel: t.listLabel,
+            viewLabel: t.viewLabel,
+            viewRows: t.viewRows,
+            viewCards: t.viewCards,
+            row: {
+              library: dict.library,
+              updated: t.updated,
+              untitledChapter: dict.editor.structure.untitledChapter,
+              errors: dict.errors,
+            },
+          }}
+        />
       )}
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold">{t.newTitle}</h2>

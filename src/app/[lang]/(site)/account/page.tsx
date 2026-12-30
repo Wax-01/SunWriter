@@ -1,10 +1,10 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { BackLink } from "@/components/BackLink";
 import { MfaSection } from "@/components/account/MfaSection";
 import { PaletteSection } from "@/components/account/PaletteSection";
 import { PageSkeleton } from "@/components/entities/PageSkeleton";
-import { GuardedLink } from "@/components/leave-guard";
 import { PaletteSync } from "@/components/PaletteSync";
 import { getDictionary, getLocale } from "@/i18n/get-dictionary";
 import { loginPath } from "@/lib/auth/next-path";
@@ -38,9 +38,9 @@ async function Account() {
   const { palette } = await getCurrentPreferences();
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-6 px-4 py-10">
-      <GuardedLink href={`/${lang}/projects`} leave={dict.leave} className="self-start rounded-control text-accent underline underline-offset-4">
+      <BackLink href={`/${lang}/projects`} leave={dict.leave}>
         {t.back}
-      </GuardedLink>
+      </BackLink>
       <PaletteSync palette={palette} />
       <h1 className="text-xl font-semibold">{t.title}</h1>
       <dl className="flex flex-col gap-3">

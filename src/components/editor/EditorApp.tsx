@@ -50,6 +50,7 @@ import { DocPreview } from "./DocPreview";
 import { EntityPanel, type Activation } from "./EntityPanel";
 import { ExportControl, type ExportHandle } from "./ExportControl";
 import { MentionProvider, useMentionState } from "./mentions";
+import { edgeTracking, PanelEdgeButton } from "./PanelEdgeButton";
 import { paperClasses, SceneFlow, SceneSkeleton, type SceneText } from "./SceneFlow";
 import { SaveStatus, useSaverState } from "./SaveStatus";
 import { currentRegistry, getDraftStore, getRegistry, getTabId, isSignedOutElsewhere, leaveKeepingDrafts, onSceneSaved, onSignedOutChange } from "./session";
@@ -601,6 +602,17 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
     if (entityOverlay) return closeEntityOverlay();
     setEntity((e) => ({ ...e, turn: e.turn + 1 }));
     showEntityOverlay();
+  }
+
+  // Desde un botón de borde el foco pasa al panel, porque el botón desaparece. En estrecho ya lo hacen los de la barra.
+  function openPanelFromEdge() {
+    togglePanel();
+    requestAnimationFrame(() => panel.current?.focus());
+  }
+
+  function openEntityPanelFromEdge() {
+    toggleEntityPanel();
+    requestAnimationFrame(() => entityPanel.current?.focus());
   }
 
   // Activar una mención. Se lee lo último por una referencia: el editor guarda la función con la que se montó.
@@ -1437,9 +1449,19 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
               {missingText}
             </p>
           </div>
-          <div ref={scroller} data-flow-scroll className="min-h-0 flex-1 overflow-y-auto bg-desk px-2 py-3 sm:px-4 sm:py-6">
+          <div
+            ref={scroller}
+            data-flow-scroll
+            {...edgeTracking}
+            className="group/edges min-h-0 flex-1 overflow-y-auto bg-desk px-2 py-3 sm:px-4 sm:py-6"
+          >
+            {/* Un botón por ancho, como en la barra: donde el panel es fijo guarda la preferencia; donde tapa, no. */}
+            {!overlay && <PanelEdgeButton side="left" label={t.showStructure} onClick={toggleOverlay} className="md:hidden" />}
+            {collapsed && view === "structure" && (
+              <PanelEdgeButton side="left" label={t.showStructure} onClick={openPanelFromEdge} className="max-md:hidden" />
+            )}
             {/* El espacio libre del final va una sola vez, al acabar el libro. */}
-            <div className="mx-auto flex w-full max-w-[calc(var(--sheet-measure)*1.25)] flex-col gap-6 pb-[40dvh]">
+            <div className="mx-auto flex min-h-full w-full max-w-[calc(var(--sheet-measure)*1.25)] flex-col gap-6 pb-[40dvh]">
               {!openId && <p className={`${paperClasses} text-base text-text-muted`}>{hasScenes ? t.sheet.pickScene : t.sheet.noScenes}</p>}
               {/* La abierta no está en la estructura (se borró en otro lugar, o la dirección es de otro libro). */}
               {openId && !openInOutline && <div className={paperClasses}>{sheet ?? <SceneSkeleton label={t.sheet.loading} />}</div>}
@@ -1447,6 +1469,10 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
                 {sheet}
               </SceneFlow>
             </div>
+            {!entityOverlay && <PanelEdgeButton side="right" label={t.entityPanel.show} onClick={toggleEntityOverlay} className="xl:hidden" />}
+            {entityCollapsed && (
+              <PanelEdgeButton side="right" label={t.entityPanel.show} onClick={openEntityPanelFromEdge} className="max-xl:hidden" />
+            )}
           </div>
         </main>
 
