@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createChapterWithScene, createFirstScene } from "./new-chapter";
+import { createChapterWithScene, createFirstScene, missingChapterText } from "./new-chapter";
 
 const ok = (data: object) => ({ ok: true, data });
 const rejected = { status: 400, code: "invalid_input" };
@@ -26,11 +26,11 @@ describe("capítulo nuevo con su escena", () => {
     expect(fake.createChapter).toHaveBeenCalledTimes(1);
   });
 
-  it("guarda antes en el libro lo elegido y crea el capítulo con su descripción", async () => {
+  it("guarda antes en el libro lo elegido y crea el capítulo con su título y su descripción", async () => {
     const fake = api(ok({ id: "c1" }), ok({ id: "s1" }));
-    await createChapterWithScene(fake, "p1", { numbering: "roman", description: "Llega", dontAskAgain: true });
+    await createChapterWithScene(fake, "p1", { numbering: "roman", title: "El faro", description: "Llega", dontAskAgain: true });
     expect(fake.updateProject).toHaveBeenCalledWith("p1", { chapterNumbering: "roman", askChapterDescription: false });
-    expect(fake.createChapter).toHaveBeenCalledWith("p1", "Llega");
+    expect(fake.createChapter).toHaveBeenCalledWith("p1", "Llega", "El faro");
   });
 
   it("sin nada que guardar en el libro, no lo toca; si no se puede guardar, no crea el capítulo", async () => {
@@ -43,6 +43,22 @@ describe("capítulo nuevo con su escena", () => {
     expect(await createChapterWithScene(broken, "p1", { numbering: "none", description: "", dontAskAgain: false }))
       .toEqual({ kind: "not_created", error: rejected });
     expect(broken.createChapter).not.toHaveBeenCalled();
+  });
+
+  it("el modo sin escenas va en el mismo cambio que lo elegido, haya ventana o no", async () => {
+    const fake = api(ok({ id: "c1" }), ok({ id: "s1" }), ok({ id: "s2" }));
+    await createChapterWithScene(fake, "p1", { numbering: "roman", description: "", dontAskAgain: false }, { withoutScenes: true });
+    expect(fake.updateProject).toHaveBeenLastCalledWith("p1", { chapterNumbering: "roman", withoutScenes: true });
+    await createChapterWithScene(fake, "p1", undefined, { withoutScenes: true });
+    expect(fake.updateProject).toHaveBeenLastCalledWith("p1", { withoutScenes: true });
+  });
+
+  it("a un capítulo que ya existe solo se le pone lo que no tenga", () => {
+    const written = { title: "El faro", description: "Llega", dontAskAgain: false };
+    expect(missingChapterText({ title: "", description: "" }, written)).toEqual({ title: "El faro", description: "Llega" });
+    expect(missingChapterText({ title: "Uno", description: "" }, written)).toEqual({ description: "Llega" });
+    expect(missingChapterText({ title: "Uno", description: "Otra" }, written)).toBeNull();
+    expect(missingChapterText({ title: "", description: "" }, { description: "", dontAskAgain: false })).toBeNull();
   });
 
   it("no se creó", async () => {

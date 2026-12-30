@@ -120,7 +120,14 @@ export function createManuscriptService(deps: ManuscriptDeps) {
   }
 
   const updateProject = (userId: string, projectId: string, patch: repo.ProjectPatch) =>
-    as(userId, async (tx) => (await repo.updateProject(tx, projectId, patch)) ?? Promise.reject(notFound("Libro")));
+    as(userId, async (tx) => {
+      const showScenes = patch.without_scenes === false;
+      if (showScenes) await repo.lockUntitledScenes(tx, projectId);
+      if (!(await repo.lockProject(tx, projectId))) throw notFound("Libro");
+      // Solo al pasar de sin escenas a con escenas, y en la misma transacción que el cambio: o todo o nada.
+      if (showScenes && (await repo.getProject(tx, projectId))?.without_scenes) await repo.titleLoneScenes(tx, projectId);
+      return (await repo.updateProject(tx, projectId, patch)) ?? Promise.reject(notFound("Libro"));
+    });
   const updateChapter = (userId: string, chapterId: string, patch: repo.ChapterPatch) =>
     as(userId, async (tx) => (await repo.updateChapter(tx, chapterId, patch)) ?? Promise.reject(notFound("Capítulo")));
 
@@ -161,7 +168,7 @@ export function createManuscriptService(deps: ManuscriptDeps) {
         };
       }),
 
-    /** Título, numeración y formato de los títulos de capítulo: solo cambia lo que viene. */
+    /** Título, numeración, formato de los títulos de capítulo y modo sin escenas: solo cambia lo que viene. */
     updateProject,
 
     renameProject: (userId: string, projectId: string, title: string) => updateProject(userId, projectId, { title }),

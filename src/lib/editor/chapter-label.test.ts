@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chapterLabel, chapterLabels, chapterNumbers, toRoman } from "./chapter-label";
+import { chapterLabel, chapterLabels, chapterNumbers, spokenNumbering, toRoman } from "./chapter-label";
 
 const words = { numbered: "Capítulo {n}", untitled: "Capítulo sin título" };
 const chapter = (id: string, title = "", numbered = true) => ({ id, title, numbered });
@@ -30,6 +30,20 @@ describe("nombre del capítulo", () => {
     expect(chapterLabel({ title: "", number: 3 }, "arabic", words)).toBe("Capítulo 3");
     expect(chapterLabel({ title: "", number: 3 }, "roman", words)).toBe("Capítulo III");
     expect(chapterLabel({ title: "La llegada", number: 3 }, "roman", words)).toBe("III. La llegada");
+  });
+
+  it("solo el número: sin título es la cifra, con título como los demás", () => {
+    expect(chapterLabel({ title: "", number: 3 }, "arabic_plain", words)).toBe("3");
+    expect(chapterLabel({ title: "", number: 3 }, "roman_plain", words)).toBe("III");
+    expect(chapterLabel({ title: "La llegada", number: 3 }, "arabic_plain", words)).toBe("3. La llegada");
+    expect(chapterLabel({ title: "La llegada", number: 3 }, "roman_plain", words)).toBe("III. La llegada");
+    expect(chapterLabel({ title: "Epílogo", number: null }, "roman_plain", words)).toBe("Epílogo");
+  });
+
+  it("para el lector de pantalla, solo el número vuelve a llevar «Capítulo»", () => {
+    expect(chapterLabel({ title: "", number: 3 }, spokenNumbering("arabic_plain"), words)).toBe("Capítulo 3");
+    expect(chapterLabel({ title: "", number: 3 }, spokenNumbering("roman_plain"), words)).toBe("Capítulo III");
+    expect([spokenNumbering("none"), spokenNumbering(null)]).toEqual(["none", null]);
   });
 
   it("con título propio o sin número, solo el título", () => {

@@ -358,7 +358,7 @@ describe("API de fichas, grupos y tipos", () => {
         id: ana.id, group_id: groupId, type_id: null, name: "Ana de las Escenas", project_id: projectId, series_id: null,
       },
       books: [{
-        id: projectId, title: "Novela",
+        id: projectId, title: "Novela", withoutScenes: false,
         scenes: [{
           id: scene.id, title: "Escena", synopsis: "", chapter: { id: chapter.id, title: "Capítulo", number: 1, numbering: null },
           foundBy: ["mention"],

@@ -214,6 +214,24 @@ describe("procesar", () => {
     expect(paragraphs.slice(paragraphs.indexOf("a"), paragraphs.indexOf("b") + 1)).toEqual(["a", "", "b"]);
   });
 
+  it("el documento es igual con escenas y sin ellas", async () => {
+    const { userId, projectId } = await setup();
+    const chapter = await manuscript.createChapter(userId, projectId, "Uno");
+    await addScene(userId, chapter.id, p("a"));
+    await addScene(userId, chapter.id, p("b"));
+    const text = async (without_scenes: boolean) => {
+      await manuscript.updateProject(userId, projectId, { without_scenes });
+      const { id } = await service.enqueue(userId, projectId, DOCX);
+      await processor().processJob(id, userId);
+      return docxText(userId, id);
+    };
+
+    const withScenes = await text(false);
+    expect(withScenes).toContain("a");
+    expect(await text(true)).toEqual(withScenes);
+    expect(await text(false)).toEqual(withScenes);
+  });
+
   it("lee el libro en un solo momento: lo guardado a mitad de la lectura no entra", async () => {
     const { userId, projectId } = await setup();
     const chapter = await manuscript.createChapter(userId, projectId, "Uno");

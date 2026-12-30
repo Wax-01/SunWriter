@@ -19,7 +19,7 @@ export type Activation = { id: string; n: number };
 /** Al entrar al editor: el primer grupo a la vista y los demás plegados. No se recuerda entre visitas. */
 const OPEN_AT_START: Readonly<Record<string, boolean>> = {};
 
-type Props = Pick<DetailProps, "lang" | "projectId" | "newTab" | "dict" | "errors" | "entitiesDict" | "onOpenScene"> & {
+type Props = Pick<DetailProps, "lang" | "projectId" | "newTab" | "dict" | "errors" | "entitiesDict" | "onOpenScene" | "withoutScenes"> & {
   activation: Activation | null;
   /** Cambia cada vez que la ficha se vuelve a mostrar: se pide de nuevo. */
   turn: number;

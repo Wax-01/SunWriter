@@ -18,7 +18,8 @@ import {
 } from "@phosphor-icons/react/ssr";
 import type { Icon as IconType } from "@phosphor-icons/react";
 import { fill } from "@/i18n/format";
-import { chapterLabels, chapterWords } from "@/lib/editor/chapter-label";
+import { ChapterName } from "../ChapterName";
+import { chapterLabels, chapterWords, spokenNumbering } from "@/lib/editor/chapter-label";
 import { pagesText, totalWords, type LiveCounts } from "@/lib/editor/pages";
 import { toggle, type PanelView } from "@/lib/editor/panel-view";
 import type { Dictionary } from "@/i18n/dictionaries/es";
@@ -244,8 +245,12 @@ export function Structure({
   outline, openId, editingId, draftTitles, liveWords, view, onViewChange, dict, ...actions
 }: StructureProps) {
   const t = dict.structure;
+  // Sin escenas solo se ven los capítulos (ADR 0023).
+  const withoutScenes = outline.project.without_scenes;
   const names = chapterLabels(outline.chapters, outline.project.chapter_numbering, chapterWords(t));
-  const chapterTitle = (c: OutlineChapter) => names.get(c.id)!;
+  const spoken = chapterLabels(outline.chapters, spokenNumbering(outline.project.chapter_numbering), chapterWords(t));
+  /** Con «Capítulo» aunque a la vista solo vaya el número. */
+  const chapterTitle = (c: OutlineChapter) => spoken.get(c.id)!;
   const collapsed = new Set(view.collapsed);
   const scenesId = useId();
   const sceneTitle = (s: SceneMeta) => s.title || t.untitledScene;
@@ -261,7 +266,7 @@ export function Structure({
         <p className="min-w-0 flex-1 px-2 text-sm text-text-muted">
           {fill(dict.pages.total, { pages: pagesText(totalWords(outline.chapters.flatMap((c) => c.scenes), liveWords), dict.pages) })}
         </p>
-        {chapterIds.length > 0 && (
+        {chapterIds.length > 0 && !withoutScenes && (
           <button
             type="button"
             onClick={() => onViewChange((v) => ({ ...v, collapsed: anyExpanded ? chapterIds : [] }))}
@@ -294,6 +299,8 @@ export function Structure({
         {outline.chapters.map((chapter) => {
           const sceneIds = chapter.scenes.map((s) => s.id);
           const open = !collapsed.has(chapter.id);
+          const current = withoutScenes && sceneIds.includes(openId ?? "");
+          const chapterWordCount = totalWords(chapter.scenes, liveWords);
           return (
             <SortableRow
               key={chapter.id}
@@ -318,7 +325,7 @@ export function Structure({
                   : []),
               ]}
               lead={
-                <button
+                withoutScenes ? undefined : <button
                   type="button"
                   aria-expanded={open}
                   aria-controls={`${scenesId}-${chapter.id}`}
@@ -334,11 +341,20 @@ export function Structure({
                   <button
                     type="button"
                     data-row-main
+                    aria-current={current ? "true" : undefined}
                     onClick={() => actions.onShowChapter(chapter.id)}
                     onDoubleClick={() => actions.onEdit(chapter.id)}
-                    className="flex min-h-9 w-full items-center rounded-control px-2 text-left break-words hover:bg-sheet active:bg-divider"
+                    className="flex min-h-9 w-full items-center justify-between gap-2 rounded-control px-2 text-left break-words hover:bg-sheet active:bg-divider aria-[current=true]:bg-selected aria-[current=true]:underline aria-[current=true]:underline-offset-4"
                   >
-                    <span className="min-w-0 break-words">{chapterTitle(chapter)}</span>
+                    <span className="min-w-0 break-words">
+                      <ChapterName shown={names.get(chapter.id)!} spoken={chapterTitle(chapter)} />
+                    </span>
+                    {withoutScenes && (
+                      <span className="shrink-0 font-normal text-text-muted">
+                        <span aria-hidden="true">{chapterWordCount}</span>
+                        <span className="sr-only">{chapterWordCount === 1 ? dict.wordsOne : fill(dict.wordsOther, { n: chapterWordCount })}</span>
+                      </span>
+                    )}
                   </button>
                 </h2>
               }
@@ -348,7 +364,7 @@ export function Structure({
                 {view.descriptions && chapter.description && (
                   <p className="px-2 py-1 text-sm break-words whitespace-pre-line">{chapter.description}</p>
                 )}
-                <div id={`${scenesId}-${chapter.id}`} hidden={!open}>
+                {!withoutScenes && <div id={`${scenesId}-${chapter.id}`} hidden={!open}>
                   {chapter.scenes.length === 0 && <p className="px-2 py-1 text-sm text-text-muted">{t.emptyChapter}</p>}
                   <SortableList
                     kind="scene"
@@ -394,7 +410,7 @@ export function Structure({
                     <Plus aria-hidden="true" size={16} />
                     {t.newScene}
                   </button>
-                </div>
+                </div>}
               </div>
             </SortableRow>
           );

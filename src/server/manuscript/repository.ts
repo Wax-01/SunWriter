@@ -14,13 +14,13 @@ export type TitleStyle = {
 };
 export type ProjectRow = TitleStyle & {
   id: string; title: string; series_id: string | null; chapter_numbering: ChapterNumbering | null;
-  ask_chapter_description: boolean; created_at: Date; updated_at: Date;
+  ask_chapter_description: boolean; without_scenes: boolean; created_at: Date; updated_at: Date;
 };
 export type ChapterRow = {
   id: string; project_id: string; title: string; description: string; numbered: boolean; position: string;
 };
 export type ProjectPatch = Partial<TitleStyle> & {
-  title?: string; chapter_numbering?: ChapterNumbering; ask_chapter_description?: boolean;
+  title?: string; chapter_numbering?: ChapterNumbering; ask_chapter_description?: boolean; without_scenes?: boolean;
 };
 export type ChapterPatch = { title?: string; description?: string; numbered?: boolean };
 export type SceneMetaRow = {
@@ -43,7 +43,7 @@ export type NeighborRow = { id: string; parent_id: string; position: string; del
 const WORD_COUNT = `regexp_count(translate(s.content_text, E'\\u00A0\\u1680\\u2007\\u202F\\uFEFF', '     '), '\\S*[[:alnum:]]\\S*')`;
 
 const PROJECT_COLUMNS =
-  "id, title, series_id, chapter_numbering, ask_chapter_description, title_font, title_size, title_align, created_at, updated_at";
+  "id, title, series_id, chapter_numbering, ask_chapter_description, without_scenes, title_font, title_size, title_align, created_at, updated_at";
 const CHAPTER_COLUMNS = "id, project_id, title, description, numbered, position";
 
 /**
@@ -303,6 +303,27 @@ export async function markChapterScenesDeleted(tx: Tx, chapterId: string): Promi
     UPDATE sunwriter.live_scenes SET deleted_at = now(), deleted_with_chapter = true
     WHERE chapter_id = ${chapterId} RETURNING id, position`;
   return rows.toSorted((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0)).map((r) => r.id);
+}
+
+/**
+ * Al volver a «con escenas»: la escena sin título que es la única viva de un capítulo con título propio toma ese
+ * título (ADR 0023). No cambia su fecha, contenido ni versión. Llamar ANTES de bloquear el libro: bloquea las
+ * escenas por id, el mismo orden (escena y luego libro) que el autoguardado.
+ */
+export async function lockUntitledScenes(tx: Tx, projectId: string): Promise<void> {
+  await tx`
+    SELECT 1 FROM sunwriter.live_scenes WHERE project_id = ${projectId} AND title = '' ORDER BY id FOR NO KEY UPDATE`;
+}
+
+export async function titleLoneScenes(tx: Tx, projectId: string): Promise<void> {
+  // Local a la transacción: el disparador scenes_touch no cambia updated_at mientras esté activo (migración 0013).
+  await tx`SELECT set_config('app.keep_scene_dates', 'on', true)`;
+  await tx`
+    UPDATE sunwriter.live_scenes s SET title = c.title
+    FROM sunwriter.live_chapters c
+    WHERE c.id = s.chapter_id AND s.project_id = ${projectId} AND s.title = '' AND c.title <> ''
+      AND NOT EXISTS (SELECT 1 FROM sunwriter.live_scenes o WHERE o.chapter_id = s.chapter_id AND o.id <> s.id)`;
+  await tx`SELECT set_config('app.keep_scene_dates', 'off', true)`;
 }
 
 // --- Historial de versiones -------------------------------------------------------------

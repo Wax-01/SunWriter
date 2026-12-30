@@ -4,10 +4,11 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { translateEntityError } from "@/i18n/entity-errors";
-import { chapterLabel, chapterWords } from "@/lib/editor/chapter-label";
+import { chapterLabel, chapterWords, spokenNumbering } from "@/lib/editor/chapter-label";
+import { ChapterName } from "../ChapterName";
 import { foundByLabel } from "@/i18n/found-by";
-import { createAppearances, type AppearancesResult, type AppearancesStore } from "@/lib/entities/appearances";
-import { entityEditApi, type Appearances as Data } from "@/lib/entities/client";
+import { createAppearances, placesOf, type AppearancesResult, type AppearancesStore } from "@/lib/entities/appearances";
+import { entityEditApi } from "@/lib/entities/client";
 import { Button } from "../Button";
 import { GuardedLink } from "../leave-guard";
 import { Skeleton } from "../Skeleton";
@@ -31,8 +32,6 @@ export function useAppearances(entityId: string) {
   const state: AppearancesResult = result.phase === "idle" ? { phase: "loading" } : result;
   return { state, retry: () => void store.retry() };
 }
-
-export const sceneCount = (books: Data["books"]) => books.reduce((n, book) => n + book.scenes.length, 0);
 
 type ListProps = {
   state: AppearancesResult;
@@ -68,20 +67,32 @@ export function AppearanceList({ state, onRetry, dict, errors, structure, link }
           <div key={book.id} className="flex flex-col gap-1">
             <h3 className="text-base font-semibold break-words">{book.title}</h3>
             <ul className="flex flex-col">
-              {book.scenes.map((scene) => (
-                <li key={scene.id}>
-                  {link(
-                    book.id,
-                    scene.id,
-                    "flex min-h-9 flex-wrap items-center gap-x-2 rounded-control px-2 hover:bg-sheet active:bg-divider",
-                    <>
-                      <span className="break-words underline underline-offset-4">{scene.title || structure.untitledScene}</span>
-                      <span className="text-sm break-words text-text-muted">{chapterLabel(scene.chapter, scene.chapter.numbering, chapterWords(structure))}</span>
-                      <span className="text-sm text-text-muted">{foundByLabel(scene.foundBy, dict)}</span>
-                    </>,
-                  )}
-                </li>
-              ))}
+              {placesOf(book).map((scene) => {
+                const words = chapterWords(structure);
+                const chapter = (
+                  <ChapterName
+                    shown={chapterLabel(scene.chapter, scene.chapter.numbering, words)}
+                    spoken={chapterLabel(scene.chapter, spokenNumbering(scene.chapter.numbering), words)}
+                  />
+                );
+                return (
+                  <li key={scene.id}>
+                    {link(
+                      book.id,
+                      scene.id,
+                      "flex min-h-9 flex-wrap items-center gap-x-2 rounded-control px-2 hover:bg-sheet active:bg-divider",
+                      <>
+                        {/* Sin escenas se nombra el capítulo (ADR 0023). */}
+                        <span className="break-words underline underline-offset-4">
+                          {book.withoutScenes ? chapter : scene.title || structure.untitledScene}
+                        </span>
+                        {!book.withoutScenes && <span className="text-sm break-words text-text-muted">{chapter}</span>}
+                        <span className="text-sm text-text-muted">{foundByLabel(scene.foundBy, dict)}</span>
+                      </>,
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ))}

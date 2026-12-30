@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAppearances } from "./appearances";
+import { appearanceCount, createAppearances, placesOf } from "./appearances";
 import type { EntityEditApi } from "./client";
 
-const books = [{ id: "libro", title: "Uno", scenes: [] }];
+const books = [{ id: "libro", title: "Uno", withoutScenes: false, scenes: [] }];
 const ok = { ok: true as const, data: { books } };
 const fail = { ok: false as const, error: { status: 429, code: "rate_limited" } };
 
@@ -11,6 +11,27 @@ function setup() {
   return { appearances, store: createAppearances({ appearances }, "ficha") };
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+describe("apariciones en libros sin escenas", () => {
+  const scene = (id: string, chapter: string, ...foundBy: ("mention" | "text")[]) =>
+    ({ id, title: "", foundBy, chapter: { id: chapter, title: chapter, number: 1, numbering: null } });
+  const book = (withoutScenes: boolean) => ({
+    id: "libro", title: "Uno", withoutScenes,
+    scenes: [scene("a", "1", "text"), scene("b", "1", "mention"), scene("c", "2", "mention")],
+  });
+
+  it("una entrada por capítulo, que lleva a la primera parte y junta cómo se encontró", () => {
+    expect(placesOf(book(true)).map((p) => [p.id, p.foundBy])).toEqual([["a", ["mention", "text"]], ["c", ["mention"]]]);
+    expect(placesOf(book(false)).map((p) => p.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("cuenta escenas, capítulos o lugares según los libros", () => {
+    expect(appearanceCount([book(false)])).toEqual({ n: 3, unit: "scenes" });
+    expect(appearanceCount([book(true)])).toEqual({ n: 2, unit: "chapters" });
+    expect(appearanceCount([book(false), book(true)])).toEqual({ n: 5, unit: "places" });
+    expect(appearanceCount([]).n).toBe(0);
+  });
+});
 
 describe("apariciones de una ficha", () => {
   it("no se piden hasta abrirlas", async () => {

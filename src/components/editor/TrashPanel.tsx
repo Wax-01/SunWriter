@@ -22,9 +22,11 @@ type TrashPanelProps = {
   queueRestore: (restore: () => Promise<boolean>) => Promise<void>;
   /** El nombre numerado de cada capítulo vivo, por id. */
   chapterNames: ReadonlyMap<string, string>;
+  /** Una escena borrada se ve como el texto de su capítulo, y no se cuentan las que lleva un capítulo. */
+  withoutScenes: boolean;
 };
 
-export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, queueRestore, chapterNames }: TrashPanelProps) {
+export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, queueRestore, chapterNames, withoutScenes }: TrashPanelProps) {
   const [trash, setTrash] = useState<Trash | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** Escena cuyo capítulo también está borrado y se ofreció restaurar. */
@@ -137,13 +139,19 @@ export function TrashPanel({ projectId, lang, dict, errors, onBack, onRestored, 
       {trash && !empty && (
         <ul>
           {trash.chapters.map((c) =>
-            row(c.id, chapterTitle(c.title), [fill(t.included, { n: c.scenes.length }), until(c.restorableUntil)], () =>
-              restore(c.id, () => manuscriptApi.restoreChapter(c.id)),
+            row(
+              c.id,
+              chapterTitle(c.title),
+              [...(withoutScenes ? [] : [fill(t.included, { n: c.scenes.length })]), until(c.restorableUntil)],
+              () => restore(c.id, () => manuscriptApi.restoreChapter(c.id)),
             ),
           )}
           {trash.scenes.map((s) =>
-            row(s.id, sceneTitle(s.title), [fill(t.inChapter, { title: chapterOf(s.chapter) }), until(s.restorableUntil)], () =>
-              restore(s.id, () => manuscriptApi.restoreScene(s.id), s.chapter.id),
+            row(
+              s.id,
+              withoutScenes ? fill(t.textOf, { title: chapterOf(s.chapter) }) : sceneTitle(s.title),
+              [...(withoutScenes ? [] : [fill(t.inChapter, { title: chapterOf(s.chapter) })]), until(s.restorableUntil)],
+              () => restore(s.id, () => manuscriptApi.restoreScene(s.id), s.chapter.id),
             ),
           )}
         </ul>

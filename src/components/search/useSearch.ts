@@ -5,7 +5,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ApiError } from "@/i18n/auth-errors";
 import { TIMED_OUT, within } from "@/lib/editor/drafts";
-import { searchText, type SearchBook } from "@/lib/search/client";
+import { searchText, type SearchBook, type SearchResult } from "@/lib/search/client";
 import { readQuery } from "@/lib/search/query";
 import { mergePages, sceneIds } from "@/lib/search/results";
 
@@ -25,6 +25,8 @@ export type SearchState =
       query: string;
       scope: Scope;
       books: SearchBook[];
+      /** En qué se cuenta `total`. */
+      unit: SearchResult["unit"];
       total: number;
       nextCursor: string | null;
       more: "idle" | "loading" | ApiError;
@@ -81,8 +83,9 @@ export function useSearch({ projectId, seriesId, savePending }: Options) {
       failed(result.error);
       return setState({ phase: "error", error: result.error });
     }
-    const { books, nextCursor, totalScenes } = result.data;
-    setState({ phase: "ready", query, scope, books, total: totalScenes ?? 0, nextCursor, more: "idle", added: null });
+    const { books, nextCursor, unit, totalScenes, totalChapters } = result.data;
+    const total = (unit === "chapters" ? totalChapters : totalScenes) ?? 0;
+    setState({ phase: "ready", query, scope, books, unit, total, nextCursor, more: "idle", added: null });
   }
 
   /** Lo escrito o el alcance cambiaron. `now`: con Enter o el selector, sin esperar. */
@@ -146,6 +149,10 @@ export function useSearch({ projectId, seriesId, savePending }: Options) {
     submit: () => change(input, scope, true),
     changeScope: (value: Scope) => change(input, value, true),
     loadMore,
+    /** El libro cambió de modo: lo que se ve está agrupado y contado como antes, así que se pide de nuevo. */
+    refresh: () => {
+      if (state.phase === "ready") void run(state.query, state.scope);
+    },
   };
 }
 

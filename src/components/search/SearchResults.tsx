@@ -3,9 +3,10 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill } from "@/i18n/format";
-import { chapterLabel, chapterWords } from "@/lib/editor/chapter-label";
+import { chapterLabel, chapterWords, spokenNumbering } from "@/lib/editor/chapter-label";
+import { ChapterName } from "../ChapterName";
 import type { SearchBook, SearchScene } from "@/lib/search/client";
-import { splitFragment } from "@/lib/search/results";
+import { chapterHits, splitFragment } from "@/lib/search/results";
 import type { JumpTarget } from "@/lib/search/target";
 
 export type OpenResult = (bookId: string, sceneId: string, target: JumpTarget | null) => void;
@@ -57,7 +58,10 @@ export function SearchResults({ books, showBooks, dict, onOpen, onLeaveTop }: Pr
     else items[next].focus();
   }
 
-  const item = (bookId: string, scene: SearchScene, index: number) => {
+  const matches = (n: number) => (n === 1 ? t.matchesOne : fill(t.matchesOther, { n }));
+
+  /** `fallback`: lo que se lee si la coincidencia no trae fragmento. */
+  const item = (bookId: string, scene: SearchScene, index: number, fallback: string) => {
     const key = `${scene.id}:${index}`;
     const fragment = scene.fragments[index];
     return (
@@ -81,7 +85,7 @@ export function SearchResults({ books, showBooks, dict, onOpen, onLeaveTop }: Pr
                   <span key={i}>{part.text}</span>
                 ),
               )
-            : scene.title || dict.structure.untitledScene}
+            : fallback}
         </button>
       </li>
     );
@@ -92,22 +96,45 @@ export function SearchResults({ books, showBooks, dict, onOpen, onLeaveTop }: Pr
       {books.map((book) => (
         <div key={book.id} className="flex flex-col gap-3">
           {showBooks && <h3 className="text-base font-semibold break-words">{book.title}</h3>}
-          {book.chapters.map((chapter) => (
-            <div key={chapter.id} className="flex flex-col gap-2">
-              <h4 className="text-sm font-semibold break-words text-text-muted">{chapterLabel(chapter, chapter.numbering, chapterWords(dict.structure))}</h4>
-              {chapter.scenes.map((scene) => (
-                <div key={scene.id} className="flex flex-col">
-                  <h5 className="flex flex-wrap items-baseline justify-between gap-x-2 px-2 text-sm font-medium">
-                    <span className="break-words">{scene.title || dict.structure.untitledScene}</span>
-                    <span className="font-normal text-text-muted">
-                      {scene.matchCount === 1 ? t.matchesOne : fill(t.matchesOther, { n: scene.matchCount })}
-                    </span>
-                  </h5>
-                  <ul>{Array.from({ length: Math.max(1, scene.fragments.length) }, (_, i) => item(book.id, scene, i))}</ul>
+          {book.chapters.map((chapter) => {
+            const name = chapterLabel(chapter, chapter.numbering, chapterWords(dict.structure));
+            const spoken = chapterLabel(chapter, spokenNumbering(chapter.numbering), chapterWords(dict.structure));
+            const heading = (
+              <h4 className="text-sm font-semibold break-words text-text-muted">
+                <ChapterName shown={name} spoken={spoken} />
+              </h4>
+            );
+            // Sin escenas, las partes de un capítulo salen juntas y sin títulos (ADR 0023).
+            if (book.withoutScenes) {
+              const { matchCount, hits } = chapterHits(chapter);
+              return (
+                <div key={chapter.id} className="flex flex-col gap-1">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 px-2 text-sm">
+                    {heading}
+                    <span className="text-text-muted">{matches(matchCount)}</span>
+                  </div>
+                  <ul>{hits.map(({ scene, index }) => item(book.id, scene, index, spoken))}</ul>
                 </div>
-              ))}
-            </div>
-          ))}
+              );
+            }
+            return (
+              <div key={chapter.id} className="flex flex-col gap-2">
+                {heading}
+                {chapter.scenes.map((scene) => {
+                  const title = scene.title || dict.structure.untitledScene;
+                  return (
+                    <div key={scene.id} className="flex flex-col">
+                      <h5 className="flex flex-wrap items-baseline justify-between gap-x-2 px-2 text-sm font-medium">
+                        <span className="break-words">{title}</span>
+                        <span className="font-normal text-text-muted">{matches(scene.matchCount)}</span>
+                      </h5>
+                      <ul>{Array.from({ length: Math.max(1, scene.fragments.length) }, (_, i) => item(book.id, scene, i, title))}</ul>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
         </div>
       ))}
     </div>

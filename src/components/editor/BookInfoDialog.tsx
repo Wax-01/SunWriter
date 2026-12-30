@@ -7,7 +7,8 @@ import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill, formatNumber } from "@/i18n/format";
 import type { Entity, Group } from "@/lib/entities/client";
-import { chapterLabels, chapterWords, type ChapterNumbering } from "@/lib/editor/chapter-label";
+import { ChapterName } from "../ChapterName";
+import { chapterLabels, chapterWords, spokenNumbering, type ChapterNumbering } from "@/lib/editor/chapter-label";
 import { bookStats, countCharacters, latestDocs } from "@/lib/editor/book-stats";
 import type { MentionState } from "@/lib/editor/mention-store";
 import type { LiveCounts } from "@/lib/editor/pages";
@@ -27,6 +28,8 @@ type BookInfoDialogProps = {
   /** La estructura a la vista: de ella salen las mismas cifras que las del contador. */
   chapters: readonly OutlineChapter[];
   numbering: ChapterNumbering | null;
+  /** Sin la fila «Escenas». */
+  withoutScenes: boolean;
   createdAt: string;
   live: LiveCounts;
   currentChapterId: string | null;
@@ -55,7 +58,7 @@ function onBackdrop({ target, currentTarget, clientX, clientY }: MouseEvent) {
 
 // Diálogo nativo modal, como el de exportar: atrapa el foco y se cierra con Escape; además, al pulsar fuera. Se monta
 // al abrirlo.
-export function BookInfoDialog({ projectId, lang, dict, chapters, numbering, createdAt, live, currentChapterId, loadingCards, entities, groups, entitiesStatus, onReloadEntities, explain, onClose }: BookInfoDialogProps) {
+export function BookInfoDialog({ projectId, lang, dict, chapters, numbering, withoutScenes, createdAt, live, currentChapterId, loadingCards, entities, groups, entitiesStatus, onReloadEntities, explain, onClose }: BookInfoDialogProps) {
   const t = dict.bookInfo;
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -112,10 +115,11 @@ export function BookInfoDialog({ projectId, lang, dict, chapters, numbering, cre
   const number = (value: number) => formatNumber(value, lang);
   const wordsText = (words: number) => (words === 1 ? dict.wordsOne : fill(dict.wordsOther, { n: number(words) }));
   const labels = chapterLabels(chapters, numbering, chapterWords(dict.structure));
+  const spoken = chapterLabels(chapters, spokenNumbering(numbering), chapterWords(dict.structure));
   /** Con título propio se antepone el lugar en el libro, para distinguir los capítulos sin título. */
-  const chapterName = (index: number) => {
+  const chapterName = (index: number, names: ReadonlyMap<string, string>) => {
     const { id, title } = chapters[index - 1];
-    return numbering === "none" ? `${index}. ${title || dict.structure.untitledChapter}` : labels.get(id)!;
+    return numbering === "none" ? `${index}. ${title || dict.structure.untitledChapter}` : names.get(id)!;
   };
   /** Una cifra que depende de los textos. */
   const fromTexts = (value: number | undefined): ReactNode =>
@@ -126,13 +130,19 @@ export function BookInfoDialog({ projectId, lang, dict, chapters, numbering, cre
   const figures: [label: string, value: ReactNode][] = [
     [t.pages, number(stats.pages)],
     [t.chapters, number(stats.chapters)],
-    [t.scenes, number(stats.scenes)],
+    ...(withoutScenes ? [] : [[t.scenes, number(stats.scenes)] as [string, ReactNode]]),
     [t.words, number(stats.words)],
     [t.charactersWithSpaces, fromTexts(characters?.withSpaces)],
     [t.charactersWithoutSpaces, fromTexts(characters?.withoutSpaces)],
     [t.average, number(stats.average)],
     ...(stats.longest
-      ? [[t.longest, `${chapterName(stats.longest.number)} · ${wordsText(stats.longest.words)}`] as [string, ReactNode]]
+      ? [[
+          t.longest,
+          <>
+            <ChapterName shown={chapterName(stats.longest.number, labels)} spoken={chapterName(stats.longest.number, spoken)} />
+            {` · ${wordsText(stats.longest.words)}`}
+          </>,
+        ] as [string, ReactNode]]
       : []),
     [t.created, new Intl.DateTimeFormat(lang, { dateStyle: "long" }).format(new Date(createdAt))],
   ];
@@ -227,7 +237,7 @@ export function BookInfoDialog({ projectId, lang, dict, chapters, numbering, cre
                 >
                   {chapters.map((c, index) => (
                     <option key={c.id} value={c.id}>
-                      {chapterName(index + 1)}
+                      {chapterName(index + 1, spoken)}
                     </option>
                   ))}
                 </select>

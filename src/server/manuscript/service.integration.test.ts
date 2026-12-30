@@ -286,6 +286,99 @@ describe("menciones y scene_entities", () => {
   });
 });
 
+describe("escribir sin escenas", () => {
+  const setMode = (projectId: string, without_scenes: boolean) =>
+    svc.updateProject(alice, projectId, { without_scenes });
+
+  /** Todo lo que un cambio de modo no puede mover ni tocar (el título aparte). */
+  async function snapshot(projectId: string) {
+    const { chapters } = await svc.getManuscript(alice, projectId);
+    const scenes = chapters.flatMap((c) => c.scenes);
+    return Promise.all(scenes.map(async (s) => ({
+      id: s.id, chapter: s.chapter_id, position: s.position, version: s.version, content: s.content,
+      updatedAt: s.updated_at, versions: await svc.listVersions(alice, s.id),
+    })));
+  }
+
+  /** Un capítulo por caso de la escena única; las escenas de `scenes` se crean en orden. */
+  async function bookOf(...chapters: { title: string; scenes: string[] }[]) {
+    const project = await svc.createProject(alice, "Sin escenas");
+    const created = [];
+    for (const { title, scenes } of chapters) {
+      const chapter = await svc.createChapter(alice, project.id, title);
+      const made = [];
+      for (const s of scenes) made.push(await svc.createScene(alice, chapter.id, s));
+      created.push({ ...chapter, scenes: made });
+    }
+    return { project, chapters: created };
+  }
+
+  it("el libro nuevo tiene escenas, y un libro ajeno no cambia de modo", async () => {
+    const project = await svc.createProject(alice, "Novela");
+    expect(project.without_scenes).toBe(false);
+    await expectError(svc.updateProject(bob, project.id, { without_scenes: true }), "not_found");
+    await setMode(project.id, true);
+    await expectError(svc.updateProject(bob, project.id, { without_scenes: false }), "not_found");
+    expect((await svc.getOutline(alice, project.id)).project.without_scenes).toBe(true);
+  });
+
+  it("ida y vuelta: ni contenido, versión, orden, capítulo, historial ni fecha cambian", async () => {
+    const { project, chapters } = await bookOf({ title: "Uno", scenes: [""] }, { title: "", scenes: ["", "b"] });
+    const first = chapters[0].scenes[0];
+    await svc.saveContent(alice, first.id, { content: doc("texto"), baseVersion: 1 });
+    await svc.createManualVersion(alice, first.id);
+    const before = await snapshot(project.id);
+
+    await setMode(project.id, true);
+    expect(await titles(alice, project.id)).toEqual([["Uno", [""]], ["", ["", "b"]]]);
+    expect(await snapshot(project.id)).toEqual(before);
+    await setMode(project.id, false);
+    expect(await snapshot(project.id)).toEqual(before);
+    expect(await titles(alice, project.id)).toEqual([["Uno", ["Uno"]], ["", ["", "b"]]]);
+  });
+
+  it("al volver, solo toma el título la escena única y sin título de un capítulo con título propio", async () => {
+    const { project, chapters } = await bookOf(
+      { title: "Propio", scenes: [""] },
+      { title: "", scenes: [""] },
+      { title: "Varias", scenes: ["", ""] },
+      { title: "Con título", scenes: ["La mía"] },
+      { title: "Una viva", scenes: ["", "borrada"] },
+    );
+    await svc.deleteScene(alice, chapters[4].scenes[1].id);
+    const gone = chapters[0];
+    const extra = await svc.createScene(alice, gone.id, "");
+    await svc.deleteScene(alice, extra.id);
+
+    // Guardar el modo «con escenas» sin venir de «sin escenas» no pone títulos.
+    await setMode(project.id, false);
+    expect((await titles(alice, project.id))[0]).toEqual(["Propio", [""]]);
+
+    await setMode(project.id, true);
+    await setMode(project.id, false);
+    expect(await titles(alice, project.id)).toEqual([
+      ["Propio", ["Propio"]], ["", [""]], ["Varias", ["", ""]], ["Con título", ["La mía"]], ["Una viva", ["Una viva"]],
+    ]);
+    // Las de la papelera se quedan como estaban.
+    await svc.restoreScene(alice, extra.id);
+    expect((await titles(alice, project.id))[0]).toEqual(["Propio", ["Propio", ""]]);
+  });
+
+  it("guardar y restaurar una versión funciona igual en los dos modos", async () => {
+    const { project, chapters } = await bookOf({ title: "Uno", scenes: [""] });
+    const scene = chapters[0].scenes[0];
+    for (const without of [true, false]) {
+      await setMode(project.id, without);
+      const { version } = await svc.getScene(alice, scene.id);
+      await svc.saveContent(alice, scene.id, { content: doc("antes"), baseVersion: version });
+      const manual = await svc.createManualVersion(alice, scene.id);
+      await svc.saveContent(alice, scene.id, { content: doc("después"), baseVersion: version + 1 });
+      expect(await svc.restoreVersion(alice, scene.id, manual.id, version + 2))
+        .toMatchObject({ version: version + 3, content: doc("antes") });
+    }
+  });
+});
+
 describe("aislamiento entre escritores", () => {
   it("todo lo de Alice es 'no encontrado' para Bob, sin revelar que existe", async () => {
     const { project, ch1, a } = await seedBook(alice);

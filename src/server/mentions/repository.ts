@@ -184,7 +184,7 @@ export async function resyncAfterJoin(tx: Tx, projectId: string, lockedIds: stri
 // --- "¿En qué escenas aparece esta ficha?" ----------------------------------------------------
 
 export type AppearanceRow = {
-  book_id: string; book_title: string; scene_id: string; scene_title: string; synopsis: string;
+  book_id: string; book_title: string; without_scenes: boolean; scene_id: string; scene_title: string; synopsis: string;
   chapter_id: string; chapter_title: string;
   chapter_number: number | null; chapter_numbering: ChapterNumbering | null;
   /** La escena la menciona (scene_entities). */
@@ -202,7 +202,7 @@ export async function listEntityAppearances(
   tx: Tx, entity: { id: string; project_id: string | null; series_id: string | null }, namePattern: string | null,
 ): Promise<AppearanceRow[]> {
   return tx<AppearanceRow[]>`
-    SELECT p.id AS book_id, p.title AS book_title, s.id AS scene_id, s.title AS scene_title, s.synopsis,
+    SELECT p.id AS book_id, p.title AS book_title, p.without_scenes, s.id AS scene_id, s.title AS scene_title, s.synopsis,
            c.id AS chapter_id, c.title AS chapter_title, (se.scene_id IS NOT NULL) AS mentioned,
            ${tx.unsafe(CHAPTER_NUMBER)} AS chapter_number, p.chapter_numbering,
            CASE WHEN s.search_text LIKE ${namePattern}::text THEN s.search_text END AS search_text

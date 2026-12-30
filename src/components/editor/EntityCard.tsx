@@ -60,13 +60,15 @@ export type DetailProps = {
   dict: Dictionary["editor"];
   errors: Dictionary["errors"];
   entitiesDict: Dictionary["entities"];
+  /** El modo del libro abierto: al cambiarlo, las apariciones ya pedidas dejan de valer. */
+  withoutScenes: boolean;
   /** Abre una escena en la que aparece la ficha. */
   onOpenScene: (bookId: string, sceneId: string) => void;
   onRetry: (from: Element) => void;
 };
 
 /** La carga, el error o los datos. Los avisos de ficha no disponible van aparte, arriba del panel. */
-export function CardBody({ lang, projectId, newTab, detail, dict, errors, entitiesDict, onOpenScene, onRetry }: DetailProps) {
+export function CardBody({ lang, projectId, newTab, detail, dict, errors, entitiesDict, withoutScenes, onOpenScene, onRetry }: DetailProps) {
   const t = dict.entityPanel;
   if (!detail) return <LoadingLines label={t.loading} />;
   if (detail.phase === "error") {
@@ -107,7 +109,7 @@ export function CardBody({ lang, projectId, newTab, detail, dict, errors, entiti
         </dl>
       )}
       <CardAppearances
-        key={detail.entity.id}
+        key={`${detail.entity.id} ${withoutScenes}`}
         lang={lang}
         entityId={detail.entity.id}
         dict={entitiesDict}
