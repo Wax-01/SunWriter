@@ -15,7 +15,7 @@ import { entitiesApi, type Entity, type Group } from "@/lib/entities/client";
 import { groupName, typeOf } from "@/lib/entities/groups";
 import { entitySections } from "@/lib/editor/entity-sections";
 import { createChapterWithScene, createFirstScene, type NewChapterResult } from "@/lib/library/new-chapter";
-import { manuscriptApi, type OutlineChapter } from "@/lib/manuscript/client";
+import { manuscriptApi, type OutlineChapter, type Preferences } from "@/lib/manuscript/client";
 import { Button, buttonClasses } from "../Button";
 import { keepFocus } from "../keep-focus";
 import { Skeleton } from "../Skeleton";
@@ -30,30 +30,37 @@ export type LibraryDict = {
   errors: Dictionary["errors"];
 };
 
-type Props = { lang: Locale; project: { id: string; title: string; updatedAt: string }; dict: LibraryDict };
+export type LibraryProject = { id: string; title: string; updatedAt: string };
+
+type Props = { lang: Locale; view: Preferences["projectsView"]; project: LibraryProject; dict: LibraryDict };
 
 /** Un libro de la biblioteca: el enlace que lo abre y, aparte, el botón que despliega sus capítulos y fichas. */
-export function ProjectRow({ lang, project, dict }: Props) {
+export function ProjectRow({ lang, view, project, dict }: Props) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const t = dict.library;
   const Caret = open ? CaretDown : CaretRight;
+  const cards = view === "cards";
+  // Cambiar de vista cambia solo las clases: lo desplegado sigue abierto. El recuadro abierto ocupa todo el ancho.
+  const box = cards ? `flex min-w-0 flex-col rounded-sheet border border-divider bg-sheet ${open ? "col-span-full" : ""}` : "";
+  const start = cards ? (open ? "rounded-tl-sheet" : "rounded-l-sheet") : "";
+  const end = cards ? (open ? "rounded-tr-sheet" : "rounded-r-sheet") : "";
   return (
-    <li>
-      <div className="flex items-stretch">
+    <li className={box}>
+      <div className={`flex items-stretch ${cards && !open ? "flex-1" : ""}`}>
         <button
           type="button"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
           aria-controls={panelId}
           aria-label={fill(open ? t.collapse : t.expand, { title: project.title })}
-          className="inline-flex min-w-11 shrink-0 items-center justify-center hover:bg-surface active:bg-divider"
+          className={`inline-flex min-w-11 shrink-0 items-center justify-center hover:bg-surface active:bg-divider ${start}`}
         >
           <Caret aria-hidden="true" size={18} />
         </button>
         <Link
           href={`/${lang}/projects/${project.id}`}
-          className="flex min-h-14 min-w-0 flex-1 flex-col justify-center gap-0.5 px-3 py-2 hover:bg-surface active:bg-divider"
+          className={`flex min-h-14 min-w-0 flex-1 flex-col justify-center gap-0.5 px-3 py-2 hover:bg-surface active:bg-divider ${end}`}
         >
           <span className="text-base font-medium break-words">{project.title}</span>
           <span className="text-sm text-text-muted">

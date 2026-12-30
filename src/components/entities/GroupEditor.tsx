@@ -11,11 +11,11 @@ import type { ApiResult } from "@/lib/api/client";
 import { neighborsForMove } from "@/lib/editor/reorder";
 import { entityEditApi, type EntityType, type Group, type Template } from "@/lib/entities/client";
 import { fieldName, groupName } from "@/lib/entities/groups";
+import { BackLink } from "../BackLink";
 import { Button } from "../Button";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { FormMessage } from "../FormMessage";
 import { keepFocus } from "../keep-focus";
-import { GuardedLink } from "../leave-guard";
 import { TextField } from "../TextField";
 import { NameForm } from "./NameForm";
 import { PageSkeleton } from "./PageSkeleton";
@@ -68,13 +68,9 @@ export function GroupEditor({ lang, projectId, groupId, seriesId, dict }: Props)
   );
 
   const back = (
-    <GuardedLink
-      href={`/${lang}/projects/${projectId}/groups`}
-      leave={dict.leave}
-      className="self-start rounded-control text-accent underline underline-offset-4"
-    >
+    <BackLink href={`/${lang}/projects/${projectId}/groups`} leave={dict.leave}>
       {t.backToGroups}
-    </GuardedLink>
+    </BackLink>
   );
 
   if (!groups && !error) return <PageSkeleton label={t.loading} />;

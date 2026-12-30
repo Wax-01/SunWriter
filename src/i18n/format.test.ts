@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDayTime } from "./format";
+import { formatDayTime, formatNumber } from "./format";
 
 // Fechas construidas en hora local: la prueba no depende de la zona horaria.
 const now = new Date(2026, 11, 24, 12, 0);
@@ -20,5 +20,12 @@ describe.each([
   it("más lejos, pone la fecha", () => {
     const date = new Date(2026, 11, 27, 9, 5);
     expect(formatDayTime(date, lang, now)).toBe(new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(date));
+  });
+});
+
+describe("formatNumber", () => {
+  it("separa los miles según el idioma, también con cuatro cifras", () => {
+    expect([150, 2150, 12340].map((n) => formatNumber(n, "es"))).toEqual(["150", "2.150", "12.340"]);
+    expect([150, 2150, 12340].map((n) => formatNumber(n, "en"))).toEqual(["150", "2,150", "12,340"]);
   });
 });

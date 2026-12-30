@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, DotsThreeVertical, Export, IdentificationCard, MagnifyingGlass, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
+import { ArrowLeft, DotsThreeVertical, Export, IdentificationCard, Info, MagnifyingGlass, SidebarSimple, Trash, X } from "@phosphor-icons/react/ssr";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill } from "@/i18n/format";
@@ -11,6 +11,7 @@ import { translateManuscriptError } from "@/i18n/manuscript-errors";
 import type { ApiError } from "@/i18n/auth-errors";
 import { outcomeUnknown } from "@/lib/api/client";
 import type { SceneSaver } from "@/lib/editor/autosave";
+import { counterFigure, currentChapter, liveCounts } from "@/lib/editor/book-stats";
 import { hasUnsupportedContent, prepareOverwrite, saveAsNewScene } from "@/lib/editor/conflict";
 import { decideRecovery, liveTabs, TIMED_OUT, within } from "@/lib/editor/drafts";
 import type { CaretAt } from "@/lib/editor/caret";
@@ -23,6 +24,7 @@ import {
 } from "@/lib/editor/renames";
 import { createMentionStore } from "@/lib/editor/mention-store";
 import { mentionedIds } from "@/lib/editor/mentions";
+import { totalWords } from "@/lib/editor/pages";
 import { addScene, flatScenes, initialSceneId, neighborAfterDelete, patchScene } from "@/lib/editor/outline";
 import { entitiesApi } from "@/lib/entities/client";
 import { moveTo, neighborsForMove } from "@/lib/editor/reorder";
@@ -42,17 +44,20 @@ import { LogoutButton } from "../auth/LogoutButton";
 import { SearchPanel } from "../search/SearchPanel";
 import type { OpenResult } from "../search/SearchResults";
 import { useSearch } from "../search/useSearch";
+import { BookInfoDialog } from "./BookInfoDialog";
 import { ConflictPanel } from "./ConflictPanel";
 import { DocPreview } from "./DocPreview";
 import { EntityPanel, type Activation } from "./EntityPanel";
 import { ExportControl, type ExportHandle } from "./ExportControl";
 import { MentionProvider, useMentionState } from "./mentions";
+import { edgeTracking, PanelEdgeButton } from "./PanelEdgeButton";
 import { paperClasses, SceneFlow, SceneSkeleton, type SceneText } from "./SceneFlow";
 import { SaveStatus, useSaverState } from "./SaveStatus";
 import { currentRegistry, getDraftStore, getRegistry, getTabId, isSignedOutElsewhere, leaveKeepingDrafts, onSceneSaved, onSignedOutChange } from "./session";
 import { Sheet } from "./Sheet";
 import { Structure, type Kind } from "./Structure";
 import { TrashPanel } from "./TrashPanel";
+import { WordCounter } from "./WordCounter";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -103,6 +108,9 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
   const [fontSize, setFontSize] = useState(initialPreferences.sheetFontSize);
   const [hideTitles, setHideTitles] = useState(initialPreferences.hideSceneTitles);
   const [autoDash, setAutoDash] = useState(initialPreferences.autoDash);
+  const [wordScope, setWordScope] = useState(initialPreferences.wordCountScope);
+  /** La ventana de información del libro está abierta. */
+  const [bookInfo, setBookInfo] = useState(false);
   const [spaceOnly, setSpaceOnly] = useState(initialPreferences.spaceBetweenScenes);
   /** Lo escrito en el campo del separador; la hoja usa ya su versión limpia. */
   const [separatorDraft, setSeparatorDraft] = useState(initialPreferences.sceneSeparator);
@@ -387,6 +395,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
       setOverlay(false);
       setEntityOverlay(false);
       setNotice(null);
+      setBookInfo(false);
       mentionStore.resetHighlightSelection();
     },
     [mentionStore],
@@ -593,6 +602,17 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
     if (entityOverlay) return closeEntityOverlay();
     setEntity((e) => ({ ...e, turn: e.turn + 1 }));
     showEntityOverlay();
+  }
+
+  // Desde un botón de borde el foco pasa al panel, porque el botón desaparece. En estrecho ya lo hacen los de la barra.
+  function openPanelFromEdge() {
+    togglePanel();
+    requestAnimationFrame(() => panel.current?.focus());
+  }
+
+  function openEntityPanelFromEdge() {
+    toggleEntityPanel();
+    requestAnimationFrame(() => entityPanel.current?.focus());
   }
 
   // Activar una mención. Se lee lo último por una referencia: el editor guarda la función con la que se montó.
@@ -886,12 +906,26 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
   }
 
   const menuButton = useCallback(() => menuBox.current?.querySelector("button") ?? null, []);
+  // Lo que se escribió y el servidor quizá no tiene: de ahí salen el contador, la estructura y la información del libro.
+  const live = liveCounts(currentRegistry()?.all() ?? [], ready && words?.sceneId === ready.sceneId ? words : null);
   /** Ninguna escena tiene palabras: lo exportado saldrá sin texto. */
-  const emptyBook = flatScenes(outline).every((s) => (s.id === words?.sceneId ? words.count : s.word_count) === 0);
+  const emptyBook = totalWords(flatScenes(outline), live) === 0;
+
+  function openBookInfo() {
+    // La hoja cuenta con una pausa: para no perder lo último, se toma de su autoguardado.
+    const content = saver?.getState().dirty ? saver.content() : null;
+    if (content && ready) setWords({ sceneId: ready.sceneId, count: countWords(docToText(content)) });
+    setBookInfo(true);
+  }
+
+  function closeBookInfo() {
+    setBookInfo(false);
+    // Cuando el diálogo ya no esté: mientras es modal, lo demás no puede tomar el foco.
+    requestAnimationFrame(() => menuButton()?.focus());
+  }
 
   // --- Vista -----------------------------------------------------------------------------
-  const count = words && words.sceneId === openId ? words.count : 0;
-  const countText = count === 1 ? t.wordsOne : fill(t.wordsOther, { n: count });
+  const figure = counterFigure(shownOutline.chapters, live, openId, wordScope);
   const sceneIds = flatScenes(outline).map((s) => s.id);
   const hasScenes = sceneIds.length > 0;
   const openInOutline = openId !== null && sceneIds.includes(openId);
@@ -1064,16 +1098,18 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
           <Trash aria-hidden="true" size={18} />
           <span className="sr-only sm:not-sr-only">{t.trash}</span>
         </button>
-        {ready && (
-          <>
-            <span className="shrink-0 text-sm text-text-muted">
-              <span aria-hidden="true" className="sm:hidden">{count}</span>
-              <span className="sr-only sm:not-sr-only">{countText}</span>
-            </span>
-            {/* Sin la sesión, el guardado recibe «no encontrado»: la escena no está borrada. */}
-            <SaveStatus status={signedOut && save.status === "gone" ? "unauthenticated" : save.status} dict={t.status} />
-          </>
-        )}
+        <WordCounter
+          {...figure}
+          lang={lang}
+          dict={t}
+          onToggle={() => {
+            const next = figure.scope === "book" ? "chapter" : "book";
+            setWordScope(next);
+            void savePreference({ wordCountScope: next });
+          }}
+        />
+        {/* Sin la sesión, el guardado recibe «no encontrado»: la escena no está borrada. */}
+        {ready && <SaveStatus status={signedOut && save.status === "gone" ? "unauthenticated" : save.status} dict={t.status} />}
         <ExportControl
           ref={exporting}
           projectId={projectId}
@@ -1209,6 +1245,18 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
                 {t.hideSceneTitles}
               </label>
               <LogoutButton lang={lang} userId={userId} isDemo={demoExpiresAt !== null} dict={dict.projects} errors={dict.errors} />
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  openBookInfo();
+                }}
+                aria-haspopup="dialog"
+                className={menuItemClasses}
+              >
+                <Info aria-hidden="true" size={18} />
+                {t.bookInfo.button}
+              </button>
             </div>
           )}
         </Menu>
@@ -1254,7 +1302,7 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
               outline={shownOutline}
               openId={openId}
               editingId={editingId}
-              liveWords={words}
+              liveWords={live}
               dict={t}
               onSelect={(sceneId) => {
                 if (sceneId !== openId && !locked.has(sceneId)) select(sceneId);
@@ -1402,16 +1450,30 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
               {missingText}
             </p>
           </div>
-          <div ref={scroller} data-flow-scroll className="min-h-0 flex-1 overflow-y-auto bg-desk px-2 py-3 sm:px-4 sm:py-6">
+          <div
+            ref={scroller}
+            data-flow-scroll
+            {...edgeTracking}
+            className="group/edges min-h-0 flex-1 overflow-y-auto bg-desk px-2 py-3 sm:px-4 sm:py-6"
+          >
+            {/* Un botón por ancho, como en la barra: donde el panel es fijo guarda la preferencia; donde tapa, no. */}
+            {!overlay && <PanelEdgeButton side="left" label={t.showStructure} onClick={toggleOverlay} className="md:hidden" />}
+            {collapsed && view === "structure" && (
+              <PanelEdgeButton side="left" label={t.showStructure} onClick={openPanelFromEdge} className="max-md:hidden" />
+            )}
             {/* El espacio libre del final va una sola vez, al acabar el libro. */}
-            <div className="mx-auto flex w-full max-w-[calc(var(--sheet-measure)*1.25)] flex-col gap-6 pb-[40dvh]">
+            <div className="mx-auto flex min-h-full w-full max-w-[calc(var(--sheet-measure)*1.25)] flex-col gap-6 pb-[40dvh]">
               {!openId && <p className={`${paperClasses} text-base text-text-muted`}>{hasScenes ? t.sheet.pickScene : t.sheet.noScenes}</p>}
               {/* La abierta no está en la estructura (se borró en otro lugar, o la dirección es de otro libro). */}
               {openId && !openInOutline && <div className={paperClasses}>{sheet ?? <SceneSkeleton label={t.sheet.loading} />}</div>}
-              <SceneFlow outline={shownOutline} openId={openId} texts={texts} hideTitles={hideTitles} spaceOnly={spaceOnly} liveWords={words} dict={t} explain={explain} onText={rememberText} onEnter={enter}>
+              <SceneFlow outline={shownOutline} openId={openId} texts={texts} hideTitles={hideTitles} spaceOnly={spaceOnly} liveWords={live} dict={t} explain={explain} onText={rememberText} onEnter={enter}>
                 {sheet}
               </SceneFlow>
             </div>
+            {!entityOverlay && <PanelEdgeButton side="right" label={t.entityPanel.show} onClick={toggleEntityOverlay} className="xl:hidden" />}
+            {entityCollapsed && (
+              <PanelEdgeButton side="right" label={t.entityPanel.show} onClick={openEntityPanelFromEdge} className="max-xl:hidden" />
+            )}
           </div>
         </main>
 
@@ -1443,6 +1505,25 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
           />
         </div>
       </div>
+
+      {bookInfo && (
+        <BookInfoDialog
+          projectId={projectId}
+          lang={lang}
+          dict={t}
+          chapters={shownOutline.chapters}
+          createdAt={outline.project.created_at}
+          live={live}
+          currentChapterId={currentChapter(shownOutline.chapters, openId)?.id ?? null}
+          entities={mentionState.entities}
+          groups={mentionState.groups}
+          entitiesStatus={mentionState.status}
+          loadingCards={t.mentions.loading}
+          onReloadEntities={mentionStore.reload}
+          explain={explain}
+          onClose={closeBookInfo}
+        />
+      )}
 
       <ConfirmDialog
         open={confirm !== null}

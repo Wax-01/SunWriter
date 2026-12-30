@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { BackLink } from "@/components/BackLink";
 import { GroupList } from "@/components/entities/GroupList";
 import { PageSkeleton } from "@/components/entities/PageSkeleton";
 import { fill } from "@/i18n/format";
@@ -26,9 +26,9 @@ async function Groups({ params }: { params: Promise<{ projectId: string }> }) {
   const t = dict.templates;
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-10">
-      <Link href={`/${lang}/projects/${project.id}/entities`} className="self-start rounded-control text-accent underline underline-offset-4">
+      <BackLink href={`/${lang}/projects/${project.id}/entities`} leave={dict.leave}>
         {t.backToList}
-      </Link>
+      </BackLink>
       <h1 className="text-xl font-semibold break-words">{fill(t.title, { title: project.title })}</h1>
       <p className="rounded-control border border-border bg-surface p-3">{project.seriesId ? t.seriesNotice : t.notice}</p>
       <GroupList

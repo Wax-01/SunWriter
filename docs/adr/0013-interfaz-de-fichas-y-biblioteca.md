@@ -51,6 +51,16 @@
   escena». Si no se sabe si algo se creó, se vuelve a leer la lista antes de permitir repetir. Una ruta que cree los dos
   a la vez se descartó por ahora.
 
+## Volver y vista de proyectos (SW-22)
+
+- Las páginas de fichas, plantillas y Cuenta vuelven con un mismo componente (`BackLink`): un enlace con aspecto de botón,
+  flecha y el destino en el texto, que avisa de los cambios sin guardar donde los hay. La barra del editor, la papelera,
+  la búsqueda y el aviso del alta de ficha no cambian.
+- La biblioteca se ve en filas (inicial) o en recuadros. La elección es la preferencia `projectsView`, sin migración, y se
+  lee en el servidor, sin parpadeo. El cambio se ve al momento; si no se guarda, la vista se queda y se muestra el error.
+- Los recuadros son una excepción aceptada a la regla de no usar rejillas de tarjetas: es una vista opcional y muestran lo
+  mismo que la fila. Uno desplegado ocupa todo el ancho, así que puede quedar un hueco en la fila anterior.
+
 ## Límites conocidos
 
 - El aviso de cambios sin guardar cubre cerrar, recargar y los enlaces de la app. El botón «atrás» del navegador no se

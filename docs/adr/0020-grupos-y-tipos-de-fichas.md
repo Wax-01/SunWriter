@@ -52,6 +52,7 @@ podía tener «Naves» o «Facciones», ni distinguir protagonistas, ni quitar u
 - Panel, buscador `@`, lista y biblioteca muestran los grupos propios. El panel muestra todos, con el primero abierto; la
   biblioteca, solo los que tienen fichas. `@` ofrece crear la ficha en cada grupo.
 - El orden se cambia con «Subir» y «Bajar», que funcionan con teclado.
+- Las palabras repetidas omiten los nombres de las fichas de todos los grupos salvo «Lugares» por defecto (ADR 0021).
 
 ## Migración
 
