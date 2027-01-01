@@ -9,6 +9,8 @@ const g = globalThis as unknown as { __sunwriterSql?: Sql };
 export function getSql(): Sql {
   // max bajo: en Vercel cada instancia serverless tiene su propio pool, y el pooler de Supabase
   // (modo transacción) es quien reparte las conexiones reales a Postgres.
-  g.__sunwriterSql ??= postgres(getEnv().databaseUrl, { max: 3, onnotice: () => {} });
+  // prepare: false porque ese modo no admite prepared statements.
+  // max_pipeline: 1 porque con varias consultas encadenadas en una conexión, ese modo las deja colgadas.
+  g.__sunwriterSql ??= postgres(getEnv().databaseUrl, { max: 3, prepare: false, max_pipeline: 1, onnotice: () => {} });
   return g.__sunwriterSql;
 }
