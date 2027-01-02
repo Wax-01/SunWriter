@@ -18,6 +18,8 @@ export type ApiError = {
   attemptsLeft?: number;
   /** Qué límite se superaría (`limit_reached`): "groups", "types" o "fields". */
   limit?: string;
+  /** En `column_not_empty`: cuántos capítulos perderían contenido, en total y por columna. */
+  usage?: { chapters: number; columns: { key: string; chapters: number }[] };
 };
 
 export type TranslatedError = {

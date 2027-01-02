@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, DotsThreeVertical, Export, IdentificationCard, Info, MagnifyingGlass, SidebarSimple, TextAa, Trash, X } from "@phosphor-icons/react/ssr";
+import { ArrowLeft, DotsThreeVertical, Export, IdentificationCard, Info, ListChecks, MagnifyingGlass, SidebarSimple, TextAa, Trash, X } from "@phosphor-icons/react/ssr";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { fill } from "@/i18n/format";
@@ -1469,6 +1469,10 @@ export function EditorApp({ lang, userId, userName, demoExpiresAt, dict, initial
         >
           {(close) => (
             <div className="flex flex-col gap-3 p-2">
+              <Link href={`/${lang}/projects/${projectId}/outline`} className={menuItemClasses}>
+                <ListChecks aria-hidden="true" size={18} />
+                {t.outline}
+              </Link>
               <button
                 type="button"
                 onClick={() => {

@@ -37,7 +37,7 @@
 | Demo para reclutadores | Cuenta propia por visitante con contenido de ejemplo, 24 horas, sin 2FA y sin topes de contenido; 5 por hora y por IP (ADR 0009, SW-10). UI: botón en la landing, aviso de cuenta temporal y demo vencida (ADR 0015, SW-16) | Decidido |
 | Mantenimiento periódico | `GET /api/cron/maintenance` cada hora con Vercel Schedules y `CRON_SECRET`; en local, `npm run maintenance` (ADR 0009, SW-10) | Decidido |
 | Pruebas | Cada caso se prueba en la capa más baja que lo tiene; cada ruta conserva su prueba de aislamiento; lo protegido solo se fusiona o se quita con equivalencia demostrada (ADR 0017, SW-18) | Decidido |
-| Escaleta | Se definirá tras entrevistar a una escritora | **Pendiente** |
+| Escaleta | Por capítulo: qué pasa (la descripción), fecha en texto libre, fichas planeadas y columnas propias del libro; edición con bloqueo optimista; pantalla propia con selector de vistas y, por ahora, una lista de solo lectura (ADR 0026, SW-30). Faltan la tabla, el corcho y la línea temporal | Decidido |
 
 ## Autenticación (portada desde MFA)
 
@@ -180,9 +180,12 @@ series           (id, owner_id, name, …)                -- sagas
 projects         (id, owner_id, series_id null, series_position, title, …)
                  -- posición si y solo si hay saga; UNIQUE (series_id, series_position)
                  -- without_scenes: la interfaz no muestra escenas (ADR 0023)
+                 -- outline_columns jsonb, outline_version: columnas de la escaleta (ADR 0026)
 chapters         (id, project_id, owner_id, title, position)
+                 -- story_date, outline_values jsonb, outline_version: escaleta (ADR 0026)
 scenes           (id, chapter_id, project_id, owner_id, title, synopsis,
                   content jsonb, content_text, search_text (generada), position, version, updated_at)
+                 -- synopsis_version: bloqueo optimista de la sinopsis (ADR 0026)
 scene_versions   (id, scene_id, owner_id, content jsonb, created_at)
 entities         (id, owner_id, project_id null, series_id null,   -- uno de los dos
                   group_id, type_id null, name, extra jsonb, version)
@@ -191,6 +194,7 @@ entity_types     (id, owner_id, group_id, name, fields jsonb, position, version)
 entity_retired_fields (owner_id, key, label null, builtin null, type)
 entity_links     (from_entity_id, to_entity_id, owner_id)  -- lugar ↔ personaje(s); provisional, NO creada
 scene_entities   (scene_id, entity_id, owner_id)         -- derivada de las menciones
+chapter_entities (chapter_id, entity_id, owner_id)       -- fichas planeadas en la escaleta
 export_jobs      (id, project_id, owner_id, format, locale, include_author, status, attempts, error_code,
                   file bytea, created_at, started_at, finished_at, expires_at)
 ```
@@ -225,7 +229,7 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
    - *Interfaz de cuenta (SW-6, ADR 0007): registro, ingreso y cierre de sesión hechos. Página de cuenta e ingreso en dos pasos hechos en SW-16 (ADR 0015).*
 2. **Manuscrito** *(backend: ADR 0003 y 0008; biblioteca mínima, estructura, editor TipTap, autoguardado y papelera: ADR 0010, SW-8. Falta la interfaz del historial)*: proyectos, capítulos y escenas; TipTap; autoguardado con bloqueo optimista; historial; papelera de 7 días; preferencias de la cuenta.
 3. **Sagas, fichas y menciones** *(backend hecho, incluida la búsqueda por texto: ADR 0004, 0005, 0006 y 0012; UI de las menciones hecha: ADR 0010, SW-9; UI de fichas y plantillas: ADR 0013, SW-13; UI de la búsqueda: ADR 0014, SW-15; faltan las pantallas de sagas)*: sagas, CRUD de fichas, plantillas por autor, menciones, sincronización de `scene_entities`, búsqueda por texto.
-4. **Escaleta:** *después de la entrevista.*
+4. **Escaleta:** *datos, API y pantalla base hechos (SW-30, ADR 0026). Faltan las vistas: tabla (SW-35), corcho (SW-31) y línea temporal (SW-32).*
 5. **Exportación** *(hecho: ADR 0011, SW-11 y SW-14)*: cola, conversores DOCX/PDF, estado y descarga.
 6. **Despliegue:** Vercel + Supabase (pooler en modo transacción, `prepare: false`), demo con usuario temporal.
    - *Backend de la demo y del mantenimiento periódico hecho (SW-10, ADR 0009). UI de la demo hecha (SW-16, ADR 0015). Falta configurar el despliegue.*
@@ -264,5 +268,5 @@ export_jobs      (id, project_id, owner_id, format, locale, include_author, stat
 - [ ] Sagas: ¿un nivel o carpetas anidadas? ¿Qué pasa con las fichas al mover proyectos entre sagas?
 - [x] Borrar una saga con fichas: se impide (SW-27, ADR 0020).
 - [ ] Historial: ¿cuántas versiones conservar y por cuánto tiempo? ¿Hace falta comparar versiones?
-- [ ] Escaleta completa (tras la entrevista). Incluye: ¿puede existir una escena sin capítulo? (hoy `chapter_id` es obligatorio).
+- [ ] Escaleta: faltan las vistas (ADR 0026). Sigue abierto: ¿puede existir una escena sin capítulo? (hoy `chapter_id` es obligatorio).
 - [ ] ¿Hay más texto del enunciado del curso para `docs/enunciado.md`?

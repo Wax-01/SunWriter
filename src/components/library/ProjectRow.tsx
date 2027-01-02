@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowSquareOut, CaretDown, CaretRight } from "@phosphor-icons/react/ssr";
+import { ArrowSquareOut, CaretDown, CaretRight, ListChecks } from "@phosphor-icons/react/ssr";
 import type { ApiError } from "@/i18n/auth-errors";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
@@ -81,6 +81,13 @@ export function ProjectRow({ lang, view, project, dict }: Props) {
           <div className="grid gap-6 border-t border-divider px-4 py-4 md:grid-cols-2">
             <Chapters lang={lang} projectId={project.id} dict={dict} />
             <Cards lang={lang} projectId={project.id} dict={dict} />
+            <Link
+              href={`/${lang}/projects/${project.id}/outline`}
+              className={`${buttonClasses("secondary")} gap-2 justify-self-start md:col-span-2`}
+            >
+              <ListChecks aria-hidden="true" size={18} />
+              {t.outline}
+            </Link>
           </div>
         )}
       </div>

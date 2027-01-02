@@ -33,6 +33,12 @@ function readLimit(details: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+/** En `column_not_empty`, `details` dice a cuántos capítulos afecta quitar esas columnas. */
+function readUsage(details: unknown): ApiError["usage"] {
+  const value = details as NonNullable<ApiError["usage"]> | null | undefined;
+  return typeof value?.chapters === "number" && Array.isArray(value.columns) ? value : undefined;
+}
+
 /** Lee `{ error: { code, message, details? } }`. Si la respuesta no tiene esa forma, el código es `unknown`. */
 export async function readApiError(res: Response): Promise<ApiError> {
   const base: ApiError = { status: res.status, code: "unknown", retryAfterSeconds: parseRetryAfter(res.headers.get("Retry-After")) };
@@ -57,6 +63,7 @@ export async function readApiError(res: Response): Promise<ApiError> {
       : undefined,
     attemptsLeft: readAttemptsLeft(details),
     limit: readLimit(details),
+    usage: readUsage(details),
   };
 }
 

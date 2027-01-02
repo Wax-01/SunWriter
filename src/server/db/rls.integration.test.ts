@@ -11,6 +11,7 @@ afterAll(() => Promise.all([app.end(), owner.end()]));
 const DOMAIN_TABLES = [
   "series", "projects", "chapters", "scenes", "scene_versions", "entities", "entity_groups", "entity_types",
   "entity_retired_fields", "scene_entities", "user_preferences", "export_jobs",
+  "chapter_entities",
 ] as const;
 
 const PERMISSION_DENIED = { code: "42501" };
@@ -63,6 +64,7 @@ async function seedManuscript(userId: string): Promise<Manuscript> {
     await tx`INSERT INTO sunwriter.entity_retired_fields (key, label, type) VALUES ('f_aaaaaaaaaa', 'Apodo', 'text')`;
     await tx`INSERT INTO sunwriter.scene_entities (scene_id, entity_id) VALUES (${sc.id}, ${ch.id}), (${sc.id}, ${sagaCh.id})`;
     await tx`INSERT INTO sunwriter.scene_versions (scene_id, content, kind) VALUES (${sc.id}, '{"type":"doc"}', 'manual')`;
+    await tx`INSERT INTO sunwriter.chapter_entities (chapter_id, entity_id) VALUES (${c.id}, ${ch.id})`;
     await tx`INSERT INTO sunwriter.user_preferences (preferences) VALUES ('{"mode": "dark"}')`;
     await tx`INSERT INTO sunwriter.export_jobs (project_id, format, locale) VALUES (${p.id}, 'pdf', 'es')`;
     return {
@@ -134,6 +136,7 @@ describe("aislamiento entre escritores (RLS)", () => {
     const expected = {
       series: 1, projects: 2, chapters: 1, scenes: 1, scene_versions: 1,
       entities: 2, entity_groups: 2, entity_types: 1, entity_retired_fields: 1, scene_entities: 2, user_preferences: 1, export_jobs: 1,
+      chapter_entities: 1,
     };
     expect(await withUser(app, alice, countAll)).toEqual(expected);
     expect(await withUser(app, bob, countAll)).toEqual(expected);
