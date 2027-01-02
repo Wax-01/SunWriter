@@ -6,6 +6,7 @@ import { afterAll, describe, expect, inject, it, vi } from "vitest";
 import { createEntityService } from "../entities/service";
 import { seedDemo } from "../demo/seed";
 import { createManuscriptService, TRASH_RETENTION_DAYS } from "../manuscript/service";
+import { createOutlineService } from "../outline/service";
 import { createMaintenanceHandlers } from "./http";
 import { runMaintenance } from "./service";
 
@@ -15,6 +16,7 @@ afterAll(() => Promise.all([sql.end(), owner.end()]));
 
 const manuscript = createManuscriptService({ sql });
 const entities = createEntityService({ sql });
+const outline = createOutlineService({ sql });
 
 /** Todas las tablas con filas de una cuenta y la columna que la identifica. */
 const OWNED_TABLES = async () => (await owner<{ table_name: string; column_name: string }[]>`
@@ -58,6 +60,9 @@ async function fullAccount(demoExpiresIn: string | null): Promise<string> {
   await manuscript.createManualVersion(userId, chapters[0].scenes[0].id);
   await manuscript.deleteScene(userId, chapters[0].scenes[1].id);
   await manuscript.deleteChapter(userId, chapters[2].id);
+  // Una ficha planeada en un capítulo vivo (chapter_entities).
+  const { chapters: [planned], entities: [card] } = await outline.getOutline(userId, project.id);
+  await outline.updateChapter(userId, planned.id, { baseVersion: planned.version, entityIds: [card.id] });
   await owner`INSERT INTO sunwriter.mfa_configs (user_id, totp_secret_sealed, status) VALUES (${userId}, 'x', 'PENDING_VERIFICATION')`;
   await owner`INSERT INTO sunwriter.backup_codes (user_id, code_hash) VALUES (${userId}, 'x')`;
   await addSession(userId, "1 hour");

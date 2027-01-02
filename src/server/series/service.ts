@@ -10,6 +10,7 @@ import {
 } from "../entities/structure";
 import type { MoveTarget } from "../manuscript/service";
 import { lockScenesForJoin, resyncAfterJoin, resyncProjectMentions } from "../mentions/repository";
+import { removeForeignPlans } from "../outline/repository";
 import * as repo from "./repository";
 
 export type SeriesErrorCode =
@@ -130,7 +131,7 @@ export function createSeriesService({ sql }: { sql: Sql }) {
         }),
       ),
 
-    /** El libro se lleva una copia de los grupos; las fichas se quedan en la saga. */
+    /** El libro se lleva una copia de los grupos; las fichas se quedan en la saga y salen de su escaleta. */
     removeProject: (userId: string, seriesId: string, projectId: string) =>
       restructure(userId, async (tx) => {
         const id = await lockOrThrow(tx, seriesId);
@@ -138,6 +139,7 @@ export function createSeriesService({ sql }: { sql: Sql }) {
         await copyGroups(tx, seriesScope(id), projectScope(projectId.toLowerCase()), { enforceLimits: false });
         await repo.touchSeries(tx, id);
         await resyncProjectMentions(tx, projectId); // quita las filas hacia fichas de la saga; el texto no se toca
+        await removeForeignPlans(tx, projectId);
       }),
 
     moveProject: (userId: string, seriesId: string, projectId: string, target: MoveTarget) =>
